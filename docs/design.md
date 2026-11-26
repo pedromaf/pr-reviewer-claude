@@ -111,6 +111,26 @@ that it exits non-zero both for a real conflict and for a missing ref: the two
 are told apart by looking for conflict markers in the output, and a missing ref
 is recorded as unknown rather than as a conflict.
 
+### Identity cannot always be discovered
+
+Registering a connection was meant to ask the provider who the token belongs to,
+so that "mine" is matched on a stable id rather than a display name. That works
+only when the credential carries the scope for it.
+
+A Bitbucket API token scoped to repositories answers `/2.0/repositories/...`
+normally but returns **403** on `/2.0/user` and `/2.0/workspaces/...`. Verified
+against a real token, not assumed.
+
+So identity discovery is best-effort, and the setup flow has to handle a refusal
+rather than treat it as a broken credential. The distinction matters and is why
+`ProviderError` exposes `isUnauthorized` (401, the credential was rejected) and
+`isForbidden` (403, the credential is fine and lacks the scope) separately
+rather than collapsing both into "auth failed".
+
+When discovery is refused, the identity is supplied by hand. Repository scope is
+enough to list the people participating in open pull requests, so that can be
+offered as a list to pick from instead of asking for an opaque id to be typed.
+
 ## Repository isolation
 
 The application clones every repository into its own data directory and never

@@ -1,0 +1,85 @@
+export type ProviderKind = "bitbucket" | "github";
+
+export type Verdict = "approved" | "changes_requested";
+
+export type PullRequestState = "open" | "merged" | "closed";
+
+export type Identity = {
+  ref: string;
+  name: string | null;
+};
+
+export type Reviewer = {
+  user: Identity;
+  verdict: Verdict | null;
+  updatedAt: string | null;
+};
+
+export type PullRequest = {
+  number: number;
+  title: string;
+  author: Identity;
+  sourceBranch: string;
+  targetBranch: string;
+  head: string;
+  url: string;
+  draft: boolean;
+  state: PullRequestState;
+  createdAt: string;
+  updatedAt: string | null;
+  reviewers: Reviewer[];
+};
+
+export type ReviewComment = {
+  externalId: string;
+  author: Identity;
+  path: string | null;
+  line: number | null;
+  body: string;
+  postedAt: string;
+};
+
+export type Credentials = {
+  username: string;
+  token: string;
+};
+
+export type ProviderOptions = {
+  host: string;
+  workspace: string;
+  credentials: Credentials;
+  fetch?: typeof globalThis.fetch;
+};
+
+export interface Provider {
+  readonly kind: ProviderKind;
+  currentIdentity(): Promise<Identity>;
+  repositoryExists(repository: string): Promise<boolean>;
+  branchExists(repository: string, branch: string): Promise<boolean>;
+  listOpenPullRequests(repository: string): Promise<PullRequest[]>;
+  listComments(repository: string, number: number): Promise<ReviewComment[]>;
+}
+
+export class ProviderError extends Error {
+  readonly status: number;
+  readonly url: string;
+
+  constructor(message: string, status: number, url: string) {
+    super(message);
+    this.name = "ProviderError";
+    this.status = status;
+    this.url = url;
+  }
+
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+
+  get isForbidden(): boolean {
+    return this.status === 403;
+  }
+
+  get isNotFound(): boolean {
+    return this.status === 404;
+  }
+}
