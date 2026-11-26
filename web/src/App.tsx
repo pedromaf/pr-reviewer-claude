@@ -95,6 +95,7 @@ function Shell(): ReactElement {
   const { message } = AntApp.useApp();
 
   const [view, setView] = useState<View>("queue");
+  const [collapsed, setCollapsed] = useState(false);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -169,6 +170,9 @@ function Shell(): ReactElement {
         width={190}
         breakpoint="lg"
         collapsedWidth={56}
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        style={{ position: "fixed", insetBlock: 0, insetInlineStart: 0, overflow: "auto", zIndex: 20 }}
       >
         <div style={{ padding: "18px 16px 10px" }}>
           <Typography.Text strong style={{ fontSize: 15 }}>
@@ -184,16 +188,20 @@ function Shell(): ReactElement {
             { key: "queue", icon: <UnorderedListOutlined />, label: t("tabQueue") },
             { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
             { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
+            { key: "settings", icon: <SettingOutlined />, label: t("tabSettings") },
           ]}
         />
       </Layout.Sider>
 
-      <Layout>
+      <Layout style={{ marginInlineStart: collapsed ? 56 : 190 }}>
         <Layout.Header
           style={{
             background: token.colorBgContainer,
             borderBottom: `1px solid ${token.colorBorderSecondary}`,
             paddingInline: 20,
+            position: "sticky",
+            insetBlockStart: 0,
+            zIndex: 10,
           }}
         >
           <Flex justify="space-between" align="center" style={{ height: "100%" }} gap={12}>
@@ -244,14 +252,6 @@ function Shell(): ReactElement {
                   icon={<ReloadOutlined />}
                   loading={busy}
                   onClick={() => void refresh()}
-                />
-              </Tooltip>
-              <Tooltip title={t("tabSettings")}>
-                <Button
-                  size="small"
-                  type={view === "settings" ? "primary" : "text"}
-                  icon={<SettingOutlined />}
-                  onClick={() => setView("settings")}
                 />
               </Tooltip>
               <Popconfirm
