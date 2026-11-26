@@ -15,17 +15,23 @@ import {
   Typography,
   theme,
 } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
+import { MoonOutlined, ReloadOutlined, SunOutlined } from "@ant-design/icons";
 
 import { api, type ActivityEvent, type PollerStatus, type QueueItem } from "./api.ts";
 import { LocaleContext, storeLocale, storedLocale, useTranslate, type Locale } from "./i18n.ts";
 import { Queue, QueueSummary } from "./Queue.tsx";
 import { Settings } from "./Settings.tsx";
+import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
 export function App(): ReactElement {
   const [locale, setLocale] = useState<Locale>(storedLocale);
+  const [themeName, setThemeName] = useState<ThemeName>(storedTheme);
 
-  const value = useMemo(
+  useEffect(() => {
+    applyTheme(themeName);
+  }, [themeName]);
+
+  const localeValue = useMemo(
     () => ({
       locale,
       setLocale: (next: Locale) => {
@@ -36,12 +42,23 @@ export function App(): ReactElement {
     [locale],
   );
 
+  const themeValue = useMemo(
+    () => ({ theme: themeName, setTheme: setThemeName }),
+    [themeName],
+  );
+
   return (
-    <ConfigProvider theme={{ algorithm: theme.defaultAlgorithm }}>
+    <ConfigProvider
+      theme={{
+        algorithm: themeName === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm,
+      }}
+    >
       <AntApp>
-        <LocaleContext.Provider value={value}>
-          <Shell />
-        </LocaleContext.Provider>
+        <ThemeContext.Provider value={themeValue}>
+          <LocaleContext.Provider value={localeValue}>
+            <Shell />
+          </LocaleContext.Provider>
+        </ThemeContext.Provider>
       </AntApp>
     </ConfigProvider>
   );
@@ -49,6 +66,8 @@ export function App(): ReactElement {
 
 function Shell(): ReactElement {
   const { t, locale, setLocale } = useTranslate();
+  const { theme: themeName, setTheme } = useThemeName();
+  const { token } = theme.useToken();
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [status, setStatus] = useState<PollerStatus | null>(null);
@@ -86,7 +105,13 @@ function Shell(): ReactElement {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Layout.Header style={{ background: "#fff", borderBottom: "1px solid #f0f0f0", paddingInline: 24 }}>
+      <Layout.Header
+        style={{
+          background: token.colorBgContainer,
+          borderBottom: `1px solid ${token.colorBorderSecondary}`,
+          paddingInline: 24,
+        }}
+      >
         <Flex justify="space-between" align="center" style={{ height: "100%" }}>
           <Space size="large">
             <Typography.Title level={4} style={{ margin: 0 }}>
@@ -101,6 +126,13 @@ function Shell(): ReactElement {
                 ? t("never")
                 : new Date(status.lastRunAt).toLocaleTimeString()}
             </Typography.Text>
+            <Button
+              size="small"
+              type="text"
+              aria-label={t("theme")}
+              icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
+              onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
+            />
             <Segmented
               size="small"
               value={locale}
