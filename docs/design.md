@@ -64,8 +64,34 @@ Two groups of tables, and the split is the point.
 - `event` — append-only log of everything that happened.
 - `rule` — see below.
 
-`event` is what makes history possible at all, and it is also what the activity
-view and the end-of-round summary read from.
+`event` feeds the activity view and the end-of-round summary. It is not an
+archive — see Retention.
+
+## Retention
+
+**Only live work is kept.** Once a pull request is merged or closed, the
+provider already holds its diff, its comments and its timeline, and this
+application is not a second copy of that. What it exists to track is what is
+still moving: what is waiting for review, what is waiting on an author, which
+comments have not been answered yet.
+
+So a pull request that is no longer open is reported once, in the round that
+first saw it leave, and dropped on the next one. Dropping it takes its reviews,
+comments, merge checks and events with it. The one-round delay matters: deleting
+on sight would mean anything merged while nobody was looking never showed up as
+done.
+
+Consequences worth stating, because they are deliberate rather than missing:
+
+- there is no "what happened last month" view, and none is planned;
+- `event` is scoped to live work, so it is small, and nothing depends on it
+  being complete over time;
+- `review_comment.resolved` and `blocking` stay, because an unanswered comment
+  on an open pull request is exactly the live state being tracked.
+
+`event` rows are pruned explicitly rather than by cascade: they point at a
+repository, not at a pull request, so that a sweep over a repository is one
+statement and so an event can outlive the row it describes within a round.
 
 ## Providers
 
@@ -186,6 +212,19 @@ a package and fails to resolve it, which makes tests importing the database
 layer fail to load. Vite 6 and newer handle it; that is why the dev dependencies
 sit where they do.
 
+## Starting it
+
+The intended way in is a desktop shortcut: one click starts the background
+process if it is not already running, waits for the port to answer, and opens
+the dashboard in the default browser. Clicking it again when the process is
+already up just opens the browser.
+
+This is a small script plus a generated `.lnk`, with no packaging and no native
+dependency, which is the whole reason the application is a local server and a
+browser page rather than a desktop shell.
+
+Delivered once the dashboard is worth opening, not before.
+
 ## Build order
 
 1. **Foundation and view** — configuration, database, Bitbucket adapter,
@@ -197,3 +236,5 @@ sit where they do.
 4. **Rules UI.**
 5. **Agent** — a single reversible action first, to prove confinement and the
    platform details end to end.
+
+Plus, once the dashboard is usable, the desktop shortcut described above.
