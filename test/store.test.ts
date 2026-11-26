@@ -246,3 +246,32 @@ describe("listQueue", () => {
     expect(listQueue(db).map((item) => item.number)).toEqual([9, 2]);
   });
 });
+
+describe("re-adding a repository", () => {
+  let db: Database;
+
+  beforeEach(() => {
+    db = openDatabase(":memory:");
+  });
+
+  it("revives one that was removed instead of failing on the unique name", () => {
+    const { connectionId, repositoryId } = seed(db);
+    removeRepository(db, repositoryId, NOW);
+
+    const again = createRepository(db, { connectionId, name: "app", baseBranch: "develop" }, NOW);
+
+    expect(again).toBe(repositoryId);
+    const [row] = listRepositories(db);
+    expect(row).toMatchObject({ name: "app", baseBranch: "develop", active: true });
+  });
+
+  it("keeps whatever was recorded about it while it was away", () => {
+    const { connectionId, repositoryId } = seed(db);
+    addPullRequest(db, repositoryId);
+    removeRepository(db, repositoryId, NOW);
+
+    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, NOW);
+
+    expect(listQueue(db)).toHaveLength(1);
+  });
+});

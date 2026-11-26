@@ -130,10 +130,19 @@ export function deleteConnection(db: Database, id: number): void {
 
 export function createRepository(db: Database, input: RepositoryInput, now: string): number {
   db.prepare(
-    "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (?, ?, ?, ?)",
+    `INSERT INTO repository (connection_id, name, base_branch, created_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT (connection_id, name) DO UPDATE SET
+       base_branch = excluded.base_branch,
+       removed_at = NULL,
+       active = 1`,
   ).run(input.connectionId, input.name, input.baseBranch, now);
 
-  return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+  const row = db
+    .prepare("SELECT id FROM repository WHERE connection_id = ? AND name = ?")
+    .get(input.connectionId, input.name) as { id: number };
+
+  return Number(row.id);
 }
 
 export function listRepositories(db: Database, options: { includeRemoved?: boolean } = {}): RepositoryRow[] {
