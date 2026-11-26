@@ -57,10 +57,8 @@ export class BitbucketProvider implements Provider {
     this.#base = `https://${options.host}/2.0`;
     this.#gitHost = options.gitHost ?? options.host.replace(/^api\./, "");
     this.#workspace = options.workspace;
-    this.#token = options.credentials.token;
-    this.#authorization =
-      "Basic " +
-      Buffer.from(`${options.credentials.username}:${options.credentials.token}`).toString("base64");
+    this.#token = options.token;
+    this.#authorization = `Bearer ${options.token}`;
     this.#fetch = options.fetch ?? globalThis.fetch;
   }
 

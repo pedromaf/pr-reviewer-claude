@@ -48,7 +48,7 @@ export type ProviderOptions = {
   host: string;
   gitHost?: string;
   workspace: string;
-  credentials: Credentials;
+  token: string;
   fetch?: typeof globalThis.fetch;
 };
 

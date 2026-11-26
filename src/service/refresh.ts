@@ -1,0 +1,112 @@
+import type { Database } from "../db/database.ts";
+import { listConnections, listRepositories, recordMergeCheck, type RepositoryRow } from "../db/store.ts";
+import { getConnectionToken } from "../db/store.ts";
+import { basicAuthEnv } from "../git/git.ts";
+import { checkMerge } from "../git/mergeCheck.ts";
+import { ensureMirror, resolveRef } from "../git/mirror.ts";
+import { createProvider } from "../providers/factory.ts";
+import type { Provider } from "../providers/types.ts";
+import { syncRepository, type SyncResult } from "../sync/sync.ts";
+
+export type RefreshOutcome = {
+  repository: string;
+  repositoryId: number;
+  sync: SyncResult | null;
+  checked: number;
+  error: string | null;
+};
+
+export type RefreshOptions = {
+  dataDir: string;
+  now?: () => string;
+};
+
+export async function refreshAll(db: Database, options: RefreshOptions): Promise<RefreshOutcome[]> {
+  const now = options.now ?? (() => new Date().toISOString());
+  const connections = new Map(listConnections(db).map((connection) => [connection.id, connection]));
+  const outcomes: RefreshOutcome[] = [];
+
+  for (const repository of listRepositories(db)) {
+    if (!repository.active) continue;
+
+    const connection = connections.get(repository.connectionId);
+    if (connection === undefined) continue;
+
+    const token = getConnectionToken(db, connection.id);
+    if (token === null) {
+      outcomes.push(failure(repository, "The connection has no stored credential."));
+      continue;
+    }
+
+    try {
+      const provider = createProvider(connection, token);
+      outcomes.push(await refreshRepository(db, provider, repository, options.dataDir, now));
+    } catch (error) {
+      outcomes.push(failure(repository, message(error)));
+    }
+  }
+
+  return outcomes;
+}
+
+export async function refreshRepository(
+  db: Database,
+  provider: Provider,
+  repository: RepositoryRow,
+  dataDir: string,
+  now: () => string,
+): Promise<RefreshOutcome> {
+  const sync = await syncRepository(db, provider, { id: repository.id, name: repository.name }, now());
+
+  const credentials = provider.gitCredentials();
+  const mirror = await ensureMirror(
+    dataDir,
+    { connectionId: repository.connectionId, repository: repository.name },
+    provider.cloneUrl(repository.name),
+    { env: basicAuthEnv(credentials.username, credentials.token) },
+  );
+
+  const open = db
+    .prepare(
+      "SELECT number, head, target_branch FROM pull_request WHERE repository_id = ? AND state = 'open'",
+    )
+    .all(repository.id) as { number: number; head: string; target_branch: string }[];
+
+  let checked = 0;
+  for (const pullRequest of open) {
+    const outcome = await mergeOutcome(mirror, pullRequest.target_branch, pullRequest.head);
+    recordMergeCheck(db, repository.id, pullRequest.number, outcome, now());
+    checked++;
+  }
+
+  return { repository: repository.name, repositoryId: repository.id, sync, checked, error: null };
+}
+
+async function mergeOutcome(
+  mirror: string,
+  targetBranch: string,
+  head: string,
+): Promise<{ conflict: "clean" | "conflict" | "unknown"; commitsBehind: number | null }> {
+  const resolvedHead = await resolveRef(mirror, head);
+  const resolvedBase = await resolveRef(mirror, targetBranch);
+
+  if (resolvedHead === null || resolvedBase === null) {
+    return { conflict: "unknown", commitsBehind: null };
+  }
+
+  return checkMerge(mirror, resolvedBase, resolvedHead);
+}
+
+function failure(repository: RepositoryRow, error: string): RefreshOutcome {
+  return {
+    repository: repository.name,
+    repositoryId: repository.id,
+    sync: null,
+    checked: 0,
+    error,
+  };
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
