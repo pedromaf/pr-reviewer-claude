@@ -85,6 +85,20 @@ export class BitbucketProvider implements Provider {
     return values.map((value) => toPullRequest(value));
   }
 
+  async getPullRequest(repository: string, number: number): Promise<PullRequest | null> {
+    const fields = PULL_REQUEST_FIELDS.replaceAll("values.", "").replace(",next", "");
+    const path =
+      `/repositories/${this.#workspace}/${repository}/pullrequests/${number}` +
+      `?fields=${encodeURIComponent(fields)}`;
+
+    try {
+      return toPullRequest(await this.#get<RawPullRequest>(path));
+    } catch (error) {
+      if (error instanceof ProviderError && error.isNotFound) return null;
+      throw error;
+    }
+  }
+
   async listComments(repository: string, number: number): Promise<ReviewComment[]> {
     const path =
       `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/comments` +

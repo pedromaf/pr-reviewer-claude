@@ -128,8 +128,13 @@ rather than treat it as a broken credential. The distinction matters and is why
 rather than collapsing both into "auth failed".
 
 When discovery is refused, the identity is supplied by hand. Repository scope is
-enough to list the people participating in open pull requests, so that can be
+enough to list the people participating in open pull requests, so that is
 offered as a list to pick from instead of asking for an opaque id to be typed.
+
+**This is the preferred path, not a consolation.** Widening a token so that one
+setup step can be automated is a bad trade: the application would then hold a
+credential able to read account and workspace data it never uses. A narrowly
+scoped token and one click are better than a broad token and none.
 
 ## Repository isolation
 

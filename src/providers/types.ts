@@ -57,6 +57,7 @@ export interface Provider {
   repositoryExists(repository: string): Promise<boolean>;
   branchExists(repository: string, branch: string): Promise<boolean>;
   listOpenPullRequests(repository: string): Promise<PullRequest[]>;
+  getPullRequest(repository: string, number: number): Promise<PullRequest | null>;
   listComments(repository: string, number: number): Promise<ReviewComment[]>;
 }
 

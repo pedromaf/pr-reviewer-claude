@@ -1,0 +1,260 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { openDatabase, type Database } from "../src/db/database.ts";
+import type { Provider, PullRequest, ReviewComment } from "../src/providers/types.ts";
+import { syncRepository } from "../src/sync/sync.ts";
+
+const REPO = { id: 1, name: "app" };
+
+class FakeProvider implements Provider {
+  readonly kind = "bitbucket" as const;
+  open: PullRequest[] = [];
+  final = new Map<number, PullRequest | null>();
+  getCalls: number[] = [];
+
+  async currentIdentity() {
+    return { ref: "me", name: "Me" };
+  }
+  async repositoryExists() {
+    return true;
+  }
+  async branchExists() {
+    return true;
+  }
+  async listOpenPullRequests(): Promise<PullRequest[]> {
+    return this.open;
+  }
+  async getPullRequest(_repository: string, number: number): Promise<PullRequest | null> {
+    this.getCalls.push(number);
+    return this.final.get(number) ?? null;
+  }
+  async listComments(): Promise<ReviewComment[]> {
+    return [];
+  }
+}
+
+function pullRequest(overrides: Partial<PullRequest> & { number: number }): PullRequest {
+  return {
+    title: `PR ${overrides.number}`,
+    author: { ref: "u:1", name: "Author" },
+    sourceBranch: "feature",
+    targetBranch: "main",
+    head: "aaaa1111",
+    url: `https://example.test/${overrides.number}`,
+    draft: false,
+    state: "open",
+    createdAt: "2026-11-20T10:00:00Z",
+    updatedAt: null,
+    reviewers: [],
+    ...overrides,
+  };
+}
+
+describe("syncRepository", () => {
+  let db: Database;
+  let provider: FakeProvider;
+
+  beforeEach(() => {
+    db = openDatabase(":memory:");
+    db.prepare(
+      `INSERT INTO connection (provider, host, workspace, label, identity_ref, token, token_set_at, created_at)
+       VALUES ('bitbucket', 'h', 'w', 'l', 'me', 't', 'now', 'now')`,
+    ).run();
+    db.prepare(
+      "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (1, 'app', 'main', 'now')",
+    ).run();
+    provider = new FakeProvider();
+  });
+
+  it("stores what it finds and reports it as newly discovered", async () => {
+    provider.open = [pullRequest({ number: 1 }), pullRequest({ number: 2 })];
+
+    const result = await syncRepository(db, provider, REPO, "t1");
+
+    expect(result.discovered).toEqual([1, 2]);
+    expect(result.open).toBe(2);
+    expect(count(db, "pull_request")).toBe(2);
+  });
+
+  it("reports a new head as a push, and only once", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [pullRequest({ number: 1, head: "bbbb2222", title: "Renamed" })];
+    const second = await syncRepository(db, provider, REPO, "t2");
+    const third = await syncRepository(db, provider, REPO, "t3");
+
+    expect(second.pushed).toEqual([1]);
+    expect(second.discovered).toEqual([]);
+    expect(third.pushed).toEqual([]);
+    expect(row(db, "SELECT head, title FROM pull_request WHERE number = 1")).toEqual({
+      head: "bbbb2222",
+      title: "Renamed",
+    });
+  });
+
+  it("keeps the review when the author pushes, instead of cascading it away", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+    db.prepare(
+      `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict)
+       VALUES (1, 1, 't1', 'aaaa1111', 'author', 'changes_requested')`,
+    ).run();
+
+    provider.open = [pullRequest({ number: 1, head: "bbbb2222" })];
+    await syncRepository(db, provider, REPO, "t2");
+
+    expect(row(db, "SELECT my_verdict, reviewed_head FROM review WHERE number = 1")).toEqual({
+      my_verdict: "changes_requested",
+      reviewed_head: "aaaa1111",
+    });
+  });
+
+  it("replaces reviewers so a removed one disappears", async () => {
+    provider.open = [
+      pullRequest({
+        number: 1,
+        reviewers: [
+          { user: { ref: "u:2", name: "A" }, verdict: "approved", updatedAt: null },
+          { user: { ref: "u:3", name: "B" }, verdict: null, updatedAt: null },
+        ],
+      }),
+    ];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [
+      pullRequest({
+        number: 1,
+        reviewers: [{ user: { ref: "u:3", name: "B" }, verdict: "changes_requested", updatedAt: null }],
+      }),
+    ];
+    await syncRepository(db, provider, REPO, "t2");
+
+    const reviewers = db
+      .prepare("SELECT user_ref, verdict FROM pr_reviewer WHERE number = 1 ORDER BY user_ref")
+      .all() as { user_ref: string; verdict: string | null }[];
+
+    expect(reviewers).toEqual([{ user_ref: "u:3", verdict: "changes_requested" }]);
+  });
+
+  it("keeps a reviewer who has not decided", async () => {
+    provider.open = [
+      pullRequest({
+        number: 1,
+        reviewers: [{ user: { ref: "u:3", name: "B" }, verdict: null, updatedAt: null }],
+      }),
+    ];
+
+    await syncRepository(db, provider, REPO, "t1");
+
+    expect(count(db, "pr_reviewer")).toBe(1);
+  });
+
+  it("asks the provider what became of a pull request that left the open set", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [];
+    provider.final.set(1, pullRequest({ number: 1, state: "merged", title: "Done" }));
+    const result = await syncRepository(db, provider, REPO, "t2");
+
+    expect(provider.getCalls).toEqual([1]);
+    expect(result.departed).toEqual([{ number: 1, title: "Done", state: "merged" }]);
+  });
+
+  it("treats a pull request the provider no longer returns as closed", async () => {
+    provider.open = [pullRequest({ number: 1, title: "Gone" })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [];
+    const result = await syncRepository(db, provider, REPO, "t2");
+
+    expect(result.departed).toEqual([{ number: 1, title: "Gone", state: "closed" }]);
+  });
+
+  it("reports a departure once, then drops it on the next run", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [];
+    provider.final.set(1, pullRequest({ number: 1, state: "merged" }));
+    const reporting = await syncRepository(db, provider, REPO, "t2");
+
+    expect(reporting.departed).toHaveLength(1);
+    expect(count(db, "pull_request")).toBe(1);
+
+    const next = await syncRepository(db, provider, REPO, "t3");
+
+    expect(next.pruned).toEqual([1]);
+    expect(next.departed).toEqual([]);
+    expect(count(db, "pull_request")).toBe(0);
+    expect(count(db, "event")).toBe(0);
+  });
+
+  it("does not report a departure twice if the pull request stays gone", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+    provider.open = [];
+    provider.final.set(1, pullRequest({ number: 1, state: "merged" }));
+    await syncRepository(db, provider, REPO, "t2");
+
+    const third = await syncRepository(db, provider, REPO, "t3");
+
+    expect(third.departed).toEqual([]);
+    expect(provider.getCalls).toEqual([1]);
+  });
+
+  it("records events for what happened, and prunes them with the pull request", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+    provider.open = [pullRequest({ number: 1, head: "bbbb2222" })];
+    await syncRepository(db, provider, REPO, "t2");
+
+    expect(types(db)).toEqual(["discovered", "head_changed"]);
+
+    provider.open = [];
+    provider.final.set(1, pullRequest({ number: 1, state: "merged" }));
+    await syncRepository(db, provider, REPO, "t3");
+
+    expect(types(db)).toEqual(["discovered", "head_changed", "departed"]);
+
+    await syncRepository(db, provider, REPO, "t4");
+
+    expect(types(db)).toEqual([]);
+  });
+
+  it("stores a pull request that targets something other than the base branch", async () => {
+    provider.open = [pullRequest({ number: 1, targetBranch: "qa" })];
+
+    await syncRepository(db, provider, REPO, "t1");
+
+    expect(row(db, "SELECT target_branch FROM pull_request WHERE number = 1")).toEqual({
+      target_branch: "qa",
+    });
+  });
+
+  it("leaves the database untouched when the provider fails mid-run", async () => {
+    provider.open = [pullRequest({ number: 1 })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.listOpenPullRequests = async () => {
+      throw new Error("network down");
+    };
+
+    await expect(syncRepository(db, provider, REPO, "t2")).rejects.toThrow("network down");
+    expect(count(db, "pull_request")).toBe(1);
+  });
+});
+
+function count(db: Database, table: string): number {
+  return (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+}
+
+function row(db: Database, sql: string): unknown {
+  return db.prepare(sql).get();
+}
+
+function types(db: Database): string[] {
+  const rows = db.prepare("SELECT type FROM event ORDER BY id").all() as { type: string }[];
+  return rows.map((r) => r.type);
+}
