@@ -1,0 +1,147 @@
+# Design
+
+## What this is
+
+A local application that tracks pull requests across repositories and providers,
+and performs the repetitive parts of reviewing them.
+
+It answers three questions at a glance: what exists, what is waiting on me, and
+what is stuck and why. It refreshes itself and reports changes without being
+asked.
+
+## Principles
+
+1. **Local.** The database, mirrors and worktrees live on this machine. The only
+   outbound calls are to the provider APIs that were registered.
+2. **Nothing hardcoded.** Providers, repositories, credentials and rules are
+   data managed in the UI. The application knows nothing about any particular
+   organization.
+3. **A pure-JavaScript dependency is cheap; a native one is not.** This is why
+   the database is the built-in `node:sqlite` and why no embedded terminal or
+   desktop shell is used.
+4. **Deterministic work runs as code.** Approving, merging, syncing a branch
+   with its base and refreshing state are API and `git` calls with no judgement
+   involved. Only tasks that genuinely require judgement go to an agent.
+5. **Facts and judgement are separate.** Tables the sync writes are overwritten
+   freely; tables holding review judgement are never touched by it.
+
+## Stack
+
+| Layer | Choice |
+| --- | --- |
+| Runtime | Node 24 (required by `node:sqlite`) |
+| Language | TypeScript |
+| Database | SQLite via `node:sqlite` |
+| Server | Hono |
+| Live updates | Server-Sent Events |
+| Front end | React + Vite + Ant Design |
+| i18n | small typed dictionary, `en` and `pt-BR` |
+| Tests | Vitest |
+
+All code is written in English. User-facing strings go through i18n and are
+never inlined.
+
+## Data model
+
+Two groups of tables, and the split is the point.
+
+**Facts** — what the provider reported. The sync overwrites these on every run.
+
+- `connection` — a provider plus an account: kind, host, workspace, credential,
+  and the identity that owns the token.
+- `repository` — belongs to a connection; name, base branch, active flag.
+- `pull_request` — title, author, branches, head, draft, state.
+- `pr_reviewer` — who is a reviewer and what verdict they gave.
+
+**Judgement and derived state** — the sync never writes these.
+
+- `review` — when it was reviewed, at which head, and whose push that head came
+  from (the author's, or our own base sync).
+- `review_comment` — the comments left, anchored to file and line, with resolved
+  and blocking flags.
+- `merge_check` — conflict status and how far behind the base, with the time it
+  was computed.
+- `event` — append-only log of everything that happened.
+- `rule` — see below.
+
+`event` is what makes history possible at all, and it is also what the activity
+view and the end-of-round summary read from.
+
+## Providers
+
+Every provider sits behind an adapter; the rest of the application never sees
+provider JSON. The shared model is deliberately the **poorer** of the two:
+leaving a comment and recording a verdict are separate operations, because that
+can always be emulated on a provider that batches them, while the reverse cannot.
+
+Differences the adapter has to absorb include review objects, verdict semantics,
+how a new push affects an existing approval, identity shape, comment anchoring,
+pagination and authentication.
+
+**Conflict detection is done with `git`, not with provider APIs** — one
+implementation for every provider, and no waiting on an asynchronous mergeable
+flag. The check runs `git merge-tree --write-tree` against a bare mirror. Note
+that it exits non-zero both for a real conflict and for a missing ref: the two
+are told apart by looking for conflict markers in the output, and a missing ref
+is recorded as unknown rather than as a conflict.
+
+## Repository isolation
+
+The application clones every repository into its own data directory and never
+touches the user's own working copies.
+
+```
+<data-dir>/
+  state.db
+  mirrors/<connection>/<repo>.git     git clone --mirror
+  worktrees/<connection>/<repo>/      created on demand, reused
+```
+
+A bare mirror covers everything read-only: conflict checks, how far behind a
+branch is, reading diffs and files. A worktree is only created when something
+has to be built, tested or committed, and it is kept rather than recreated,
+because dependency installation dominates its cost.
+
+## Rules as data
+
+Review policy is a table, not code, because it differs per repository. Three
+kinds:
+
+- `filter` — decides whether a pull request belongs in the queue (target branch,
+  authorship, draft, another reviewer, conflict, reserved title patterns). These
+  are parameterised predicates from a closed set, not free text.
+- `conduct` — text injected into an agent prompt.
+- `gate` — a precondition for an action, such as refusing to merge a conflicted
+  branch. Gates are enforced in code, which is why they disable the button
+  rather than appearing as a sentence in a prompt.
+
+Each rule carries a scope, a rationale and the date it was set. The rationale is
+load-bearing: it is what keeps settled decisions from being reopened.
+
+## Agent work
+
+Tasks that need judgement — reviewing a diff, addressing requested changes,
+resolving a conflict — are delegated to the Claude Code CLI as a child process.
+
+**The agent gets no shell.** It reads and edits files; the application runs
+`git`, the test suite and API calls, and feeds results back. That is what keeps
+the agent inside its working directory, since file tools honour that boundary
+and shell commands do not.
+
+Confinement therefore rests on: the data directory as the working directory,
+blocking reads and writes outside working directories, denying anything that
+would otherwise prompt, and disabling the shell and network tools outright.
+Repository mirrors are reachable as additional directories, which do not load
+hooks from the repositories themselves.
+
+## Build order
+
+1. **Foundation and view** — configuration, database, Bitbucket adapter,
+   mirrors, sync, conflict checks, background polling, read-only dashboard.
+2. **Second provider** — done early rather than late, because it is what proves
+   the shared model is actually shared.
+3. **Deterministic actions** — approve, merge, sync, with gates disabling what is
+   not allowed.
+4. **Rules UI.**
+5. **Agent** — a single reversible action first, to prove confinement and the
+   platform details end to end.
