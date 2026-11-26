@@ -150,7 +150,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
                   <IdentityPicker
                     connection={connection}
                     t={t}
-                    ready={repositories.some((r) => r.connectionId === connection.id)}
+                    ready
                     options={participants[connection.id] ?? []}
                     onLoad={() =>
                       void api
