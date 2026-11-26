@@ -1,0 +1,139 @@
+export type Migration = {
+  name: string;
+  sql: string;
+};
+
+export const migrations: readonly Migration[] = [
+  {
+    name: "0001-initial-schema",
+    sql: `
+      CREATE TABLE connection (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider        TEXT    NOT NULL CHECK (provider IN ('bitbucket', 'github')),
+        host            TEXT    NOT NULL,
+        workspace       TEXT    NOT NULL,
+        label           TEXT    NOT NULL,
+        identity_ref    TEXT    NOT NULL,
+        identity_name   TEXT,
+        token           TEXT    NOT NULL,
+        token_set_at    TEXT    NOT NULL,
+        created_at      TEXT    NOT NULL,
+        UNIQUE (provider, host, workspace)
+      );
+
+      CREATE TABLE repository (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        connection_id   INTEGER NOT NULL REFERENCES connection(id) ON DELETE CASCADE,
+        name            TEXT    NOT NULL,
+        base_branch     TEXT    NOT NULL,
+        active          INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+        removed_at      TEXT,
+        created_at      TEXT    NOT NULL,
+        UNIQUE (connection_id, name)
+      );
+
+      CREATE TABLE pull_request (
+        repository_id   INTEGER NOT NULL REFERENCES repository(id) ON DELETE CASCADE,
+        number          INTEGER NOT NULL,
+        title           TEXT    NOT NULL,
+        author_ref      TEXT    NOT NULL,
+        author_name     TEXT,
+        source_branch   TEXT    NOT NULL,
+        target_branch   TEXT    NOT NULL,
+        head            TEXT    NOT NULL,
+        url             TEXT    NOT NULL,
+        draft           INTEGER NOT NULL DEFAULT 0 CHECK (draft IN (0, 1)),
+        state           TEXT    NOT NULL CHECK (state IN ('open', 'merged', 'closed')),
+        created_at      TEXT    NOT NULL,
+        updated_at      TEXT,
+        seen_at         TEXT    NOT NULL,
+        PRIMARY KEY (repository_id, number)
+      );
+
+      CREATE INDEX pull_request_state ON pull_request (state, repository_id);
+
+      CREATE TABLE pr_reviewer (
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        user_ref        TEXT    NOT NULL,
+        user_name       TEXT,
+        verdict         TEXT    CHECK (verdict IN ('approved', 'changes_requested')),
+        updated_at      TEXT,
+        PRIMARY KEY (repository_id, number, user_ref),
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE TABLE review (
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        reviewed_at     TEXT    NOT NULL,
+        reviewed_head   TEXT    NOT NULL,
+        head_source     TEXT    NOT NULL DEFAULT 'author'
+                        CHECK (head_source IN ('author', 'sync')),
+        my_verdict      TEXT    CHECK (my_verdict IN ('approved', 'changes_requested')),
+        PRIMARY KEY (repository_id, number),
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE TABLE review_comment (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        external_id     TEXT    NOT NULL,
+        path            TEXT,
+        line            INTEGER,
+        body            TEXT    NOT NULL,
+        posted_at       TEXT    NOT NULL,
+        resolved        INTEGER CHECK (resolved IN (0, 1)),
+        blocking        INTEGER CHECK (blocking IN (0, 1)),
+        UNIQUE (repository_id, external_id),
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE TABLE merge_check (
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        conflict        TEXT    NOT NULL CHECK (conflict IN ('clean', 'conflict', 'unknown')),
+        commits_behind  INTEGER,
+        checked_at      TEXT    NOT NULL,
+        PRIMARY KEY (repository_id, number),
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE TABLE event (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        repository_id   INTEGER NOT NULL REFERENCES repository(id) ON DELETE CASCADE,
+        number          INTEGER,
+        type            TEXT    NOT NULL,
+        at              TEXT    NOT NULL,
+        detail          TEXT
+      );
+
+      CREATE INDEX event_by_pr ON event (repository_id, number, at);
+
+      CREATE TABLE rule (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        type            TEXT    NOT NULL CHECK (type IN ('filter', 'conduct', 'gate')),
+        scope           TEXT    NOT NULL CHECK (scope IN ('global', 'connection', 'repository')),
+        scope_id        INTEGER,
+        key             TEXT,
+        params          TEXT,
+        body            TEXT,
+        enabled         INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+        rationale       TEXT,
+        since           TEXT,
+        created_at      TEXT    NOT NULL,
+        updated_at      TEXT    NOT NULL,
+        CHECK (scope = 'global' OR scope_id IS NOT NULL),
+        CHECK (type <> 'conduct' OR body IS NOT NULL),
+        CHECK (type = 'conduct' OR key IS NOT NULL)
+      );
+
+      CREATE INDEX rule_lookup ON rule (type, scope, scope_id, enabled);
+    `,
+  },
+];
