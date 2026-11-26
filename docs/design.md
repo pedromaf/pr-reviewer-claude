@@ -134,6 +134,58 @@ would otherwise prompt, and disabling the shell and network tools outright.
 Repository mirrors are reachable as additional directories, which do not load
 hooks from the repositories themselves.
 
+## Schema notes
+
+Things that are easy to get wrong later, recorded here rather than in the code.
+
+**The sync must upsert, never replace.** `INSERT OR REPLACE` deletes the
+existing row before inserting, and the `ON DELETE CASCADE` on `review`,
+`review_comment` and `merge_check` takes the judgement with it. A refresh of
+provider data would silently erase decisions. The sync uses
+`ON CONFLICT ... DO UPDATE`. There is a test for both halves of this, including
+the destructive one, so the trap stays visible.
+
+**`review.head_source`** says whether the recorded head came from the author or
+from a base sync we performed ourselves. Without it, syncing a branch with its
+base looks exactly like the author pushing a fix, and the dashboard reports work
+that nobody did.
+
+**`merge_check.conflict` has three values, not two.** `git merge-tree` exits
+non-zero both for a real conflict and for a missing ref — a deleted branch,
+usually a pull request that was just closed. Collapsing those into "conflict"
+reports a problem that does not exist, so a missing ref is recorded as
+`unknown`.
+
+**`merge_check.checked_at` is part of the answer.** A base branch moves during
+the day; "clean" without a timestamp says nothing about now.
+
+**`pr_reviewer.verdict` is nullable on purpose.** Being a reviewer who has not
+decided is a different fact from not being a reviewer, and the dashboard has to
+tell them apart to answer "who is this waiting on".
+
+**Rule shape is enforced by CHECK constraints**: a `filter` or `gate` must name
+its predicate, because it has to be executed rather than read; a `conduct` rule
+must carry text; anything not global must say what it is scoped to.
+
+**Foreign keys are per connection in SQLite** and off by default, so
+`PRAGMA foreign_keys = ON` runs on every open. Without it the cascade rules are
+decoration.
+
+**WAL** is enabled on file databases so the poller writing does not block the UI
+reading.
+
+**Migrations are append-only**, tracked in `user_version`, one transaction each.
+Editing a migration that already ran somewhere will not re-run there, and the
+two databases diverge without any error.
+
+## Platform notes
+
+**`node:sqlite` is a prefix-only builtin.** It appears in `builtinModules` as
+`node:sqlite` and not as `sqlite`. Older Vite strips the prefix, concludes it is
+a package and fails to resolve it, which makes tests importing the database
+layer fail to load. Vite 6 and newer handle it; that is why the dev dependencies
+sit where they do.
+
 ## Build order
 
 1. **Foundation and view** — configuration, database, Bitbucket adapter,
