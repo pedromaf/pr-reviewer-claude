@@ -1,7 +1,8 @@
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
-    [switch] $NoBrowser
+    [switch] $NoBrowser,
+    [switch] $Restart
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,8 +42,34 @@ function Wait-Health([int] $Port, [int] $Seconds) {
     return $false
 }
 
+function Test-BuildStale {
+    $built = Join-Path $root 'dist\web\index.html'
+    if (-not (Test-Path $built)) { return $true }
+
+    $builtAt = (Get-Item $built).LastWriteTimeUtc
+    $sources = @(Join-Path $root 'web'), (Join-Path $root 'vite.config.ts')
+    foreach ($source in $sources) {
+        if (-not (Test-Path $source)) { continue }
+        $newest = Get-ChildItem $source -Recurse -File -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+        if ($newest -and $newest.LastWriteTimeUtc -gt $builtAt) { return $true }
+    }
+    return $false
+}
+
+function Stop-Server([int] $Port) {
+    $connection = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($connection) {
+        Stop-Process -Id $connection.OwningProcess -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 $port = Get-Port
 $url = "http://127.0.0.1:$port/"
+
+if ($Restart) { Stop-Server -Port $port }
 
 if (-not (Test-Health -Port $port)) {
     if (-not (Test-Path (Join-Path $root 'node_modules'))) {
@@ -50,7 +77,7 @@ if (-not (Test-Health -Port $port)) {
         & npm install --silent
     }
 
-    if (-not (Test-Path (Join-Path $root 'dist\web\index.html'))) {
+    if (Test-BuildStale) {
         Write-Host 'Building the interface...'
         & npm run build --silent
     }
