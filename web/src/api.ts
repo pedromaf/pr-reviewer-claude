@@ -44,6 +44,7 @@ export type QueueItem = {
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
+  baseBranch: string;
   createdAt: string;
   reviewers: Reviewer[];
   conflict: "clean" | "conflict" | "unknown" | null;

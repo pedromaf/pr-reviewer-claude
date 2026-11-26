@@ -22,6 +22,7 @@ import { api, type ActionName, type ActivityEvent, type PollerStatus, type Queue
 import { LocaleContext, storeLocale, storedLocale, useTranslate, type Locale } from "./i18n.ts";
 import { Queue, QueueSummary } from "./Queue.tsx";
 import { Settings } from "./Settings.tsx";
+import { Notices } from "./Notices.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
 export function App(): ReactElement {
@@ -185,6 +186,7 @@ function Shell(): ReactElement {
           defaultActiveKey="queue"
           items={[
             { key: "queue", label: t("tabQueue"), children: <Queue items={visibleItems} error={error} onAction={act} /> },
+            { key: "notices", label: t("tabNotices"), children: <Notices items={visibleItems} /> },
             { key: "activity", label: t("tabActivity"), children: <Activity events={visibleEvents} /> },
             { key: "settings", label: t("tabSettings"), children: <Settings onChanged={() => void refresh()} /> },
           ]}
