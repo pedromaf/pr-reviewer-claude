@@ -10,6 +10,7 @@ import { databasePath, ensureDataDir, loadConfig } from "../config.ts";
 import { openDatabase } from "../db/database.ts";
 import { Poller } from "../service/poller.ts";
 import { createApi } from "./api.ts";
+import { cacheHeaders } from "./caching.ts";
 
 const config = loadConfig();
 ensureDataDir(config);
@@ -22,6 +23,7 @@ app.route("/api", createApi({ db, config, poller }));
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "web");
 if (existsSync(webRoot)) {
+  app.use("/*", cacheHeaders());
   app.use("/*", serveStatic({ root: relative(webRoot) }));
   app.get("/*", serveStatic({ path: relative(join(webRoot, "index.html")) }));
 }
