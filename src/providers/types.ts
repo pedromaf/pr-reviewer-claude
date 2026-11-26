@@ -46,6 +46,7 @@ export type Credentials = {
 
 export type ProviderOptions = {
   host: string;
+  gitHost?: string;
   workspace: string;
   credentials: Credentials;
   fetch?: typeof globalThis.fetch;
@@ -53,6 +54,8 @@ export type ProviderOptions = {
 
 export interface Provider {
   readonly kind: ProviderKind;
+  cloneUrl(repository: string): string;
+  gitCredentials(): Credentials;
   currentIdentity(): Promise<Identity>;
   repositoryExists(repository: string): Promise<boolean>;
   branchExists(repository: string, branch: string): Promise<boolean>;

@@ -33,6 +33,20 @@ function providerWith(routes: Record<string, Route>, seen: string[] = []) {
 
 const BASE = "https://api.bitbucket.org/2.0";
 
+describe("git access", () => {
+  it("clones from the git host, not the api host", () => {
+    const provider = providerWith({});
+
+    expect(provider.cloneUrl("app")).toBe("https://bitbucket.org/acme/app.git");
+  });
+
+  it("authenticates git as x-token-auth, which is what the git endpoint accepts", () => {
+    const provider = providerWith({});
+
+    expect(provider.gitCredentials()).toEqual({ username: "x-token-auth", token: "secret-token" });
+  });
+});
+
 describe("currentIdentity", () => {
   it("reports the account id the token belongs to", async () => {
     const provider = providerWith({

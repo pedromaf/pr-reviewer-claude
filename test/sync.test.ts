@@ -12,6 +12,12 @@ class FakeProvider implements Provider {
   final = new Map<number, PullRequest | null>();
   getCalls: number[] = [];
 
+  cloneUrl(repository: string): string {
+    return `https://example.test/acme/${repository}.git`;
+  }
+  gitCredentials() {
+    return { username: "x-token-auth", token: "t" };
+  }
   async currentIdentity() {
     return { ref: "me", name: "Me" };
   }

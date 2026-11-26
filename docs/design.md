@@ -111,6 +111,12 @@ that it exits non-zero both for a real conflict and for a missing ref: the two
 are told apart by looking for conflict markers in the output, and a missing ref
 is recorded as unknown rather than as a conflict.
 
+The check runs against **the pull request's own target branch**, never the
+repository's configured base. A stacked pull request aims at some other branch,
+and comparing it to the base reports a conflict that means nothing because it
+was never going to merge there. Seen on a real stacked pull request targeting
+`qa`: conflicted against the base and 274 commits behind it, both numbers noise.
+
 ### Identity cannot always be discovered
 
 Registering a connection was meant to ask the provider who the token belongs to,
@@ -135,6 +141,30 @@ offered as a list to pick from instead of asking for an opaque id to be typed.
 setup step can be automated is a bad trade: the application would then hold a
 credential able to read account and workspace data it never uses. A narrowly
 scoped token and one click are better than a broad token and none.
+
+### The API credential and the git credential differ
+
+The same Bitbucket token authenticates both, but not in the same shape, and this
+was found by trying rather than by reading:
+
+- the **API** accepts `Basic <email>:<token>`;
+- the **git** endpoint over HTTPS rejects that, and accepts
+  `Basic x-token-auth:<token>`;
+- `Bearer <token>` is rejected by git.
+
+The API host and the git host also differ — `api.bitbucket.org` against
+`bitbucket.org` — so the provider owns both the clone URL and the git
+credential rather than the git layer guessing either.
+
+A machine that already has a git credential helper configured will succeed
+without any of this, which makes the problem easy to miss during development and
+guarantees it appears on a clean machine. The application never relies on the
+helper.
+
+The credential is passed through `GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0` /
+`GIT_CONFIG_VALUE_0` in the environment, not on the command line and not in the
+remote URL. On the command line it would be visible in a process listing; in the
+URL it would be written into the mirror's own config on disk.
 
 ## Repository isolation
 
