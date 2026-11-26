@@ -164,13 +164,31 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     const provider = makeProvider(connection, token);
     const people = new Map<string, string | null>();
 
-    for (const repository of listRepositories(db).filter((item) => item.connectionId === id)) {
-      for (const pullRequest of await provider.listOpenPullRequests(repository.name)) {
-        people.set(pullRequest.author.ref, pullRequest.author.name);
-        for (const reviewer of pullRequest.reviewers) {
-          people.set(reviewer.user.ref, reviewer.user.name);
-        }
+    const registered = listRepositories(db)
+      .filter((item) => item.connectionId === id)
+      .map((item) => item.name);
+
+    let names = registered;
+    if (names.length === 0) {
+      try {
+        names = (await provider.listRepositories()).map((item) => item.name).slice(0, 12);
+      } catch (error) {
+        return c.json({ error: describe(error) }, 502);
       }
+    }
+
+    for (const name of names) {
+      try {
+        for (const pullRequest of await provider.listOpenPullRequests(name)) {
+          people.set(pullRequest.author.ref, pullRequest.author.name);
+          for (const reviewer of pullRequest.reviewers) {
+            people.set(reviewer.user.ref, reviewer.user.name);
+          }
+        }
+      } catch {
+        continue;
+      }
+      if (registered.length === 0 && people.size >= 25) break;
     }
 
     return c.json({
