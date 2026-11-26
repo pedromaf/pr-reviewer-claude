@@ -21,6 +21,10 @@ import {
 import { createProvider } from "../providers/factory.ts";
 import { ProviderError, type ProviderKind } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
+import { runAction } from "../service/actions.ts";
+import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
+
+const ACTIONS = new Set<ActionName>(ACTION_NAMES);
 
 export type ApiDependencies = {
   db: Database;
@@ -75,6 +79,24 @@ export function createApi({ db, config, poller, providerFactory }: ApiDependenci
       }
     }),
   );
+
+  api.post("/pull-requests/:repositoryId/:number/:action", async (c) => {
+    const repositoryId = Number(c.req.param("repositoryId"));
+    const number = Number(c.req.param("number"));
+    const action = c.req.param("action") as ActionName;
+
+    if (!ACTIONS.has(action)) return c.json({ error: "Unknown action." }, 400);
+
+    const result = await runAction(db, action, repositoryId, number, {
+      dataDir: config.dataDir,
+      ...(providerFactory === undefined ? {} : { providerFactory }),
+    });
+
+    if (!result.ok) return c.json({ error: result.error }, result.status as 400);
+
+    await poller.refreshNow();
+    return c.json({ ok: true, detail: result.detail });
+  });
 
   api.get("/connections", (c) => c.json({ connections: listConnections(db) }));
 

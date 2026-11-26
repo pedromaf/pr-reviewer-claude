@@ -62,6 +62,8 @@ export interface Provider {
   listOpenPullRequests(repository: string): Promise<PullRequest[]>;
   getPullRequest(repository: string, number: number): Promise<PullRequest | null>;
   listComments(repository: string, number: number): Promise<ReviewComment[]>;
+  setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void>;
+  merge(repository: string, number: number, message?: string): Promise<void>;
 }
 
 export class ProviderError extends Error {

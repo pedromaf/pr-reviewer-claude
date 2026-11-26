@@ -8,6 +8,7 @@ import {
   Flex,
   Layout,
   Segmented,
+  Select,
   Space,
   Table,
   Tabs,
@@ -17,7 +18,7 @@ import {
 } from "antd";
 import { MoonOutlined, ReloadOutlined, SunOutlined } from "@ant-design/icons";
 
-import { api, type ActivityEvent, type PollerStatus, type QueueItem } from "./api.ts";
+import { api, type ActionName, type ActivityEvent, type PollerStatus, type QueueItem, type Repository } from "./api.ts";
 import { LocaleContext, storeLocale, storedLocale, useTranslate, type Locale } from "./i18n.ts";
 import { Queue, QueueSummary } from "./Queue.tsx";
 import { Settings } from "./Settings.tsx";
@@ -73,11 +74,18 @@ function Shell(): ReactElement {
   const [status, setStatus] = useState<PollerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [selected, setSelected] = useState<string | undefined>(undefined);
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const [queue, activity] = await Promise.all([api.queue(), api.events()]);
+      const [queue, activity, repos] = await Promise.all([
+        api.queue(),
+        api.events(),
+        api.repositories(),
+      ]);
       setItems(queue.items);
+      setRepositories(repos.repositories);
       setStatus(queue.status);
       setEvents(activity.events);
       setError(queue.status.lastError);
@@ -103,6 +111,20 @@ function Shell(): ReactElement {
     }
   };
 
+  const act = async (item: QueueItem, action: ActionName): Promise<void> => {
+    try {
+      await api.act(item.repositoryId, item.number, action);
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const visibleItems =
+    selected === undefined ? items : items.filter((item) => item.repository === selected);
+  const visibleEvents =
+    selected === undefined ? events : events.filter((event) => event.repository === selected);
+
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Layout.Header
@@ -117,7 +139,16 @@ function Shell(): ReactElement {
             <Typography.Title level={4} style={{ margin: 0 }}>
               {t("appTitle")}
             </Typography.Title>
-            <QueueSummary items={items} />
+            <QueueSummary items={visibleItems} />
+            <Select
+              allowClear
+              size="small"
+              style={{ minWidth: 200 }}
+              placeholder={t("allRepositories")}
+              value={selected}
+              onChange={(value?: string) => setSelected(value)}
+              options={repositories.map((repository) => ({ value: repository.name, label: repository.name }))}
+            />
           </Space>
           <Space>
             <Typography.Text type="secondary">
@@ -153,8 +184,8 @@ function Shell(): ReactElement {
         <Tabs
           defaultActiveKey="queue"
           items={[
-            { key: "queue", label: t("tabQueue"), children: <Queue items={items} error={error} /> },
-            { key: "activity", label: t("tabActivity"), children: <Activity events={events} /> },
+            { key: "queue", label: t("tabQueue"), children: <Queue items={visibleItems} error={error} onAction={act} /> },
+            { key: "activity", label: t("tabActivity"), children: <Activity events={visibleEvents} /> },
             { key: "settings", label: t("tabSettings"), children: <Settings onChanged={() => void refresh()} /> },
           ]}
         />

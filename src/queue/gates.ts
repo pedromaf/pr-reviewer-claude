@@ -1,0 +1,72 @@
+import type { ConflictState } from "../git/mergeCheck.ts";
+import type { Verdict } from "../providers/types.ts";
+import type { QueueState } from "./classify.ts";
+
+export type ActionName = "approve" | "request_changes" | "clear_verdict" | "merge" | "sync_with_base";
+
+export const ACTION_NAMES: readonly ActionName[] = [
+  "approve",
+  "request_changes",
+  "clear_verdict",
+  "merge",
+  "sync_with_base",
+];
+
+export type Gate = {
+  allowed: boolean;
+  reason: string | null;
+};
+
+export type GateInput = {
+  state: QueueState;
+  draft: boolean;
+  conflict: ConflictState | null;
+  commitsBehind: number | null;
+  myVerdict: Verdict | null;
+  targetBranch: string;
+  baseBranch: string;
+};
+
+export function gateFor(action: ActionName, item: GateInput): Gate {
+  const mine = item.state === "mine";
+
+  switch (action) {
+    case "approve":
+    case "request_changes":
+    case "clear_verdict":
+      if (item.draft) return deny("a draft is not reviewed");
+      if (mine) return deny("you cannot review your own pull request");
+      return ALLOWED;
+
+    case "merge":
+      if (item.draft) return deny("a draft cannot be merged");
+      if (item.conflict === "conflict") return deny("it conflicts with its target branch");
+      if (item.conflict !== "clean") return deny("the merge check has no result yet");
+      if (item.myVerdict !== "approved" && !mine) return deny("approve it first");
+      return ALLOWED;
+
+    case "sync_with_base":
+      if (item.draft) return deny("a draft is left alone");
+      if (mine) return deny("your own branch may have local work that is not pushed");
+      if (item.conflict === "conflict") return deny("resolving a conflict belongs to its author");
+      if (item.targetBranch !== item.baseBranch) return deny("it does not target the base branch");
+      if (item.commitsBehind === 0) return deny("it is already up to date");
+      return ALLOWED;
+
+    default:
+      return deny("unknown action");
+  }
+}
+
+export function gatesFor(item: GateInput): Record<ActionName, Gate> {
+  return Object.fromEntries(ACTION_NAMES.map((action) => [action, gateFor(action, item)])) as Record<
+    ActionName,
+    Gate
+  >;
+}
+
+const ALLOWED: Gate = { allowed: true, reason: null };
+
+function deny(reason: string): Gate {
+  return { allowed: false, reason };
+}

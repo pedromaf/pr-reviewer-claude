@@ -37,6 +37,8 @@ class FakeProvider implements Provider {
   async listComments(): Promise<ReviewComment[]> {
     return [];
   }
+  async setVerdict(): Promise<void> {}
+  async merge(): Promise<void> {}
 }
 
 function pullRequest(overrides: Partial<PullRequest> & { number: number }): PullRequest {

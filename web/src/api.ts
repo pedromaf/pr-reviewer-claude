@@ -10,6 +10,15 @@ export type QueueState =
 
 export type WaitingOn = "me" | "author" | "other_reviewer" | "base_pull_request";
 
+export type ActionName =
+  | "approve"
+  | "request_changes"
+  | "clear_verdict"
+  | "merge"
+  | "sync_with_base";
+
+export type Gate = { allowed: boolean; reason: string | null };
+
 export type Classification = {
   state: QueueState;
   waitingOn: WaitingOn;
@@ -42,6 +51,7 @@ export type QueueItem = {
   checkedAt: string | null;
   openComments: number;
   classification: Classification;
+  actions: Record<ActionName, Gate>;
 };
 
 export type PollerStatus = {
@@ -104,6 +114,10 @@ export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
   events: () => request<{ events: ActivityEvent[] }>("/events"),
   refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
+  act: (repositoryId: number, number: number, action: ActionName) =>
+    request<{ ok: true; detail: string }>(`/pull-requests/${repositoryId}/${number}/${action}`, {
+      method: "POST",
+    }),
   connections: () => request<{ connections: Connection[] }>("/connections"),
   createConnection: (body: Record<string, unknown>) =>
     request<{ id: number; identityDiscovered: boolean }>("/connections", {
