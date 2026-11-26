@@ -5,9 +5,11 @@ import {
   App as AntApp,
   Button,
   Card,
+  Descriptions,
   Flex,
   Form,
   Input,
+  Modal,
   Popconfirm,
   Select,
   Space,
@@ -40,6 +42,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
   const [chosenRepository, setChosenRepository] = useState<string | undefined>();
   const [savingConnection, setSavingConnection] = useState(false);
   const [savingRepository, setSavingRepository] = useState(false);
+  const [inspecting, setInspecting] = useState<Connection | null>(null);
   const [repositoryForm] = Form.useForm();
 
   const reload = async (): Promise<void> => {
@@ -68,8 +71,8 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
     setSavingConnection(true);
     try {
       const result = await api.createConnection(values);
-      message.success(t("connectionCreated"));
       setChosenConnection(result.id);
+      message.success(result.identityDiscovered ? t("connectionCreated") : t("identityNeededNow"));
       await reload();
       onChanged();
     } catch (error) {
@@ -97,27 +100,87 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
     }
   };
 
-  const searchBranches = (query: string): void => {
-    if (chosenConnection === undefined || chosenRepository === undefined) return;
-    void api
-      .branches(chosenConnection, chosenRepository, query)
-      .then((result) => setBranches(result.branches))
-      .catch(() => setBranches([]));
+  const setIdentity = (connection: Connection, ref: string, name: string | null): void => {
+    void api.setIdentity(connection.id, ref, name).then(reload).then(onChanged);
   };
 
-  const loadParticipants = (id: number): void => {
-    void api
-      .participants(id)
-      .then((result) => setParticipants((current) => ({ ...current, [id]: result.participants })))
-      .catch((error: unknown) => message.error(describe(error)));
-  };
-
-  const unresolved = connections.filter((connection) => connection.identityRef === "");
+  const pending = connections.filter((connection) => connection.identityRef === "");
 
   return (
-    <Space direction="vertical" size="large" style={{ width: "100%", maxWidth: 1100 }}>
-      <Step number={1} title={t("stepConnection")} hint={t("stepConnectionHint")}>
-        <ConnectionsTable connections={connections} t={t} onRemoved={() => void reload().then(onChanged)} />
+    <Space direction="vertical" size="large" style={{ width: "100%" }}>
+      {pending.length > 0 ? (
+        <Alert type="warning" showIcon message={t("identityRequired")} description={t("identityRequiredHint")} />
+      ) : null}
+
+      <Card size="small" title={<StepTitle number={1} title={t("stepConnection")} />}>
+        <Typography.Paragraph type="secondary">{t("stepConnectionHint")}</Typography.Paragraph>
+
+        <Table<Connection>
+          rowKey="id"
+          dataSource={connections}
+          pagination={false}
+          size="small"
+          scroll={{ x: 760 }}
+          locale={{ emptyText: t("noConnections") }}
+          columns={[
+            {
+              title: t("label"),
+              dataIndex: "label",
+              render: (label: string, connection) => (
+                <Button type="link" style={{ padding: 0 }} onClick={() => setInspecting(connection)}>
+                  {label}
+                </Button>
+              ),
+            },
+            { title: t("workspace"), dataIndex: "workspace", responsive: ["md"] },
+            {
+              title: t("token"),
+              dataIndex: "tokenHint",
+              responsive: ["lg"],
+              render: (hint: string) => <Typography.Text code>{hint}</Typography.Text>,
+            },
+            {
+              title: t("identity"),
+              dataIndex: "identityRef",
+              width: 280,
+              render: (_value, connection) =>
+                connection.identityRef !== "" ? (
+                  <Typography.Text>{connection.identityName ?? connection.identityRef}</Typography.Text>
+                ) : (
+                  <IdentityPicker
+                    connection={connection}
+                    t={t}
+                    ready={repositories.some((r) => r.connectionId === connection.id)}
+                    options={participants[connection.id] ?? []}
+                    onLoad={() =>
+                      void api
+                        .participants(connection.id)
+                        .then((result) =>
+                          setParticipants((current) => ({ ...current, [connection.id]: result.participants })),
+                        )
+                        .catch((error: unknown) => message.error(describe(error)))
+                    }
+                    onPick={(ref, name) => setIdentity(connection, ref, name)}
+                  />
+                ),
+            },
+            {
+              title: "",
+              width: 90,
+              align: "right",
+              render: (_value, connection) => (
+                <Popconfirm
+                  title={t("removeConnectionConfirm")}
+                  onConfirm={() => void api.deleteConnection(connection.id).then(reload).then(onChanged)}
+                >
+                  <Button danger size="small" type="text">
+                    {t("remove")}
+                  </Button>
+                </Popconfirm>
+              ),
+            },
+          ]}
+        />
 
         <Form layout="vertical" onFinish={addConnection} style={{ marginTop: 16 }}>
           <Flex gap={12} wrap align="flex-end">
@@ -131,16 +194,16 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
               />
             </Form.Item>
             <Form.Item name="host" label={t("host")} initialValue="api.bitbucket.org" rules={[{ required: true }]}>
-              <Input style={{ width: 190 }} />
-            </Form.Item>
-            <Form.Item name="workspace" label={t("workspace")} rules={[{ required: true }]}>
               <Input style={{ width: 180 }} />
             </Form.Item>
+            <Form.Item name="workspace" label={t("workspace")} rules={[{ required: true }]}>
+              <Input style={{ width: 170 }} />
+            </Form.Item>
             <Form.Item name="label" label={t("label")}>
-              <Input style={{ width: 150 }} />
+              <Input style={{ width: 140 }} />
             </Form.Item>
             <Form.Item name="token" label={t("token")} rules={[{ required: true }]} extra={t("tokenHint")}>
-              <Input.Password style={{ width: 230 }} />
+              <Input.Password style={{ width: 220 }} />
             </Form.Item>
             <Form.Item>
               <Button type="primary" htmlType="submit" loading={savingConnection}>
@@ -149,38 +212,42 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             </Form.Item>
           </Flex>
         </Form>
-      </Step>
+      </Card>
 
-      <Step number={2} title={t("stepRepositories")} hint={t("stepRepositoriesHint")}>
+      <Card size="small" title={<StepTitle number={2} title={t("stepRepositories")} />}>
+        <Typography.Paragraph type="secondary">{t("stepRepositoriesHint")}</Typography.Paragraph>
+
         <Table<Repository>
           rowKey="id"
           dataSource={repositories}
           pagination={false}
           size="small"
+          scroll={{ x: 560 }}
           locale={{ emptyText: t("noRepositories") }}
           columns={[
             { title: t("repositoryName"), dataIndex: "name" },
-            { title: t("baseBranch"), dataIndex: "baseBranch", render: (b: string) => <Tag>{b}</Tag> },
+            {
+              title: t("baseBranch"),
+              dataIndex: "baseBranch",
+              render: (branch: string) => <Tag style={{ marginInlineEnd: 0 }}>{branch}</Tag>,
+            },
             {
               title: t("active"),
               dataIndex: "active",
-              width: 90,
+              width: 80,
               render: (active: boolean, repository) => (
                 <Switch
                   size="small"
                   checked={active}
                   onChange={(value) =>
-                    void api
-                      .updateRepository(repository.id, { active: value })
-                      .then(reload)
-                      .then(onChanged)
+                    void api.updateRepository(repository.id, { active: value }).then(reload).then(onChanged)
                   }
                 />
               ),
             },
             {
               title: "",
-              width: 110,
+              width: 90,
               align: "right",
               render: (_value, repository) => (
                 <Popconfirm
@@ -200,7 +267,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           <Flex gap={12} wrap align="flex-end">
             <Form.Item label={t("connections")}>
               <Select
-                style={{ width: 190 }}
+                style={{ width: 180 }}
                 value={chosenConnection}
                 onChange={(value: number) => setChosenConnection(value)}
                 options={connections.map((connection) => ({ value: connection.id, label: connection.label }))}
@@ -209,7 +276,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             <Form.Item name="name" label={t("repositoryName")} rules={[{ required: true }]}>
               <Select
                 showSearch
-                style={{ width: 250 }}
+                style={{ width: 230 }}
                 placeholder={t("repositoryPlaceholder")}
                 disabled={chosenConnection === undefined}
                 value={chosenRepository}
@@ -228,13 +295,13 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             <Form.Item name="baseBranch" label={t("baseBranch")} rules={[{ required: true }]} extra={t("baseBranchHint")}>
               <Select
                 showSearch
-                style={{ width: 230 }}
+                style={{ width: 210 }}
                 placeholder={t("baseBranchPlaceholder")}
                 disabled={chosenRepository === undefined}
                 filterOption={false}
+                notFoundContent={null}
                 onFocus={() => searchBranches("")}
                 onSearch={searchBranches}
-                notFoundContent={null}
                 options={branches.map((branch) => ({ value: branch, label: branch }))}
               />
             </Form.Item>
@@ -245,196 +312,135 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             </Form.Item>
           </Flex>
         </Form>
-      </Step>
+      </Card>
 
-      <Step number={3} title={t("stepIdentity")} hint={t("stepIdentityHint")}>
-        <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-          {connections.map((connection) => (
-            <TokenReport key={connection.id} connection={connection} t={t} />
-          ))}
-        </Space>
+      <TokenModal connection={inspecting} t={t} onClose={() => setInspecting(null)} />
+    </Space>
+  );
 
-        {unresolved.length === 0 ? (
-          <Alert type="success" showIcon message={t("identityAllSet")} style={{ marginTop: 12 }} />
-        ) : (
-          <Space direction="vertical" size="middle" style={{ width: "100%", marginTop: 12 }}>
-            {unresolved.map((connection) => {
-              const ready = repositories.some((r) => r.connectionId === connection.id);
-              return (
-                <Flex key={connection.id} gap={12} align="center" wrap>
-                  <Typography.Text strong>{connection.label}</Typography.Text>
-                  <Select
-                    style={{ minWidth: 260 }}
-                    placeholder={ready ? t("identity") : t("identityNeedsRepositories")}
-                    disabled={!ready}
-                    notFoundContent={null}
-                    options={(participants[connection.id] ?? []).map((person) => ({
-                      value: person.ref,
-                      label: person.name ?? person.ref,
-                    }))}
-                    onFocus={() => loadParticipants(connection.id)}
-                    onChange={(value: string) => {
-                      const person = (participants[connection.id] ?? []).find((p) => p.ref === value);
-                      void api
-                        .setIdentity(connection.id, value, person?.name ?? null)
-                        .then(reload)
-                        .then(onChanged);
-                    }}
-                  />
-                </Flex>
-              );
-            })}
-          </Space>
-        )}
-      </Step>
+  function searchBranches(query: string): void {
+    if (chosenConnection === undefined || chosenRepository === undefined) return;
+    void api
+      .branches(chosenConnection, chosenRepository, query)
+      .then((result) => setBranches(result.branches))
+      .catch(() => setBranches([]));
+  }
+}
+
+function StepTitle({ number, title }: { number: number; title: string }): ReactElement {
+  return (
+    <Space size={8}>
+      <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+        {number}
+      </Tag>
+      <Typography.Text strong>{title}</Typography.Text>
     </Space>
   );
 }
 
-function TokenReport({ connection, t }: { connection: Connection; t: Translate }): ReactElement {
-  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
-  const [loading, setLoading] = useState(false);
+function IdentityPicker({
+  connection,
+  t,
+  ready,
+  options,
+  onLoad,
+  onPick,
+}: {
+  connection: Connection;
+  t: Translate;
+  ready: boolean;
+  options: Participant[];
+  onLoad: () => void;
+  onPick: (ref: string, name: string | null) => void;
+}): ReactElement {
+  return (
+    <Flex vertical gap={4}>
+      <Select
+        size="small"
+        status="warning"
+        style={{ width: "100%", minWidth: 200 }}
+        placeholder={ready ? t("identity") : t("identityNeedsRepositories")}
+        disabled={!ready}
+        notFoundContent={null}
+        options={options.map((person) => ({ value: person.ref, label: person.name ?? person.ref }))}
+        onFocus={onLoad}
+        onChange={(value: string) => {
+          const person = options.find((candidate) => candidate.ref === value);
+          onPick(value, person?.name ?? null);
+        }}
+      />
+      <Typography.Text type="warning" style={{ fontSize: 11 }}>
+        {connection.identityRef === "" ? t("identityPending") : ""}
+      </Typography.Text>
+    </Flex>
+  );
+}
 
-  const check = (): void => {
+function TokenModal({
+  connection,
+  t,
+  onClose,
+}: {
+  connection: Connection | null;
+  t: Translate;
+  onClose: () => void;
+}): ReactElement {
+  const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const [, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (connection === null) return;
+    setCapabilities(null);
     setLoading(true);
     void api
       .capabilities(connection.id)
       .then(setCapabilities)
       .catch(() => setCapabilities(null))
       .finally(() => setLoading(false));
-  };
-
-  useEffect(check, [connection.id]);
+  }, [connection?.id]);
 
   return (
-    <Card size="small" title={connection.label} extra={<Button size="small" loading={loading} onClick={check}>{t("checkToken")}</Button>}>
-      <Flex vertical gap={8}>
-        <Flex gap={8} align="center" wrap>
-          <Typography.Text type="secondary">{t("scopes")}:</Typography.Text>
-          {capabilities === null || capabilities.scopes.length === 0 ? (
-            <Typography.Text type="secondary">—</Typography.Text>
-          ) : (
-            capabilities.scopes.map((scope) => (
-              <Tag key={scope} style={{ marginInlineEnd: 0 }}>
-                {scope}
-              </Tag>
-            ))
-          )}
-          {capabilities?.credentialType == null ? null : (
-            <Tag color="blue" style={{ marginInlineEnd: 0 }}>
-              {capabilities.credentialType}
-            </Tag>
-          )}
-        </Flex>
-
-        <Flex gap={8} align="center" wrap>
-          <Typography.Text type="secondary">{t("identity")}:</Typography.Text>
-          {capabilities?.identity != null ? (
-            <Space size={6}>
-              <Typography.Text strong>
-                {capabilities.identity.name ?? capabilities.identity.ref}
-              </Typography.Text>
-              <Tag color="green" style={{ marginInlineEnd: 0 }}>
-                {t("identityFromToken")}
-              </Tag>
+    <Modal open={connection !== null} onCancel={onClose} footer={null} title={connection?.label ?? ""} width={620}>
+      {connection === null ? null : (
+        <Descriptions column={1} size="small" bordered>
+          <Descriptions.Item label={t("provider")}>{connection.provider}</Descriptions.Item>
+          <Descriptions.Item label={t("workspace")}>{connection.workspace}</Descriptions.Item>
+          <Descriptions.Item label={t("token")}>
+            <Space size={8} wrap>
+              <Typography.Text code>{connection.tokenHint}</Typography.Text>
+              {capabilities?.credentialType == null ? null : <Tag>{capabilities.credentialType}</Tag>}
             </Space>
-          ) : connection.identityRef !== "" ? (
-            <Typography.Text>{connection.identityName ?? connection.identityRef}</Typography.Text>
-          ) : (
-            <Tag color="orange" style={{ marginInlineEnd: 0 }}>
-              {t("identityNotInToken")}
-            </Tag>
-          )}
-        </Flex>
-
-        {capabilities?.identity == null ? (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t("identityScopeHint")}
-          </Typography.Text>
-        ) : null}
-      </Flex>
-    </Card>
-  );
-}
-
-function Step({
-  number,
-  title,
-  hint,
-  children,
-}: {
-  number: number;
-  title: string;
-  hint: string;
-  children: ReactElement | ReactElement[];
-}): ReactElement {
-  return (
-    <Card
-      size="small"
-      title={
-        <Space>
-          <Tag color="blue">{number}</Tag>
-          <Typography.Text strong>{title}</Typography.Text>
-        </Space>
-      }
-    >
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 16 }}>
-        {hint}
-      </Typography.Paragraph>
-      {children}
-    </Card>
-  );
-}
-
-function ConnectionsTable({
-  connections,
-  t,
-  onRemoved,
-}: {
-  connections: Connection[];
-  t: Translate;
-  onRemoved: () => void;
-}): ReactElement {
-  return (
-    <Table<Connection>
-      rowKey="id"
-      dataSource={connections}
-      pagination={false}
-      size="small"
-      locale={{ emptyText: t("noConnections") }}
-      columns={[
-        { title: t("label"), dataIndex: "label" },
-        { title: t("provider"), dataIndex: "provider" },
-        { title: t("workspace"), dataIndex: "workspace" },
-        {
-          title: t("token"),
-          dataIndex: "tokenHint",
-          render: (hint: string) => <Typography.Text code>{hint}</Typography.Text>,
-        },
-        {
-          title: t("identity"),
-          dataIndex: "identityName",
-          render: (_value, connection) =>
-            connection.identityRef === "" ? (
-              <Tag color="orange">{t("identityPending")}</Tag>
+          </Descriptions.Item>
+          <Descriptions.Item label={t("scopes")}>
+            {capabilities === null || capabilities.scopes.length === 0 ? (
+              <Typography.Text type="secondary">—</Typography.Text>
             ) : (
+              <Space size={[6, 6]} wrap>
+                {capabilities.scopes.map((scope) => (
+                  <Tag key={scope} style={{ marginInlineEnd: 0 }}>
+                    {scope}
+                  </Tag>
+                ))}
+              </Space>
+            )}
+          </Descriptions.Item>
+          <Descriptions.Item label={t("identity")}>
+            {capabilities?.identity != null ? (
+              <Space size={6}>
+                <Typography.Text strong>
+                  {capabilities.identity.name ?? capabilities.identity.ref}
+                </Typography.Text>
+                <Tag color="green">{t("identityFromToken")}</Tag>
+              </Space>
+            ) : connection.identityRef !== "" ? (
               <Typography.Text>{connection.identityName ?? connection.identityRef}</Typography.Text>
-            ),
-        },
-        {
-          title: "",
-          width: 110,
-          align: "right",
-          render: (_value, connection) => (
-            <Popconfirm title={t("removeConnectionConfirm")} onConfirm={() => void api.deleteConnection(connection.id).then(onRemoved)}>
-              <Button danger size="small" type="text">
-                {t("remove")}
-              </Button>
-            </Popconfirm>
-          ),
-        },
-      ]}
-    />
+            ) : (
+              <Tag color="orange">{t("identityNotInToken")}</Tag>
+            )}
+          </Descriptions.Item>
+        </Descriptions>
+      )}
+    </Modal>
   );
 }
 
