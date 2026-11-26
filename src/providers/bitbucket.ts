@@ -1,0 +1,249 @@
+import {
+  ProviderError,
+  type Identity,
+  type Provider,
+  type ProviderOptions,
+  type PullRequest,
+  type PullRequestState,
+  type ReviewComment,
+  type Reviewer,
+  type Verdict,
+} from "./types.ts";
+
+const PULL_REQUEST_FIELDS = [
+  "values.id",
+  "values.title",
+  "values.state",
+  "values.draft",
+  "values.created_on",
+  "values.updated_on",
+  "values.author.account_id",
+  "values.author.display_name",
+  "values.source.branch.name",
+  "values.source.commit.hash",
+  "values.destination.branch.name",
+  "values.links.html.href",
+  "values.participants.user.account_id",
+  "values.participants.user.display_name",
+  "values.participants.state",
+  "values.participants.updated_on",
+  "next",
+].join(",");
+
+const COMMENT_FIELDS = [
+  "values.id",
+  "values.content.raw",
+  "values.created_on",
+  "values.deleted",
+  "values.user.account_id",
+  "values.user.display_name",
+  "values.inline.path",
+  "values.inline.to",
+  "next",
+].join(",");
+
+export class BitbucketProvider implements Provider {
+  readonly kind = "bitbucket" as const;
+
+  readonly #base: string;
+  readonly #workspace: string;
+  readonly #authorization: string;
+  readonly #fetch: typeof globalThis.fetch;
+
+  constructor(options: ProviderOptions) {
+    this.#base = `https://${options.host}/2.0`;
+    this.#workspace = options.workspace;
+    this.#authorization =
+      "Basic " +
+      Buffer.from(`${options.credentials.username}:${options.credentials.token}`).toString("base64");
+    this.#fetch = options.fetch ?? globalThis.fetch;
+  }
+
+  async currentIdentity(): Promise<Identity> {
+    const user = await this.#get<{ account_id?: string; display_name?: string }>("/user");
+    if (typeof user.account_id !== "string" || user.account_id === "") {
+      throw new ProviderError("The provider did not return an account id.", 500, "/user");
+    }
+    return { ref: user.account_id, name: user.display_name ?? null };
+  }
+
+  async repositoryExists(repository: string): Promise<boolean> {
+    return this.#exists(`/repositories/${this.#workspace}/${repository}`);
+  }
+
+  async branchExists(repository: string, branch: string): Promise<boolean> {
+    const path = `/repositories/${this.#workspace}/${repository}/refs/branches/${encodeURIComponent(branch)}`;
+    return this.#exists(path);
+  }
+
+  async listOpenPullRequests(repository: string): Promise<PullRequest[]> {
+    const path =
+      `/repositories/${this.#workspace}/${repository}/pullrequests` +
+      `?state=OPEN&pagelen=50&fields=${encodeURIComponent(PULL_REQUEST_FIELDS)}`;
+
+    const values = await this.#paginate<RawPullRequest>(path);
+    return values.map((value) => toPullRequest(value));
+  }
+
+  async listComments(repository: string, number: number): Promise<ReviewComment[]> {
+    const path =
+      `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/comments` +
+      `?pagelen=100&fields=${encodeURIComponent(COMMENT_FIELDS)}`;
+
+    const values = await this.#paginate<RawComment>(path);
+    return values.filter((value) => value.deleted !== true).map((value) => toComment(value));
+  }
+
+  async #exists(path: string): Promise<boolean> {
+    try {
+      await this.#get(path);
+      return true;
+    } catch (error) {
+      if (error instanceof ProviderError && error.isNotFound) return false;
+      throw error;
+    }
+  }
+
+  async #paginate<T>(path: string): Promise<T[]> {
+    const collected: T[] = [];
+    let url: string | undefined = this.#url(path);
+
+    while (url !== undefined) {
+      const page: { values?: T[]; next?: string } = await this.#request(url);
+      collected.push(...(page.values ?? []));
+      url = typeof page.next === "string" && page.next !== "" ? page.next : undefined;
+    }
+
+    return collected;
+  }
+
+  async #get<T>(path: string): Promise<T> {
+    return this.#request<T>(this.#url(path));
+  }
+
+  async #request<T>(url: string): Promise<T> {
+    const response = await this.#fetch(url, {
+      headers: { Authorization: this.#authorization, Accept: "application/json" },
+    });
+
+    if (!response.ok) {
+      throw new ProviderError(
+        `${response.status} ${response.statusText} for ${redact(url)}`,
+        response.status,
+        redact(url),
+      );
+    }
+
+    return (await response.json()) as T;
+  }
+
+  #url(path: string): string {
+    return path.startsWith("http") ? path : `${this.#base}${path}`;
+  }
+}
+
+type RawUser = { account_id?: string; display_name?: string };
+
+type RawParticipant = {
+  user?: RawUser;
+  state?: string | null;
+  updated_on?: string | null;
+};
+
+type RawPullRequest = {
+  id?: number;
+  title?: string;
+  state?: string;
+  draft?: boolean;
+  created_on?: string;
+  updated_on?: string | null;
+  author?: RawUser;
+  source?: { branch?: { name?: string }; commit?: { hash?: string } };
+  destination?: { branch?: { name?: string } };
+  links?: { html?: { href?: string } };
+  participants?: RawParticipant[];
+};
+
+type RawComment = {
+  id?: number;
+  deleted?: boolean;
+  content?: { raw?: string };
+  created_on?: string;
+  user?: RawUser;
+  inline?: { path?: string; to?: number | null };
+};
+
+function toPullRequest(raw: RawPullRequest): PullRequest {
+  return {
+    number: raw.id ?? 0,
+    title: raw.title ?? "",
+    author: toIdentity(raw.author),
+    sourceBranch: raw.source?.branch?.name ?? "",
+    targetBranch: raw.destination?.branch?.name ?? "",
+    head: raw.source?.commit?.hash ?? "",
+    url: raw.links?.html?.href ?? "",
+    draft: raw.draft === true,
+    state: toState(raw.state),
+    createdAt: raw.created_on ?? "",
+    updatedAt: raw.updated_on ?? null,
+    reviewers: (raw.participants ?? []).map((participant) => toReviewer(participant)),
+  };
+}
+
+function toReviewer(raw: RawParticipant): Reviewer {
+  return {
+    user: toIdentity(raw.user),
+    verdict: toVerdict(raw.state),
+    updatedAt: raw.updated_on ?? null,
+  };
+}
+
+function toComment(raw: RawComment): ReviewComment {
+  const line = raw.inline?.to;
+  return {
+    externalId: String(raw.id ?? ""),
+    author: toIdentity(raw.user),
+    path: raw.inline?.path ?? null,
+    line: typeof line === "number" ? line : null,
+    body: raw.content?.raw ?? "",
+    postedAt: raw.created_on ?? "",
+  };
+}
+
+function toIdentity(raw: RawUser | undefined): Identity {
+  return { ref: raw?.account_id ?? "", name: raw?.display_name ?? null };
+}
+
+function toState(raw: string | undefined): PullRequestState {
+  switch (raw) {
+    case "MERGED":
+      return "merged";
+    case "DECLINED":
+    case "SUPERSEDED":
+      return "closed";
+    default:
+      return "open";
+  }
+}
+
+function toVerdict(raw: string | null | undefined): Verdict | null {
+  switch (raw) {
+    case "approved":
+      return "approved";
+    case "changes_requested":
+      return "changes_requested";
+    default:
+      return null;
+  }
+}
+
+function redact(url: string): string {
+  try {
+    const parsed = new URL(url);
+    parsed.username = "";
+    parsed.password = "";
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
