@@ -1,5 +1,6 @@
 import {
   ProviderError,
+  type Credentials,
   type Identity,
   type Provider,
   type ProviderOptions,
@@ -46,17 +47,29 @@ export class BitbucketProvider implements Provider {
   readonly kind = "bitbucket" as const;
 
   readonly #base: string;
+  readonly #gitHost: string;
   readonly #workspace: string;
+  readonly #token: string;
   readonly #authorization: string;
   readonly #fetch: typeof globalThis.fetch;
 
   constructor(options: ProviderOptions) {
     this.#base = `https://${options.host}/2.0`;
+    this.#gitHost = options.gitHost ?? options.host.replace(/^api\./, "");
     this.#workspace = options.workspace;
+    this.#token = options.credentials.token;
     this.#authorization =
       "Basic " +
       Buffer.from(`${options.credentials.username}:${options.credentials.token}`).toString("base64");
     this.#fetch = options.fetch ?? globalThis.fetch;
+  }
+
+  cloneUrl(repository: string): string {
+    return `https://${this.#gitHost}/${this.#workspace}/${repository}.git`;
+  }
+
+  gitCredentials(): Credentials {
+    return { username: "x-token-auth", token: this.#token };
   }
 
   async currentIdentity(): Promise<Identity> {
