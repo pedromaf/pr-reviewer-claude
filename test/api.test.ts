@@ -1,0 +1,277 @@
+import type { Hono } from "hono";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Config } from "../src/config.ts";
+import { openDatabase, type Database } from "../src/db/database.ts";
+import { createConnection, createRepository } from "../src/db/store.ts";
+import type { createProvider } from "../src/providers/factory.ts";
+import { ProviderError, type Provider, type PullRequest } from "../src/providers/types.ts";
+import { Poller } from "../src/service/poller.ts";
+import { createApi } from "../src/server/api.ts";
+
+const CONFIG: Config = { dataDir: "C:/tmp/data", port: 4319 };
+const TOKEN = "super-secret-token-9876";
+
+function fakeProvider(overrides: Partial<Provider> = {}): Provider {
+  return {
+    kind: "bitbucket",
+    cloneUrl: (repository: string) => `https://example.test/acme/${repository}.git`,
+    gitCredentials: () => ({ username: "x-token-auth", token: "t" }),
+    currentIdentity: async () => ({ ref: "me", name: "Me" }),
+    repositoryExists: async () => true,
+    branchExists: async () => true,
+    listOpenPullRequests: async () => [],
+    getPullRequest: async () => null,
+    listComments: async () => [],
+    ...overrides,
+  };
+}
+
+function build(provider: Provider = fakeProvider()): { app: Hono; db: Database; poller: Poller } {
+  const db = openDatabase(":memory:");
+  const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh: async () => [] });
+  const factory = (() => provider) as unknown as typeof createProvider;
+  const app = createApi({ db, config: CONFIG, poller, providerFactory: factory });
+  return { app, db, poller };
+}
+
+function seedConnection(db: Database): number {
+  return createConnection(
+    db,
+    {
+      provider: "bitbucket",
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      label: "Acme",
+      identityRef: "me",
+      identityName: "Me",
+      token: TOKEN,
+    },
+    "2026-11-26T12:00:00.000Z",
+  );
+}
+
+describe("GET /health", () => {
+  it("reports the schema version it is running", async () => {
+    const { app } = build();
+
+    const body = (await (await app.request("/health")).json()) as { schemaVersion: number };
+
+    expect(body.schemaVersion).toBeGreaterThan(0);
+  });
+});
+
+describe("GET /queue", () => {
+  it("returns classified items alongside the poller status", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch,
+                                 head, url, draft, state, created_at, seen_at)
+       VALUES (?, 1, 'Title', 'someone', 'feature', 'qa', 'aaaa', 'http://x', 0, 'open', 'now', 'now')`,
+    ).run(repositoryId);
+
+    const body = (await (await app.request("/queue")).json()) as {
+      items: { classification: { state: string } }[];
+      status: { running: boolean };
+    };
+
+    expect(body.items).toHaveLength(1);
+    expect(body.items[0]!.classification.state).toBe("stacked");
+    expect(body.status.running).toBe(false);
+  });
+});
+
+describe("connections", () => {
+  it("never puts a token in the response", async () => {
+    const { app, db } = build();
+    seedConnection(db);
+
+    const text = await (await app.request("/connections")).text();
+
+    expect(text).not.toContain(TOKEN);
+    expect(text).toContain("****9876");
+  });
+
+  it("refuses an incomplete body", async () => {
+    const { app } = build();
+
+    const response = await post(app, "/connections", { provider: "bitbucket", host: "h" });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("refuses an unknown provider", async () => {
+    const { app } = build();
+
+    const response = await post(app, "/connections", {
+      provider: "gitlab",
+      host: "h",
+      workspace: "w",
+      token: "t",
+    });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("stores the identity when the provider will say who the token belongs to", async () => {
+    const { app } = build();
+
+    const response = await post(app, "/connections", {
+      provider: "bitbucket",
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "t",
+    });
+    const body = (await response.json()) as { identityDiscovered: boolean };
+
+    expect(response.status).toBe(201);
+    expect(body.identityDiscovered).toBe(true);
+  });
+
+  it("still accepts a token that is not allowed to say who it belongs to", async () => {
+    const provider = fakeProvider({
+      currentIdentity: async () => {
+        throw new ProviderError("forbidden", 403, "/user");
+      },
+    });
+    const { app } = build(provider);
+
+    const response = await post(app, "/connections", {
+      provider: "bitbucket",
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "t",
+      identityRef: "chosen-by-hand",
+    });
+    const body = (await response.json()) as { identityDiscovered: boolean };
+
+    expect(response.status).toBe(201);
+    expect(body.identityDiscovered).toBe(false);
+  });
+
+  it("rejects a credential the provider refuses", async () => {
+    const provider = fakeProvider({
+      currentIdentity: async () => {
+        throw new ProviderError("unauthorized", 401, "/user");
+      },
+    });
+    const { app } = build(provider);
+
+    const response = await post(app, "/connections", {
+      provider: "bitbucket",
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "t",
+    });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("offers the people on open pull requests, so an identity can be picked", async () => {
+    const pullRequest = {
+      number: 1,
+      title: "t",
+      author: { ref: "u:1", name: "Author" },
+      sourceBranch: "f",
+      targetBranch: "main",
+      head: "a",
+      url: "u",
+      draft: false,
+      state: "open",
+      createdAt: "now",
+      updatedAt: null,
+      reviewers: [{ user: { ref: "u:2", name: "Reviewer" }, verdict: null, updatedAt: null }],
+    } as PullRequest;
+
+    const { app, db } = build(fakeProvider({ listOpenPullRequests: async () => [pullRequest] }));
+    const connectionId = seedConnection(db);
+    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+
+    const body = (await (await app.request(`/connections/${connectionId}/participants`)).json()) as {
+      participants: { ref: string }[];
+    };
+
+    expect(body.participants.map((p) => p.ref).sort()).toEqual(["u:1", "u:2"]);
+  });
+});
+
+describe("repositories", () => {
+  it("refuses a repository the provider does not have", async () => {
+    const { app, db } = build(fakeProvider({ repositoryExists: async () => false }));
+    const connectionId = seedConnection(db);
+
+    const response = await post(app, "/repositories", {
+      connectionId,
+      name: "ghost",
+      baseBranch: "main",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("No repository named ghost");
+  });
+
+  it("refuses a base branch that is not there", async () => {
+    const { app, db } = build(fakeProvider({ branchExists: async () => false }));
+    const connectionId = seedConnection(db);
+
+    const response = await post(app, "/repositories", {
+      connectionId,
+      name: "app",
+      baseBranch: "nope",
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain("no branch named nope");
+  });
+
+  it("accepts one that checks out", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+
+    const response = await post(app, "/repositories", {
+      connectionId,
+      name: "app",
+      baseBranch: "main",
+    });
+
+    expect(response.status).toBe(201);
+    expect((await (await app.request("/repositories")).json()) as unknown).toMatchObject({
+      repositories: [{ name: "app", baseBranch: "main", active: true }],
+    });
+  });
+
+  it("hides a removed repository without losing it", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const id = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+
+    await app.request(`/repositories/${id}`, { method: "DELETE" });
+    const body = (await (await app.request("/repositories")).json()) as { repositories: unknown[] };
+
+    expect(body.repositories).toHaveLength(0);
+  });
+});
+
+describe("POST /refresh", () => {
+  it("runs the poller on demand", async () => {
+    const db = openDatabase(":memory:");
+    const refresh = vi.fn(async () => []);
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
+    const app = createApi({ db, config: CONFIG, poller });
+
+    const response = await app.request("/refresh", { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+});
+
+async function post(app: Hono, path: string, body: unknown): Promise<Response> {
+  return app.request(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

@@ -1,0 +1,258 @@
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+
+import type { Config } from "../config.ts";
+import { currentVersion, type Database } from "../db/database.ts";
+import {
+  createConnection,
+  createRepository,
+  deleteConnection,
+  getConnectionToken,
+  listConnections,
+  listEvents,
+  listQueue,
+  listRepositories,
+  removeRepository,
+  setConnectionIdentity,
+  setConnectionToken,
+  setRepositoryActive,
+  setRepositoryBaseBranch,
+} from "../db/store.ts";
+import { createProvider } from "../providers/factory.ts";
+import { ProviderError, type ProviderKind } from "../providers/types.ts";
+import type { Poller } from "../service/poller.ts";
+
+export type ApiDependencies = {
+  db: Database;
+  config: Config;
+  poller: Poller;
+  providerFactory?: typeof createProvider;
+};
+
+export function createApi({ db, config, poller, providerFactory }: ApiDependencies): Hono {
+  const api = new Hono();
+  const makeProvider = providerFactory ?? createProvider;
+
+  api.get("/health", (c) =>
+    c.json({
+      status: "ok",
+      dataDir: config.dataDir,
+      node: process.versions.node,
+      schemaVersion: currentVersion(db),
+    }),
+  );
+
+  api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
+
+  api.get("/events", (c) => {
+    const limit = Number.parseInt(c.req.query("limit") ?? "100", 10);
+    return c.json({ events: listEvents(db, Number.isNaN(limit) ? 100 : limit) });
+  });
+
+  api.post("/refresh", async (c) => {
+    const outcomes = await poller.refreshNow();
+    return c.json({ outcomes, status: poller.status });
+  });
+
+  api.get("/stream", (c) =>
+    streamSSE(c, async (stream) => {
+      let open = true;
+      const send = async (): Promise<void> => {
+        if (!open) return;
+        await stream.writeSSE({ event: "queue", data: JSON.stringify({ status: poller.status }) });
+      };
+
+      const unsubscribe = poller.onChange(() => void send());
+      stream.onAbort(() => {
+        open = false;
+        unsubscribe();
+      });
+
+      await send();
+      while (open) {
+        await stream.sleep(25_000);
+        if (open) await stream.writeSSE({ event: "ping", data: "" });
+      }
+    }),
+  );
+
+  api.get("/connections", (c) => c.json({ connections: listConnections(db) }));
+
+  api.post("/connections", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const provider = body["provider"];
+    const host = body["host"];
+    const workspace = body["workspace"];
+    const token = body["token"];
+
+    if (!isProviderKind(provider) || !isText(host) || !isText(workspace) || !isText(token)) {
+      return c.json({ error: "provider, host, workspace and token are required." }, 400);
+    }
+
+    const probe = await identify(makeProvider, { provider, host, workspace, token });
+    if (probe.error !== null) return c.json({ error: probe.error }, probe.status);
+
+    const id = createConnection(
+      db,
+      {
+        provider,
+        host,
+        workspace,
+        label: isText(body["label"]) ? body["label"] : `${provider}/${workspace}`,
+        identityRef: probe.identityRef ?? (isText(body["identityRef"]) ? body["identityRef"] : ""),
+        identityName: probe.identityName,
+        token,
+      },
+      new Date().toISOString(),
+    );
+
+    return c.json({ id, identityDiscovered: probe.identityRef !== null }, 201);
+  });
+
+  api.put("/connections/:id/token", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (!isText(body["token"])) return c.json({ error: "token is required." }, 400);
+
+    setConnectionToken(db, id, body["token"], new Date().toISOString());
+    return c.json({ ok: true });
+  });
+
+  api.put("/connections/:id/identity", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (!isText(body["identityRef"])) return c.json({ error: "identityRef is required." }, 400);
+
+    setConnectionIdentity(db, id, body["identityRef"], isText(body["identityName"]) ? body["identityName"] : null);
+    return c.json({ ok: true });
+  });
+
+  api.get("/connections/:id/participants", async (c) => {
+    const id = Number(c.req.param("id"));
+    const connection = listConnections(db).find((item) => item.id === id);
+    const token = getConnectionToken(db, id);
+    if (connection === undefined || token === null) return c.json({ error: "Unknown connection." }, 404);
+
+    const provider = makeProvider(connection, token);
+    const people = new Map<string, string | null>();
+
+    for (const repository of listRepositories(db).filter((item) => item.connectionId === id)) {
+      for (const pullRequest of await provider.listOpenPullRequests(repository.name)) {
+        people.set(pullRequest.author.ref, pullRequest.author.name);
+        for (const reviewer of pullRequest.reviewers) {
+          people.set(reviewer.user.ref, reviewer.user.name);
+        }
+      }
+    }
+
+    return c.json({
+      participants: [...people].map(([ref, name]) => ({ ref, name })).filter((item) => item.ref !== ""),
+    });
+  });
+
+  api.delete("/connections/:id", (c) => {
+    deleteConnection(db, Number(c.req.param("id")));
+    return c.json({ ok: true });
+  });
+
+  api.get("/repositories", (c) => c.json({ repositories: listRepositories(db) }));
+
+  api.post("/repositories", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const connectionId = Number(body["connectionId"]);
+    const name = body["name"];
+    const baseBranch = body["baseBranch"];
+
+    if (!Number.isInteger(connectionId) || !isText(name) || !isText(baseBranch)) {
+      return c.json({ error: "connectionId, name and baseBranch are required." }, 400);
+    }
+
+    const connection = listConnections(db).find((item) => item.id === connectionId);
+    const token = getConnectionToken(db, connectionId);
+    if (connection === undefined || token === null) return c.json({ error: "Unknown connection." }, 404);
+
+    const provider = makeProvider(connection, token);
+    try {
+      if (!(await provider.repositoryExists(name))) {
+        return c.json({ error: `No repository named ${name} in ${connection.workspace}.` }, 400);
+      }
+      if (!(await provider.branchExists(name, baseBranch))) {
+        return c.json({ error: `The repository has no branch named ${baseBranch}.` }, 400);
+      }
+    } catch (error) {
+      return c.json({ error: describe(error) }, 502);
+    }
+
+    const id = createRepository(db, { connectionId, name, baseBranch }, new Date().toISOString());
+    return c.json({ id }, 201);
+  });
+
+  api.patch("/repositories/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = (await c.req.json()) as Record<string, unknown>;
+
+    if (typeof body["active"] === "boolean") setRepositoryActive(db, id, body["active"]);
+    if (isText(body["baseBranch"])) setRepositoryBaseBranch(db, id, body["baseBranch"]);
+
+    return c.json({ ok: true });
+  });
+
+  api.delete("/repositories/:id", (c) => {
+    removeRepository(db, Number(c.req.param("id")), new Date().toISOString());
+    return c.json({ ok: true });
+  });
+
+  return api;
+}
+
+type Probe = {
+  identityRef: string | null;
+  identityName: string | null;
+  error: string | null;
+  status: 400 | 401 | 502;
+};
+
+async function identify(
+  makeProvider: typeof createProvider,
+  input: {
+  provider: ProviderKind;
+  host: string;
+  workspace: string;
+    token: string;
+  },
+): Promise<Probe> {
+  const provider = makeProvider(
+    { provider: input.provider, host: input.host, workspace: input.workspace, identityRef: "" },
+    input.token,
+  );
+
+  try {
+    const identity = await provider.currentIdentity();
+    return { identityRef: identity.ref, identityName: identity.name, error: null, status: 400 };
+  } catch (error) {
+    if (error instanceof ProviderError && error.isForbidden) {
+      return { identityRef: null, identityName: null, error: null, status: 400 };
+    }
+    if (error instanceof ProviderError && error.isUnauthorized) {
+      return {
+        identityRef: null,
+        identityName: null,
+        error: "The provider rejected this credential.",
+        status: 401,
+      };
+    }
+    return { identityRef: null, identityName: null, error: describe(error), status: 502 };
+  }
+}
+
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isProviderKind(value: unknown): value is ProviderKind {
+  return value === "bitbucket" || value === "github";
+}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
