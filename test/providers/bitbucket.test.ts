@@ -9,7 +9,7 @@ function providerWith(routes: Record<string, Route>, seen: string[] = []) {
   const fetcher = (async (input: string | URL | Request) => {
     const url = String(input);
     seen.push(url);
-    const route = routes[url];
+    const route = routes[withoutFields(url)];
     if (route === undefined) {
       return new Response("not found", { status: 404, statusText: "Not Found" });
     }
@@ -32,6 +32,13 @@ function providerWith(routes: Record<string, Route>, seen: string[] = []) {
 }
 
 const BASE = "https://api.bitbucket.org/2.0";
+
+function withoutFields(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.delete("fields");
+  const query = parsed.searchParams.toString();
+  return parsed.origin + parsed.pathname + (query === "" ? "" : "?" + query);
+}
 
 describe("git access", () => {
   it("clones from the git host, not the api host", () => {
@@ -134,27 +141,7 @@ describe("existence checks", () => {
 describe("listOpenPullRequests", () => {
   const listUrl = (page = 1) =>
     page === 1
-      ? `${BASE}/repositories/acme/app/pullrequests?state=OPEN&pagelen=50&fields=${encodeURIComponent(
-          [
-            "values.id",
-            "values.title",
-            "values.state",
-            "values.draft",
-            "values.created_on",
-            "values.updated_on",
-            "values.author.account_id",
-            "values.author.display_name",
-            "values.source.branch.name",
-            "values.source.commit.hash",
-            "values.destination.branch.name",
-            "values.links.html.href",
-            "values.participants.user.account_id",
-            "values.participants.user.display_name",
-            "values.participants.state",
-            "values.participants.updated_on",
-            "next",
-          ].join(","),
-        )}`
+      ? `${BASE}/repositories/acme/app/pullrequests?state=OPEN&pagelen=50`
       : `${BASE}/next-page`;
 
   const onePullRequest = {
@@ -169,8 +156,8 @@ describe("listOpenPullRequests", () => {
     destination: { branch: { name: "main" } },
     links: { html: { href: "https://bitbucket.org/acme/app/pull-requests/42" } },
     participants: [
-      { user: { account_id: "u:2", display_name: "Reviewer" }, state: "approved", updated_on: "2026-11-21T11:00:00+00:00" },
-      { user: { account_id: "u:3", display_name: "Other" }, state: null, updated_on: null },
+      { user: { account_id: "u:2", display_name: "Reviewer" }, state: "approved", participated_on: "2026-11-21T11:00:00+00:00" },
+      { user: { account_id: "u:3", display_name: "Other" }, state: null, participated_on: null },
     ],
   };
 
@@ -251,19 +238,7 @@ describe("listOpenPullRequests", () => {
 });
 
 describe("listComments", () => {
-  const url = `${BASE}/repositories/acme/app/pullrequests/42/comments?pagelen=100&fields=${encodeURIComponent(
-    [
-      "values.id",
-      "values.content.raw",
-      "values.created_on",
-      "values.deleted",
-      "values.user.account_id",
-      "values.user.display_name",
-      "values.inline.path",
-      "values.inline.to",
-      "next",
-    ].join(","),
-  )}`;
+  const url = `${BASE}/repositories/acme/app/pullrequests/42/comments?pagelen=100`;
 
   it("maps inline and pull-request level comments apart", async () => {
     const provider = providerWith({

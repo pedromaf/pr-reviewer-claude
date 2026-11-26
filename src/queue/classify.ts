@@ -35,7 +35,10 @@ export type ClassifyInput = {
   head: string;
   reviewers: ReviewerState[];
   myVerdict: Verdict | null;
+  myVerdictAt: string | null;
   reviewedHead: string | null;
+  headSource: "author" | "sync" | null;
+  headCommittedAt: string | null;
   conflict: ConflictState | null;
 };
 
@@ -62,8 +65,7 @@ export function classify(input: ClassifyInput): Classification {
   }
 
   if (input.myVerdict === "changes_requested") {
-    const pushedSince = input.reviewedHead !== null && input.reviewedHead !== input.head;
-    return pushedSince
+    return pushedAfterReview(input)
       ? { state: "awaiting_review", waitingOn: "me", rule: "pushed_after_review", detail: null }
       : { state: "awaiting_author", waitingOn: "author", rule: "changes_requested", detail: null };
   }
@@ -83,6 +85,28 @@ export function classify(input: ClassifyInput): Classification {
   }
 
   return { state: "awaiting_review", waitingOn: "me", rule: "unreviewed", detail: null };
+}
+
+export function pushedAfterReview(input: ClassifyInput): boolean {
+  if (input.headSource === "sync" && input.reviewedHead === input.head) {
+    return false;
+  }
+
+  if (input.reviewedHead !== null) {
+    return input.reviewedHead !== input.head;
+  }
+
+  return isAfter(input.headCommittedAt, input.myVerdictAt);
+}
+
+function isAfter(later: string | null, earlier: string | null): boolean {
+  if (later === null || earlier === null) return false;
+
+  const a = Date.parse(later);
+  const b = Date.parse(earlier);
+  if (Number.isNaN(a) || Number.isNaN(b)) return false;
+
+  return a > b;
 }
 
 function mine(input: ClassifyInput): Classification {
