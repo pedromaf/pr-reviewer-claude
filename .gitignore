@@ -1,0 +1,18 @@
+node_modules/
+dist/
+*.log
+
+# Local machine configuration: paths and port.
+config.json
+
+# The application data directory lives OUTSIDE this repository (user profile).
+# These entries are a second guard in case it is ever pointed in here: it holds
+# the database, repository mirrors and worktrees, so committing it would push
+# other people's source code to this repository.
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+mirrors/
+worktrees/
