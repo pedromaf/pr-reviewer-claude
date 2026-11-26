@@ -6,6 +6,8 @@ import {
   type ProviderOptions,
   type PullRequest,
   type PullRequestState,
+  type Capabilities,
+  type RemoteRepository,
   type ReviewComment,
   type Reviewer,
   type Verdict,
@@ -80,6 +82,58 @@ export class BitbucketProvider implements Provider {
 
   async repositoryExists(repository: string): Promise<boolean> {
     return this.#exists(`/repositories/${this.#workspace}/${repository}`);
+  }
+
+  async capabilities(): Promise<Capabilities> {
+    const probe = await this.#fetch(this.#url(`/repositories/${this.#workspace}?pagelen=1`), {
+      headers: { Authorization: this.#authorization, Accept: "application/json" },
+    });
+
+    const scopes = (probe.headers.get("x-oauth-scopes") ?? "")
+      .split(",")
+      .map((scope) => scope.trim())
+      .filter((scope) => scope !== "");
+
+    let identity: Identity | null = null;
+    let identityReason: string | null = null;
+
+    try {
+      identity = await this.currentIdentity();
+    } catch (error) {
+      identityReason =
+        error instanceof ProviderError && error.isForbidden
+          ? "the token has no account scope"
+          : error instanceof Error
+            ? error.message
+            : String(error);
+    }
+
+    return {
+      scopes,
+      credentialType: probe.headers.get("x-credential-type"),
+      identity,
+      identityReason,
+    };
+  }
+
+  async listRepositories(): Promise<RemoteRepository[]> {
+    const path = `/repositories/${this.#workspace}?pagelen=100&fields=${encodeURIComponent("values.slug,values.full_name,next")}&sort=slug`;
+    const values = await this.#paginate<{ slug?: string; full_name?: string }>(path);
+
+    return values
+      .filter((value) => typeof value.slug === "string" && value.slug !== "")
+      .map((value) => ({ name: value.slug as string, fullName: value.full_name ?? (value.slug as string) }));
+  }
+
+  async searchBranches(repository: string, query: string): Promise<string[]> {
+    const trimmed = query.trim();
+    const filter = trimmed === "" ? "" : `&q=${encodeURIComponent(`name~"${trimmed.replaceAll('"', "")}"`)}`;
+    const path =
+      `/repositories/${this.#workspace}/${repository}/refs/branches` +
+      `?pagelen=50&fields=${encodeURIComponent("values.name")}&sort=name${filter}`;
+
+    const values = await this.#paginate<{ name?: string }>(path);
+    return values.map((value) => value.name).filter((name): name is string => typeof name === "string");
   }
 
   async branchExists(repository: string, branch: string): Promise<boolean> {

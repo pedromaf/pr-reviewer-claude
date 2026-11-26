@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Badge, Button, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
 import type { ActionName, Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
@@ -61,10 +61,19 @@ const RULE_LABEL: Record<string, MessageKey> = {
   my_pull_request: "ruleMine",
 };
 
+const ACTION_STYLE: Record<ActionName, { label: MessageKey; color: string; variant: "solid" | "outlined" }> = {
+  approve: { label: "actionApprove", color: "green", variant: "solid" },
+  request_changes: { label: "actionRequestChanges", color: "orange", variant: "solid" },
+  merge: { label: "actionMerge", color: "primary", variant: "solid" },
+  sync_with_base: { label: "actionSync", color: "default", variant: "outlined" },
+  clear_verdict: { label: "actionApprove", color: "default", variant: "outlined" },
+};
+
+const OFFERED: ActionName[] = ["approve", "request_changes", "merge", "sync_with_base"];
+
 export function reason(classification: Classification, t: Translate): string {
   const key = RULE_LABEL[classification.rule];
-  if (key === undefined) return classification.rule;
-  return t(key, classification.detail ?? undefined);
+  return key === undefined ? classification.rule : t(key, classification.detail ?? undefined);
 }
 
 export function Queue({
@@ -96,21 +105,25 @@ export function Queue({
   return (
     <Space direction="vertical" style={{ width: "100%" }} size="middle">
       {error !== null ? <Alert type="error" message={error} showIcon /> : null}
+
       {groups.map((group) => (
         <Card
           key={group.state}
           size="small"
+          styles={{ body: { padding: 0 } }}
           title={
-            <Space>
-              <Tag color={STATE_COLOR[group.state]}>{t(STATE_LABEL[group.state])}</Tag>
-              <Badge count={group.rows.length} showZero color={token.colorTextTertiary} />
+            <Space size={8}>
+              <Tag color={STATE_COLOR[group.state]} style={{ marginInlineEnd: 0 }}>
+                {t(STATE_LABEL[group.state])}
+              </Tag>
+              <Typography.Text type="secondary">{group.rows.length}</Typography.Text>
             </Space>
           }
         >
           <Table<QueueItem>
             rowKey={(item) => `${item.repositoryId}#${item.number}`}
             dataSource={group.rows}
-            columns={columns(t, onAction)}
+            columns={columns(t, token.colorTextTertiary, onAction)}
             pagination={false}
             size="small"
           />
@@ -122,90 +135,127 @@ export function Queue({
 
 function columns(
   t: Translate,
+  muted: string,
   onAction: (item: QueueItem, action: ActionName) => Promise<void>,
 ): ColumnsType<QueueItem> {
   return [
     {
-      title: "PR",
+      title: t("columnPullRequest"),
       dataIndex: "number",
-      width: 190,
+      width: 230,
       render: (_value, item) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Link href={item.url} target="_blank" rel="noreferrer">
+        <Flex vertical gap={2}>
+          <Typography.Link href={item.url} target="_blank" rel="noreferrer" strong>
             {item.repository} #{item.number}
           </Typography.Link>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text style={{ fontSize: 12, color: muted }}>
             {item.sourceBranch} → {item.targetBranch}
           </Typography.Text>
-        </Space>
+        </Flex>
       ),
     },
     {
-      title: "",
+      title: t("columnTitle"),
       dataIndex: "title",
       render: (_value, item) => (
-        <Space direction="vertical" size={0}>
-          <Typography.Text strong>{item.title}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {item.author}
-          </Typography.Text>
-        </Space>
+        <Flex vertical gap={2}>
+          <Typography.Text>{item.title}</Typography.Text>
+          <Typography.Text style={{ fontSize: 12, color: muted }}>{item.author}</Typography.Text>
+        </Flex>
       ),
     },
     {
-      title: t("waitingOnMe"),
+      title: t("columnWaitingOn"),
       dataIndex: ["classification", "waitingOn"],
-      width: 220,
+      width: 240,
       render: (_value, item) => (
-        <Space direction="vertical" size={0}>
+        <Flex vertical gap={2}>
           <Typography.Text>{t(WAITING_LABEL[item.classification.waitingOn])}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          <Typography.Text style={{ fontSize: 12, color: muted }}>
             {reason(item.classification, t)}
           </Typography.Text>
-        </Space>
+        </Flex>
       ),
     },
     {
-      title: "git",
+      title: t("columnGit"),
       dataIndex: "conflict",
-      width: 150,
-      render: (_value, item) => <GitState item={item} t={t} />,
+      width: 190,
+      render: (_value, item) => <GitState item={item} t={t} muted={muted} />,
     },
     {
       title: t("reviewers"),
       dataIndex: "reviewers",
-      width: 200,
-      render: (_value, item) => (
-        <Space size={[0, 4]} wrap>
-          {item.reviewers.map((reviewer) => (
-            <Tooltip
-              key={reviewer.userRef}
-              title={reviewer.verdict === null ? t("noVerdict") : reviewer.verdict}
-            >
-              <Tag color={verdictColor(reviewer.verdict)}>{reviewer.name ?? reviewer.userRef}</Tag>
-            </Tooltip>
-          ))}
-          {item.openComments > 0 ? (
-            <Tag color="gold">{t("comments", { n: item.openComments })}</Tag>
-          ) : null}
-        </Space>
-      ),
+      width: 190,
+      render: (_value, item) => <Reviewers item={item} t={t} />,
     },
     {
       title: "",
       key: "actions",
-      width: 260,
+      width: 300,
       render: (_value, item) => <Actions item={item} t={t} onAction={onAction} />,
     },
   ];
 }
 
-const OFFERED: { action: ActionName; label: MessageKey }[] = [
-  { action: "approve", label: "actionApprove" },
-  { action: "request_changes", label: "actionRequestChanges" },
-  { action: "merge", label: "actionMerge" },
-  { action: "sync_with_base", label: "actionSync" },
-];
+function GitState({ item, t, muted }: { item: QueueItem; t: Translate; muted: string }): ReactElement {
+  const badge =
+    item.conflict === "conflict"
+      ? { color: "red" as const, label: t("gitConflict") }
+      : item.conflict === "clean"
+        ? { color: "green" as const, label: t("gitClean") }
+        : { color: "default" as const, label: t("gitUnknown") };
+
+  const behind =
+    item.commitsBehind === null
+      ? null
+      : item.commitsBehind === 0
+        ? t("upToDate")
+        : t("commitsBehind", { n: item.commitsBehind });
+
+  return (
+    <Flex vertical gap={2}>
+      <Tag color={badge.color} style={{ marginInlineEnd: 0, width: "fit-content" }}>
+        {badge.label}
+      </Tag>
+      <Typography.Text style={{ fontSize: 12, color: muted }}>
+        {[behind, item.checkedAt === null ? null : new Date(item.checkedAt).toLocaleTimeString()]
+          .filter((part) => part !== null)
+          .join(" · ")}
+      </Typography.Text>
+    </Flex>
+  );
+}
+
+function Reviewers({ item, t }: { item: QueueItem; t: Translate }): ReactElement {
+  if (item.reviewers.length === 0 && item.openComments === 0) {
+    return <Typography.Text type="secondary">—</Typography.Text>;
+  }
+
+  return (
+    <Flex gap={6} align="center" wrap>
+      <Avatar.Group max={{ count: 4 }} size="small">
+        {item.reviewers.map((reviewer) => (
+          <Tooltip
+            key={reviewer.userRef}
+            title={`${reviewer.name ?? reviewer.userRef} — ${
+              reviewer.verdict === null ? t("noVerdict") : t(verdictLabel(reviewer.verdict))
+            }`}
+          >
+            <Avatar size="small" style={{ backgroundColor: verdictColor(reviewer.verdict) }}>
+              {initials(reviewer.name ?? reviewer.userRef)}
+            </Avatar>
+          </Tooltip>
+        ))}
+      </Avatar.Group>
+      {item.openComments > 0 ? (
+        <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+          {t("comments", { n: item.openComments })}
+        </Tag>
+      ) : null}
+    </Flex>
+  );
+}
 
 function Actions({
   item,
@@ -228,18 +278,20 @@ function Actions({
   };
 
   return (
-    <Space size={4} wrap>
-      {OFFERED.map(({ action, label }) => {
+    <Flex gap={6} wrap justify="flex-end">
+      {OFFERED.map((action) => {
         const gate = item.actions[action];
+        const style = ACTION_STYLE[action];
         const button = (
           <Button
             size="small"
-            type={action === "merge" ? "primary" : "default"}
+            color={style.color as "primary"}
+            variant={gate.allowed ? style.variant : "outlined"}
             disabled={!gate.allowed}
             loading={busy === action}
             onClick={() => void run(action)}
           >
-            {t(label)}
+            {t(style.label)}
           </Button>
         );
 
@@ -251,45 +303,8 @@ function Actions({
           </Tooltip>
         );
       })}
-    </Space>
+    </Flex>
   );
-}
-
-function GitState({ item, t }: { item: QueueItem; t: Translate }): ReactElement {
-  const behind =
-    item.commitsBehind === null
-      ? null
-      : item.commitsBehind === 0
-        ? t("upToDate")
-        : t("commitsBehind", { n: item.commitsBehind });
-
-  return (
-    <Space direction="vertical" size={0}>
-      {item.conflict === "conflict" ? (
-        <Tag color="red">{t("stateBlockedConflict")}</Tag>
-      ) : item.conflict === "unknown" || item.conflict === null ? (
-        <Tag>?</Tag>
-      ) : (
-        <Tag color="green">clean</Tag>
-      )}
-      {behind === null ? null : (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {behind}
-        </Typography.Text>
-      )}
-      {item.checkedAt === null ? null : (
-        <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          {t("checkedAt")} {new Date(item.checkedAt).toLocaleTimeString()}
-        </Typography.Text>
-      )}
-    </Space>
-  );
-}
-
-function verdictColor(verdict: string | null): string | undefined {
-  if (verdict === "approved") return "green";
-  if (verdict === "changes_requested") return "orange";
-  return undefined;
 }
 
 export function QueueSummary({ items }: { items: QueueItem[] }): ReactElement {
@@ -297,9 +312,26 @@ export function QueueSummary({ items }: { items: QueueItem[] }): ReactElement {
   const mine = items.filter((item) => item.classification.waitingOn === "me").length;
 
   return (
-    <Flex gap="small" align="center">
-      <Badge color="blue" count={mine} showZero />
+    <Flex gap={8} align="center">
+      <Badge count={mine} showZero color={mine > 0 ? "#1677ff" : "#555"} />
       <Typography.Text type="secondary">{t("waitingOnMe")}</Typography.Text>
     </Flex>
   );
+}
+
+function verdictLabel(verdict: "approved" | "changes_requested"): MessageKey {
+  return verdict === "approved" ? "eventApproved" : "eventChangesRequested";
+}
+
+function verdictColor(verdict: string | null): string {
+  if (verdict === "approved") return "#389e0d";
+  if (verdict === "changes_requested") return "#d46b08";
+  return "#595959";
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0]}${parts[parts.length - 1]![0]}`.toUpperCase();
 }

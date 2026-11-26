@@ -31,9 +31,10 @@ export type ApiDependencies = {
   config: Config;
   poller: Poller;
   providerFactory?: typeof createProvider;
+  onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -45,6 +46,11 @@ export function createApi({ db, config, poller, providerFactory }: ApiDependenci
       schemaVersion: currentVersion(db),
     }),
   );
+
+  api.post("/quit", (c) => {
+    if (onQuit !== undefined) setTimeout(onQuit, 100);
+    return c.json({ ok: true, stopping: onQuit !== undefined });
+  });
 
   api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
 
@@ -172,6 +178,45 @@ export function createApi({ db, config, poller, providerFactory }: ApiDependenci
     });
   });
 
+  api.get("/connections/:id/capabilities", async (c) => {
+    const found = connectionWithToken(db, Number(c.req.param("id")));
+    if (found === null) return c.json({ error: "Unknown connection." }, 404);
+
+    try {
+      return c.json(await makeProvider(found.connection, found.token).capabilities());
+    } catch (error) {
+      return c.json({ error: describe(error) }, 502);
+    }
+  });
+
+  api.get("/connections/:id/repositories", async (c) => {
+    const found = connectionWithToken(db, Number(c.req.param("id")));
+    if (found === null) return c.json({ error: "Unknown connection." }, 404);
+
+    try {
+      const remote = await makeProvider(found.connection, found.token).listRepositories();
+      const known = new Set(listRepositories(db).map((item) => item.name));
+      return c.json({ repositories: remote.map((item) => ({ ...item, added: known.has(item.name) })) });
+    } catch (error) {
+      return c.json({ error: describe(error) }, 502);
+    }
+  });
+
+  api.get("/connections/:id/repositories/:name/branches", async (c) => {
+    const found = connectionWithToken(db, Number(c.req.param("id")));
+    if (found === null) return c.json({ error: "Unknown connection." }, 404);
+
+    try {
+      const branches = await makeProvider(found.connection, found.token).searchBranches(
+        c.req.param("name"),
+        c.req.query("q") ?? "",
+      );
+      return c.json({ branches });
+    } catch (error) {
+      return c.json({ error: describe(error) }, 502);
+    }
+  });
+
   api.delete("/connections/:id", (c) => {
     deleteConnection(db, Number(c.req.param("id")));
     return c.json({ ok: true });
@@ -265,6 +310,16 @@ async function identify(
     }
     return { identityRef: null, identityName: null, error: describe(error), status: 502 };
   }
+}
+
+function connectionWithToken(
+  db: Database,
+  id: number,
+): { connection: ReturnType<typeof listConnections>[number]; token: string } | null {
+  const connection = listConnections(db).find((item) => item.id === id);
+  const token = connection === undefined ? null : getConnectionToken(db, id);
+  if (connection === undefined || token === null) return null;
+  return { connection, token };
 }
 
 function isText(value: unknown): value is string {
