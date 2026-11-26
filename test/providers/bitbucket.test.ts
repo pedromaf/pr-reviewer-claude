@@ -26,7 +26,7 @@ function providerWith(routes: Record<string, Route>, seen: string[] = []) {
   return new BitbucketProvider({
     host: "api.bitbucket.org",
     workspace: "acme",
-    credentials: { username: "someone@example.com", token: "secret-token" },
+    token: "secret-token",
     fetch: fetcher,
   });
 }
@@ -38,6 +38,27 @@ describe("git access", () => {
     const provider = providerWith({});
 
     expect(provider.cloneUrl("app")).toBe("https://bitbucket.org/acme/app.git");
+  });
+
+  it("calls the api with a bearer token, which needs no username", async () => {
+    const seen: string[] = [];
+    const headers: (string | null)[] = [];
+    const provider = new BitbucketProvider({
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "secret-token",
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        seen.push(String(input));
+        headers.push(new Headers(init?.headers).get("authorization"));
+        return new Response(JSON.stringify({ account_id: "a", display_name: null }), {
+          headers: { "content-type": "application/json" },
+        });
+      }) as typeof globalThis.fetch,
+    });
+
+    await provider.currentIdentity();
+
+    expect(headers[0]).toBe("Bearer secret-token");
   });
 
   it("authenticates git as x-token-auth, which is what the git endpoint accepts", () => {

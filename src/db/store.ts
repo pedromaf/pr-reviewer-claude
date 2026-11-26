@@ -1,0 +1,348 @@
+import type { Database } from "./database.ts";
+import type { ConflictState } from "../git/mergeCheck.ts";
+import type { ProviderKind, Verdict } from "../providers/types.ts";
+import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
+
+export type ConnectionInput = {
+  provider: ProviderKind;
+  host: string;
+  workspace: string;
+  label: string;
+  identityRef: string;
+  identityName: string | null;
+  token: string;
+};
+
+export type ConnectionRow = {
+  id: number;
+  provider: ProviderKind;
+  host: string;
+  workspace: string;
+  label: string;
+  identityRef: string;
+  identityName: string | null;
+  tokenHint: string;
+  tokenSetAt: string;
+};
+
+export type RepositoryInput = {
+  connectionId: number;
+  name: string;
+  baseBranch: string;
+};
+
+export type RepositoryRow = {
+  id: number;
+  connectionId: number;
+  name: string;
+  baseBranch: string;
+  active: boolean;
+};
+
+export type QueueItem = {
+  repositoryId: number;
+  repository: string;
+  connectionId: number;
+  connectionLabel: string;
+  number: number;
+  title: string;
+  author: string;
+  url: string;
+  head: string;
+  draft: boolean;
+  sourceBranch: string;
+  targetBranch: string;
+  createdAt: string;
+  reviewers: ReviewerState[];
+  myVerdict: Verdict | null;
+  reviewedHead: string | null;
+  conflict: ConflictState | null;
+  commitsBehind: number | null;
+  checkedAt: string | null;
+  openComments: number;
+  classification: Classification;
+};
+
+export function createConnection(db: Database, input: ConnectionInput, now: string): number {
+  db.prepare(
+    `INSERT INTO connection (provider, host, workspace, label, identity_ref, identity_name,
+                             token, token_set_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    input.provider,
+    input.host,
+    input.workspace,
+    input.label,
+    input.identityRef,
+    input.identityName,
+    input.token,
+    now,
+    now,
+  );
+
+  return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+}
+
+export function listConnections(db: Database): ConnectionRow[] {
+  const rows = db
+    .prepare(
+      `SELECT id, provider, host, workspace, label, identity_ref, identity_name, token, token_set_at
+       FROM connection ORDER BY label`,
+    )
+    .all() as RawConnection[];
+
+  return rows.map((row) => toConnection(row));
+}
+
+export function getConnectionToken(db: Database, id: number): string | null {
+  const row = db.prepare("SELECT token FROM connection WHERE id = ?").get(id) as
+    | { token: string }
+    | undefined;
+  return row?.token ?? null;
+}
+
+export function setConnectionToken(db: Database, id: number, token: string, now: string): void {
+  db.prepare("UPDATE connection SET token = ?, token_set_at = ? WHERE id = ?").run(token, now, id);
+}
+
+export function setConnectionIdentity(
+  db: Database,
+  id: number,
+  identityRef: string,
+  identityName: string | null,
+): void {
+  db.prepare("UPDATE connection SET identity_ref = ?, identity_name = ? WHERE id = ?").run(
+    identityRef,
+    identityName,
+    id,
+  );
+}
+
+export function deleteConnection(db: Database, id: number): void {
+  db.prepare("DELETE FROM connection WHERE id = ?").run(id);
+}
+
+export function createRepository(db: Database, input: RepositoryInput, now: string): number {
+  db.prepare(
+    "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (?, ?, ?, ?)",
+  ).run(input.connectionId, input.name, input.baseBranch, now);
+
+  return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+}
+
+export function listRepositories(db: Database, options: { includeRemoved?: boolean } = {}): RepositoryRow[] {
+  const sql =
+    "SELECT id, connection_id, name, base_branch, active FROM repository" +
+    (options.includeRemoved === true ? "" : " WHERE removed_at IS NULL") +
+    " ORDER BY name";
+
+  const rows = db.prepare(sql).all() as {
+    id: number;
+    connection_id: number;
+    name: string;
+    base_branch: string;
+    active: number;
+  }[];
+
+  return rows.map((row) => ({
+    id: row.id,
+    connectionId: row.connection_id,
+    name: row.name,
+    baseBranch: row.base_branch,
+    active: row.active === 1,
+  }));
+}
+
+export function setRepositoryActive(db: Database, id: number, active: boolean): void {
+  db.prepare("UPDATE repository SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
+}
+
+export function setRepositoryBaseBranch(db: Database, id: number, baseBranch: string): void {
+  db.prepare("UPDATE repository SET base_branch = ? WHERE id = ?").run(baseBranch, id);
+}
+
+export function removeRepository(db: Database, id: number, now: string): void {
+  db.prepare("UPDATE repository SET removed_at = ?, active = 0 WHERE id = ?").run(now, id);
+}
+
+export function recordMergeCheck(
+  db: Database,
+  repositoryId: number,
+  number: number,
+  outcome: { conflict: ConflictState; commitsBehind: number | null },
+  checkedAt: string,
+): void {
+  db.prepare(
+    `INSERT INTO merge_check (repository_id, number, conflict, commits_behind, checked_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (repository_id, number) DO UPDATE SET
+       conflict = excluded.conflict,
+       commits_behind = excluded.commits_behind,
+       checked_at = excluded.checked_at`,
+  ).run(repositoryId, number, outcome.conflict, outcome.commitsBehind, checkedAt);
+}
+
+export function listQueue(db: Database): QueueItem[] {
+  const rows = db
+    .prepare(
+      `SELECT p.repository_id, p.number, p.title, p.author_ref, p.author_name, p.url, p.head,
+              p.draft, p.source_branch, p.target_branch, p.created_at,
+              r.name AS repository, r.base_branch, r.connection_id,
+              c.label AS connection_label, c.identity_ref,
+              COALESCE(
+                (SELECT rv.verdict FROM pr_reviewer rv
+                  WHERE rv.repository_id = p.repository_id AND rv.number = p.number
+                    AND rv.user_ref = c.identity_ref),
+                v.my_verdict
+              ) AS my_verdict,
+              v.reviewed_head,
+              m.conflict, m.commits_behind, m.checked_at,
+              (SELECT COUNT(*) FROM review_comment rc
+                WHERE rc.repository_id = p.repository_id AND rc.number = p.number
+                  AND (rc.resolved IS NULL OR rc.resolved = 0)) AS open_comments
+       FROM pull_request p
+       JOIN repository r ON r.id = p.repository_id
+       JOIN connection c ON c.id = r.connection_id
+       LEFT JOIN review v ON v.repository_id = p.repository_id AND v.number = p.number
+       LEFT JOIN merge_check m ON m.repository_id = p.repository_id AND m.number = p.number
+       WHERE p.state = 'open' AND r.removed_at IS NULL
+       ORDER BY p.created_at, p.number`,
+    )
+    .all() as RawQueueRow[];
+
+  const reviewers = reviewersByPullRequest(db);
+
+  return rows.map((row) => {
+    const key = `${row.repository_id}#${row.number}`;
+    const list = reviewers.get(key) ?? [];
+
+    return {
+      repositoryId: row.repository_id,
+      repository: row.repository,
+      connectionId: row.connection_id,
+      connectionLabel: row.connection_label,
+      number: row.number,
+      title: row.title,
+      author: row.author_name ?? row.author_ref,
+      url: row.url,
+      head: row.head,
+      draft: row.draft === 1,
+      sourceBranch: row.source_branch,
+      targetBranch: row.target_branch,
+      createdAt: row.created_at,
+      reviewers: list,
+      myVerdict: row.my_verdict,
+      reviewedHead: row.reviewed_head,
+      conflict: row.conflict,
+      commitsBehind: row.commits_behind,
+      checkedAt: row.checked_at,
+      openComments: row.open_comments,
+      classification: classify({
+        identityRef: row.identity_ref,
+        baseBranch: row.base_branch,
+        authorRef: row.author_ref,
+        targetBranch: row.target_branch,
+        draft: row.draft === 1,
+        head: row.head,
+        reviewers: list,
+        myVerdict: row.my_verdict,
+        reviewedHead: row.reviewed_head,
+        conflict: row.conflict,
+      }),
+    };
+  });
+}
+
+export type EventRow = {
+  id: number;
+  repository: string;
+  number: number | null;
+  type: string;
+  at: string;
+  detail: string | null;
+};
+
+export function listEvents(db: Database, limit = 100): EventRow[] {
+  return db
+    .prepare(
+      `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
+       FROM event e JOIN repository r ON r.id = e.repository_id
+       ORDER BY e.id DESC LIMIT ?`,
+    )
+    .all(limit) as EventRow[];
+}
+
+function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
+  const rows = db
+    .prepare(
+      `SELECT repository_id, number, user_ref, user_name, verdict
+       FROM pr_reviewer ORDER BY user_name, user_ref`,
+    )
+    .all() as {
+    repository_id: number;
+    number: number;
+    user_ref: string;
+    user_name: string | null;
+    verdict: Verdict | null;
+  }[];
+
+  const grouped = new Map<string, ReviewerState[]>();
+  for (const row of rows) {
+    const key = `${row.repository_id}#${row.number}`;
+    const list = grouped.get(key) ?? [];
+    list.push({ userRef: row.user_ref, name: row.user_name, verdict: row.verdict });
+    grouped.set(key, list);
+  }
+  return grouped;
+}
+
+type RawConnection = {
+  id: number;
+  provider: ProviderKind;
+  host: string;
+  workspace: string;
+  label: string;
+  identity_ref: string;
+  identity_name: string | null;
+  token: string;
+  token_set_at: string;
+};
+
+type RawQueueRow = {
+  repository_id: number;
+  number: number;
+  title: string;
+  author_ref: string;
+  author_name: string | null;
+  url: string;
+  head: string;
+  draft: number;
+  source_branch: string;
+  target_branch: string;
+  created_at: string;
+  repository: string;
+  base_branch: string;
+  connection_id: number;
+  connection_label: string;
+  identity_ref: string;
+  my_verdict: Verdict | null;
+  reviewed_head: string | null;
+  conflict: ConflictState | null;
+  commits_behind: number | null;
+  checked_at: string | null;
+  open_comments: number;
+};
+
+function toConnection(row: RawConnection): ConnectionRow {
+  return {
+    id: row.id,
+    provider: row.provider,
+    host: row.host,
+    workspace: row.workspace,
+    label: row.label,
+    identityRef: row.identity_ref,
+    identityName: row.identity_name,
+    tokenHint: row.token.length <= 4 ? "****" : `****${row.token.slice(-4)}`,
+    tokenSetAt: row.token_set_at,
+  };
+}
