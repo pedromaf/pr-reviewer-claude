@@ -7,23 +7,50 @@ import {
   Empty,
   Flex,
   Layout,
+  Menu,
+  Popconfirm,
   Segmented,
   Select,
   Space,
   Table,
-  Tabs,
   Tag,
+  Tooltip,
   Typography,
   theme,
 } from "antd";
-import { MoonOutlined, ReloadOutlined, SunOutlined } from "@ant-design/icons";
+import {
+  BellOutlined,
+  HistoryOutlined,
+  MoonOutlined,
+  PoweroffOutlined,
+  ReloadOutlined,
+  SettingOutlined,
+  SunOutlined,
+  UnorderedListOutlined,
+} from "@ant-design/icons";
 
-import { api, type ActionName, type ActivityEvent, type PollerStatus, type QueueItem, type Repository } from "./api.ts";
-import { LocaleContext, storeLocale, storedLocale, useTranslate, type Locale } from "./i18n.ts";
+import {
+  api,
+  type ActionName,
+  type ActivityEvent,
+  type PollerStatus,
+  type QueueItem,
+  type Repository,
+} from "./api.ts";
+import {
+  LocaleContext,
+  storeLocale,
+  storedLocale,
+  useTranslate,
+  type Locale,
+  type MessageKey,
+} from "./i18n.ts";
+import { Notices } from "./Notices.tsx";
 import { Queue, QueueSummary } from "./Queue.tsx";
 import { Settings } from "./Settings.tsx";
-import { Notices } from "./Notices.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
+
+type View = "queue" | "notices" | "activity" | "settings";
 
 export function App(): ReactElement {
   const [locale, setLocale] = useState<Locale>(storedLocale);
@@ -44,16 +71,11 @@ export function App(): ReactElement {
     [locale],
   );
 
-  const themeValue = useMemo(
-    () => ({ theme: themeName, setTheme: setThemeName }),
-    [themeName],
-  );
+  const themeValue = useMemo(() => ({ theme: themeName, setTheme: setThemeName }), [themeName]);
 
   return (
     <ConfigProvider
-      theme={{
-        algorithm: themeName === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm,
-      }}
+      theme={{ algorithm: themeName === "dark" ? theme.darkAlgorithm : theme.defaultAlgorithm }}
     >
       <AntApp>
         <ThemeContext.Provider value={themeValue}>
@@ -70,13 +92,17 @@ function Shell(): ReactElement {
   const { t, locale, setLocale } = useTranslate();
   const { theme: themeName, setTheme } = useThemeName();
   const { token } = theme.useToken();
+  const { message } = AntApp.useApp();
+
+  const [view, setView] = useState<View>("queue");
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
+  const [repositories, setRepositories] = useState<Repository[]>([]);
+  const [selected, setSelected] = useState<string | undefined>();
   const [status, setStatus] = useState<PollerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [repositories, setRepositories] = useState<Repository[]>([]);
-  const [selected, setSelected] = useState<string | undefined>(undefined);
+  const [stopped, setStopped] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -86,9 +112,9 @@ function Shell(): ReactElement {
         api.repositories(),
       ]);
       setItems(queue.items);
+      setEvents(activity.events);
       setRepositories(repos.repositories);
       setStatus(queue.status);
-      setEvents(activity.events);
       setError(queue.status.lastError);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -117,8 +143,18 @@ function Shell(): ReactElement {
       await api.act(item.repositoryId, item.number, action);
       await load();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      message.error(cause instanceof Error ? cause.message : String(cause));
     }
+  };
+
+  const quit = async (): Promise<void> => {
+    try {
+      await api.quit();
+    } catch {
+      void 0;
+    }
+    setStopped(true);
+    message.success(t("quitDone"));
   };
 
   const visibleItems =
@@ -128,73 +164,147 @@ function Shell(): ReactElement {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Layout.Header
-        style={{
-          background: token.colorBgContainer,
-          borderBottom: `1px solid ${token.colorBorderSecondary}`,
-          paddingInline: 24,
-        }}
+      <Layout.Sider
+        theme={themeName === "dark" ? "dark" : "light"}
+        width={190}
+        breakpoint="lg"
+        collapsedWidth={56}
       >
-        <Flex justify="space-between" align="center" style={{ height: "100%" }}>
-          <Space size="large">
-            <Typography.Title level={4} style={{ margin: 0 }}>
-              {t("appTitle")}
-            </Typography.Title>
-            <QueueSummary items={visibleItems} />
-            <Select
-              allowClear
-              size="small"
-              style={{ minWidth: 200 }}
-              placeholder={t("allRepositories")}
-              value={selected}
-              onChange={(value?: string) => setSelected(value)}
-              options={repositories.map((repository) => ({ value: repository.name, label: repository.name }))}
-            />
-          </Space>
-          <Space>
-            <Typography.Text type="secondary">
-              {t("lastRun")}:{" "}
-              {status?.lastRunAt === null || status === null
-                ? t("never")
-                : new Date(status.lastRunAt).toLocaleTimeString()}
-            </Typography.Text>
-            <Button
-              size="small"
-              type="text"
-              aria-label={t("theme")}
-              icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
-              onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
-            />
-            <Segmented
-              size="small"
-              value={locale}
-              onChange={(value) => setLocale(value as Locale)}
-              options={[
-                { label: "PT", value: "pt-BR" },
-                { label: "EN", value: "en" },
-              ]}
-            />
-            <Button icon={<ReloadOutlined />} loading={busy} onClick={() => void refresh()}>
-              {t("refresh")}
-            </Button>
-          </Space>
-        </Flex>
-      </Layout.Header>
-
-      <Layout.Content style={{ padding: 24 }}>
-        <Tabs
-          defaultActiveKey="queue"
+        <div style={{ padding: "18px 16px 10px" }}>
+          <Typography.Text strong style={{ fontSize: 15 }}>
+            {t("appTitle")}
+          </Typography.Text>
+        </div>
+        <Menu
+          mode="inline"
+          theme={themeName === "dark" ? "dark" : "light"}
+          selectedKeys={[view]}
+          onClick={(event) => setView(event.key as View)}
           items={[
-            { key: "queue", label: t("tabQueue"), children: <Queue items={visibleItems} error={error} onAction={act} /> },
-            { key: "notices", label: t("tabNotices"), children: <Notices items={visibleItems} /> },
-            { key: "activity", label: t("tabActivity"), children: <Activity events={visibleEvents} /> },
-            { key: "settings", label: t("tabSettings"), children: <Settings onChanged={() => void refresh()} /> },
+            { key: "queue", icon: <UnorderedListOutlined />, label: t("tabQueue") },
+            { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
+            { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
           ]}
         />
-      </Layout.Content>
+      </Layout.Sider>
+
+      <Layout>
+        <Layout.Header
+          style={{
+            background: token.colorBgContainer,
+            borderBottom: `1px solid ${token.colorBorderSecondary}`,
+            paddingInline: 20,
+          }}
+        >
+          <Flex justify="space-between" align="center" style={{ height: "100%" }} gap={12}>
+            <Space size="middle">
+              <QueueSummary items={visibleItems} />
+              <Select
+                allowClear
+                size="small"
+                style={{ minWidth: 210 }}
+                placeholder={t("allRepositories")}
+                value={selected}
+                onChange={(value?: string) => setSelected(value)}
+                options={repositories.map((repository) => ({
+                  value: repository.name,
+                  label: repository.name,
+                }))}
+              />
+            </Space>
+
+            <Space size={6}>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {t("lastRun")}:{" "}
+                {status === null || status.lastRunAt === null
+                  ? t("never")
+                  : new Date(status.lastRunAt).toLocaleTimeString()}
+              </Typography.Text>
+              <Segmented
+                size="small"
+                value={locale}
+                onChange={(value) => setLocale(value as Locale)}
+                options={[
+                  { label: "PT", value: "pt-BR" },
+                  { label: "EN", value: "en" },
+                ]}
+              />
+              <Tooltip title={t("theme")}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
+                  onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
+                />
+              </Tooltip>
+              <Tooltip title={t("refresh")}>
+                <Button
+                  size="small"
+                  type="text"
+                  icon={<ReloadOutlined />}
+                  loading={busy}
+                  onClick={() => void refresh()}
+                />
+              </Tooltip>
+              <Tooltip title={t("tabSettings")}>
+                <Button
+                  size="small"
+                  type={view === "settings" ? "primary" : "text"}
+                  icon={<SettingOutlined />}
+                  onClick={() => setView("settings")}
+                />
+              </Tooltip>
+              <Popconfirm
+                title={t("quitConfirm")}
+                onConfirm={() => void quit()}
+                okButtonProps={{ danger: true }}
+              >
+                <Tooltip title={t("quit")}>
+                  <Button size="small" type="text" danger icon={<PoweroffOutlined />} />
+                </Tooltip>
+              </Popconfirm>
+            </Space>
+          </Flex>
+        </Layout.Header>
+
+        <Layout.Content style={{ padding: 20 }}>
+          {stopped ? (
+            <Empty description={t("quitDone")} />
+          ) : view === "queue" ? (
+            <Queue items={visibleItems} error={error} onAction={act} />
+          ) : view === "notices" ? (
+            <Notices items={visibleItems} />
+          ) : view === "activity" ? (
+            <Activity events={visibleEvents} />
+          ) : (
+            <Settings onChanged={() => void refresh()} />
+          )}
+        </Layout.Content>
+      </Layout>
     </Layout>
   );
 }
+
+const EVENT_LABEL: Record<string, MessageKey> = {
+  discovered: "eventDiscovered",
+  head_changed: "eventHeadChanged",
+  departed: "eventDeparted",
+  approve: "eventApproved",
+  request_changes: "eventChangesRequested",
+  clear_verdict: "eventVerdictCleared",
+  merged: "eventMerged",
+  synced: "eventSynced",
+};
+
+const EVENT_COLOR: Record<string, string> = {
+  approve: "green",
+  merged: "green",
+  request_changes: "orange",
+  departed: "default",
+  synced: "blue",
+  head_changed: "purple",
+  discovered: "cyan",
+};
 
 function Activity({ events }: { events: ActivityEvent[] }): ReactElement {
   const { t } = useTranslate();
@@ -206,18 +316,20 @@ function Activity({ events }: { events: ActivityEvent[] }): ReactElement {
       rowKey="id"
       dataSource={events}
       size="small"
-      pagination={{ pageSize: 25 }}
+      pagination={{ pageSize: 25, showSizeChanger: false }}
       columns={[
         {
-          title: "",
+          title: t("columnWhen"),
           dataIndex: "at",
-          width: 170,
-          render: (at: string) => new Date(at).toLocaleString(),
+          width: 180,
+          render: (at: string) => (
+            <Typography.Text type="secondary">{new Date(at).toLocaleString()}</Typography.Text>
+          ),
         },
         {
-          title: "",
+          title: t("columnPullRequest"),
           dataIndex: "repository",
-          width: 220,
+          width: 260,
           render: (repository: string, event) => (
             <Typography.Text>
               {repository}
@@ -225,8 +337,25 @@ function Activity({ events }: { events: ActivityEvent[] }): ReactElement {
             </Typography.Text>
           ),
         },
-        { title: "", dataIndex: "type", width: 160, render: (type: string) => <Tag>{type}</Tag> },
-        { title: "", dataIndex: "detail" },
+        {
+          title: t("columnWhatHappened"),
+          dataIndex: "type",
+          render: (type: string, event) => {
+            const label = EVENT_LABEL[type];
+            return (
+              <Space size={8}>
+                <Tag color={EVENT_COLOR[type] ?? "default"}>
+                  {label === undefined ? type : t(label)}
+                </Tag>
+                {event.detail === null ? null : (
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {event.detail}
+                  </Typography.Text>
+                )}
+              </Space>
+            );
+          },
+        },
       ]}
     />
   );

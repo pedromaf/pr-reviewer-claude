@@ -52,12 +52,24 @@ export type ProviderOptions = {
   fetch?: typeof globalThis.fetch;
 };
 
+export type RemoteRepository = { name: string; fullName: string };
+
+export type Capabilities = {
+  scopes: string[];
+  credentialType: string | null;
+  identity: Identity | null;
+  identityReason: string | null;
+};
+
 export interface Provider {
   readonly kind: ProviderKind;
   cloneUrl(repository: string): string;
   gitCredentials(): Credentials;
   currentIdentity(): Promise<Identity>;
+  capabilities(): Promise<Capabilities>;
   repositoryExists(repository: string): Promise<boolean>;
+  listRepositories(): Promise<RemoteRepository[]>;
+  searchBranches(repository: string, query: string): Promise<string[]>;
   branchExists(repository: string, branch: string): Promise<boolean>;
   listOpenPullRequests(repository: string): Promise<PullRequest[]>;
   getPullRequest(repository: string, number: number): Promise<PullRequest | null>;

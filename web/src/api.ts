@@ -94,6 +94,15 @@ export type ActivityEvent = {
 
 export type Participant = { ref: string; name: string | null };
 
+export type RemoteRepository = { name: string; fullName: string; added: boolean };
+
+export type Capabilities = {
+  scopes: string[];
+  credentialType: string | null;
+  identity: { ref: string; name: string | null } | null;
+  identityReason: string | null;
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -126,6 +135,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
   deleteConnection: (id: number) => request<unknown>(`/connections/${id}`, { method: "DELETE" }),
+  quit: () => request<{ ok: true }>("/quit", { method: "POST" }),
+  capabilities: (id: number) => request<Capabilities>(`/connections/${id}/capabilities`),
+  remoteRepositories: (id: number) =>
+    request<{ repositories: RemoteRepository[] }>(`/connections/${id}/repositories`),
+  branches: (id: number, repository: string, q: string) =>
+    request<{ branches: string[] }>(
+      `/connections/${id}/repositories/${encodeURIComponent(repository)}/branches?q=${encodeURIComponent(q)}`,
+    ),
   participants: (id: number) => request<{ participants: Participant[] }>(`/connections/${id}/participants`),
   setIdentity: (id: number, identityRef: string, identityName: string | null) =>
     request<unknown>(`/connections/${id}/identity`, {

@@ -19,7 +19,12 @@ const db = openDatabase(databasePath(config));
 const poller = new Poller(db, { dataDir: config.dataDir });
 
 const app = new Hono();
-app.route("/api", createApi({ db, config, poller }));
+const server = { close: () => process.exit(0) };
+app.route("/api", createApi({ db, config, poller, onQuit: () => {
+  poller.stop();
+  db.close();
+  server.close();
+} }));
 
 const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "web");
 if (existsSync(webRoot)) {

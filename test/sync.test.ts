@@ -21,6 +21,9 @@ class FakeProvider implements Provider {
   async currentIdentity() {
     return { ref: "me", name: "Me" };
   }
+  async capabilities() {
+    return { scopes: [], credentialType: null, identity: null, identityReason: null };
+  }
   async repositoryExists() {
     return true;
   }
@@ -39,6 +42,12 @@ class FakeProvider implements Provider {
   }
   async setVerdict(): Promise<void> {}
   async merge(): Promise<void> {}
+  async listRepositories(): Promise<{ name: string; fullName: string }[]> {
+    return [];
+  }
+  async searchBranches(): Promise<string[]> {
+    return [];
+  }
 }
 
 function pullRequest(overrides: Partial<PullRequest> & { number: number }): PullRequest {
