@@ -99,10 +99,16 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
               render: (_value, connection) =>
                 connection.identityRef === "" ? (
                   <Space direction="vertical" size={4}>
-                    <Tag color="orange">{t("identityUnknown")}</Tag>
+                    <Tag color="orange">
+                      {repositories.some((r) => r.connectionId === connection.id)
+                        ? t("identityUnknown")
+                        : t("identityNeedsRepositories")}
+                    </Tag>
                     <Select
                       style={{ minWidth: 220 }}
                       placeholder={t("identity")}
+                      disabled={!repositories.some((r) => r.connectionId === connection.id)}
+                      notFoundContent={t("identityNeedsRepositories")}
                       options={(participants[connection.id] ?? []).map((person) => ({
                         value: person.ref,
                         label: person.name ?? person.ref,
