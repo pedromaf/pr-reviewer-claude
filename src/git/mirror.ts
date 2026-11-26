@@ -39,6 +39,14 @@ export async function fetchMirror(path: string, options: GitOptions = {}): Promi
   await git(["fetch", "--prune", "--quiet", "origin"], { ...options, cwd: path });
 }
 
+export async function commitDate(path: string, ref: string): Promise<string | null> {
+  const result = await runGit(["show", "-s", "--format=%cI", ref], { cwd: path });
+  if (result.code !== 0) return null;
+
+  const value = result.stdout.trim();
+  return value === "" ? null : value;
+}
+
 export async function resolveRef(path: string, ref: string): Promise<string | null> {
   const result = await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: path });
   if (result.code !== 0) return null;

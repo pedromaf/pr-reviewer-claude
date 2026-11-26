@@ -27,7 +27,7 @@ const PULL_REQUEST_FIELDS = [
   "values.participants.user.account_id",
   "values.participants.user.display_name",
   "values.participants.state",
-  "values.participants.updated_on",
+  "values.participants.participated_on",
   "next",
 ].join(",");
 
@@ -172,7 +172,7 @@ type RawUser = { account_id?: string; display_name?: string };
 type RawParticipant = {
   user?: RawUser;
   state?: string | null;
-  updated_on?: string | null;
+  participated_on?: string | null;
 };
 
 type RawPullRequest = {
@@ -219,7 +219,7 @@ function toReviewer(raw: RawParticipant): Reviewer {
   return {
     user: toIdentity(raw.user),
     verdict: toVerdict(raw.state),
-    updatedAt: raw.updated_on ?? null,
+    updatedAt: raw.participated_on ?? null,
   };
 }
 

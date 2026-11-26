@@ -14,7 +14,10 @@ function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
     head: "aaaa",
     reviewers: [],
     myVerdict: null,
+    myVerdictAt: null,
     reviewedHead: null,
+    headSource: null,
+    headCommittedAt: null,
     conflict: "clean",
     ...overrides,
   };
@@ -102,9 +105,76 @@ describe("classify", () => {
     expect(result.rule).toBe("pushed_after_review");
   });
 
-  it("does not claim a push happened when the reviewed head was never recorded", () => {
+  it("does not claim a push happened when nothing can tell it apart", () => {
     const result = classify(
       input({ myVerdict: "changes_requested", reviewedHead: null, head: "bbbb" }),
+    );
+
+    expect(result.state).toBe("awaiting_author");
+  });
+
+  it("notices a push from the commit date when the review predates this tool", () => {
+    const result = classify(
+      input({
+        myVerdict: "changes_requested",
+        reviewedHead: null,
+        myVerdictAt: "2026-11-24T20:25:28+00:00",
+        headCommittedAt: "2026-11-26T11:03:53-03:00",
+      }),
+    );
+
+    expect(result).toMatchObject({ state: "awaiting_review", rule: "pushed_after_review" });
+  });
+
+  it("compares instants, not strings, across offsets", () => {
+    const sameMoment = classify(
+      input({
+        myVerdict: "changes_requested",
+        reviewedHead: null,
+        myVerdictAt: "2026-11-26T14:00:00+00:00",
+        headCommittedAt: "2026-11-26T11:00:00-03:00",
+      }),
+    );
+
+    expect(sameMoment.state).toBe("awaiting_author");
+  });
+
+  it("leaves a head older than my verdict with the author", () => {
+    const result = classify(
+      input({
+        myVerdict: "changes_requested",
+        reviewedHead: null,
+        myVerdictAt: "2026-11-26T12:00:00Z",
+        headCommittedAt: "2026-11-20T12:00:00Z",
+      }),
+    );
+
+    expect(result.state).toBe("awaiting_author");
+  });
+
+  it("does not blame the author for a head this tool pushed while syncing", () => {
+    const result = classify(
+      input({
+        myVerdict: "changes_requested",
+        head: "bbbb",
+        reviewedHead: "bbbb",
+        headSource: "sync",
+        myVerdictAt: "2026-11-20T12:00:00Z",
+        headCommittedAt: "2026-11-26T12:00:00Z",
+      }),
+    );
+
+    expect(result.state).toBe("awaiting_author");
+  });
+
+  it("ignores an unparsable date rather than guessing", () => {
+    const result = classify(
+      input({
+        myVerdict: "changes_requested",
+        reviewedHead: null,
+        myVerdictAt: "not a date",
+        headCommittedAt: "2026-11-26T12:00:00Z",
+      }),
     );
 
     expect(result.state).toBe("awaiting_author");

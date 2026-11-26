@@ -231,6 +231,22 @@ from a base sync we performed ourselves. Without it, syncing a branch with its
 base looks exactly like the author pushing a fix, and the dashboard reports work
 that nobody did.
 
+**Detecting a push after a review needs two routes, not one.** Comparing the
+current head against the head recorded at review time only works for reviews
+this application performed. A verdict given before it existed, or given
+directly on the provider, leaves no recorded head — and the pull request would
+then sit under "with the author" forever, even after the author pushed.
+
+The second route uses only facts: the date the head was committed, read from the
+mirror, against the date of my verdict, which the provider reports. Both are
+instants, so they are parsed before comparing — ISO strings with different
+offsets do not compare correctly as text, and that is a silent wrong answer
+rather than an error.
+
+The order matters: a head this application pushed while syncing is never a push
+by the author, the recorded head wins when there is one, and the dates are the
+fallback. An unparsable date means no answer, not a guess.
+
 **`merge_check.conflict` has three values, not two.** `git merge-tree` exits
 non-zero both for a real conflict and for a missing ref — a deleted branch,
 usually a pull request that was just closed. Collapsing those into "conflict"

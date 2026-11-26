@@ -3,7 +3,7 @@ import { listConnections, listRepositories, recordMergeCheck, type RepositoryRow
 import { getConnectionToken } from "../db/store.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
-import { ensureMirror, resolveRef } from "../git/mirror.ts";
+import { commitDate, ensureMirror, resolveRef } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Provider } from "../providers/types.ts";
 import { syncRepository, type SyncResult } from "../sync/sync.ts";
@@ -72,10 +72,15 @@ export async function refreshRepository(
     )
     .all(repository.id) as { number: number; head: string; target_branch: string }[];
 
+  const setCommittedAt = db.prepare(
+    "UPDATE pull_request SET head_committed_at = ? WHERE repository_id = ? AND number = ?",
+  );
+
   let checked = 0;
   for (const pullRequest of open) {
     const outcome = await mergeOutcome(mirror, pullRequest.target_branch, pullRequest.head);
     recordMergeCheck(db, repository.id, pullRequest.number, outcome, now());
+    setCommittedAt.run(await commitDate(mirror, pullRequest.head), repository.id, pullRequest.number);
     checked++;
   }
 

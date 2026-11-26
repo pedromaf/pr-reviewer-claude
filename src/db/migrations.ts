@@ -136,4 +136,10 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX rule_lookup ON rule (type, scope, scope_id, enabled);
     `,
   },
+  {
+    name: "0002-head-commit-date",
+    sql: `
+      ALTER TABLE pull_request ADD COLUMN head_committed_at TEXT;
+    `,
+  },
 ];

@@ -55,7 +55,10 @@ export type QueueItem = {
   createdAt: string;
   reviewers: ReviewerState[];
   myVerdict: Verdict | null;
+  myVerdictAt: string | null;
   reviewedHead: string | null;
+  headSource: "author" | "sync" | null;
+  headCommittedAt: string | null;
   conflict: ConflictState | null;
   commitsBehind: number | null;
   checkedAt: string | null;
@@ -195,7 +198,10 @@ export function listQueue(db: Database): QueueItem[] {
                     AND rv.user_ref = c.identity_ref),
                 v.my_verdict
               ) AS my_verdict,
-              v.reviewed_head,
+              v.reviewed_head, v.head_source, p.head_committed_at,
+              (SELECT rv.updated_at FROM pr_reviewer rv
+                WHERE rv.repository_id = p.repository_id AND rv.number = p.number
+                  AND rv.user_ref = c.identity_ref) AS my_verdict_at,
               m.conflict, m.commits_behind, m.checked_at,
               (SELECT COUNT(*) FROM review_comment rc
                 WHERE rc.repository_id = p.repository_id AND rc.number = p.number
@@ -232,7 +238,10 @@ export function listQueue(db: Database): QueueItem[] {
       createdAt: row.created_at,
       reviewers: list,
       myVerdict: row.my_verdict,
+      myVerdictAt: row.my_verdict_at,
       reviewedHead: row.reviewed_head,
+      headSource: row.head_source,
+      headCommittedAt: row.head_committed_at,
       conflict: row.conflict,
       commitsBehind: row.commits_behind,
       checkedAt: row.checked_at,
@@ -246,7 +255,10 @@ export function listQueue(db: Database): QueueItem[] {
         head: row.head,
         reviewers: list,
         myVerdict: row.my_verdict,
+        myVerdictAt: row.my_verdict_at,
         reviewedHead: row.reviewed_head,
+        headSource: row.head_source,
+        headCommittedAt: row.head_committed_at,
         conflict: row.conflict,
       }),
     };
@@ -326,7 +338,10 @@ type RawQueueRow = {
   connection_label: string;
   identity_ref: string;
   my_verdict: Verdict | null;
+  my_verdict_at: string | null;
   reviewed_head: string | null;
+  head_source: "author" | "sync" | null;
+  head_committed_at: string | null;
   conflict: ConflictState | null;
   commits_behind: number | null;
   checked_at: string | null;
