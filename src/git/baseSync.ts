@@ -7,6 +7,7 @@ export type BaseSyncResult = {
 
 export async function syncWithBase(
   mirror: string,
+  pushUrl: string,
   branch: string,
   base: string,
   options: GitOptions = {},
@@ -36,7 +37,7 @@ export async function syncWithBase(
     )
   ).trim();
 
-  await git(["push", "origin", `${commit}:refs/heads/${branch}`], { cwd: mirror, ...options });
+  await git(["push", pushUrl, `${commit}:refs/heads/${branch}`], { cwd: mirror, ...options });
 
   return { commit, alreadyUpToDate: false };
 }
