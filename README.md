@@ -27,12 +27,30 @@ project and the order things are being built in.
 
 ## Running
 
+On Windows, create a desktop shortcut once:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install-shortcut.ps1
+```
+
+From then on, one click starts the server if it is not already up, waits for it
+to answer, and opens the dashboard. Clicking again just opens the browser.
+
+Add `-AtLogon` to also register a scheduled task that keeps it running in the
+background from login, so the queue is already current when you open it.
+
+Without the shortcut:
+
 ```sh
 npm install
+npm run build
 npm start
 ```
 
 The server binds to `127.0.0.1` only, and prints the port it chose.
+
+On first run there is nothing to show: open **Settings**, add a connection with
+a provider token, then add the repositories to watch.
 
 ## Configuration
 
