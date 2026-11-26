@@ -1,26 +1,39 @@
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 
 import { databasePath, ensureDataDir, loadConfig } from "../config.ts";
-import { currentVersion, openDatabase } from "../db/database.ts";
+import { openDatabase } from "../db/database.ts";
+import { Poller } from "../service/poller.ts";
+import { createApi } from "./api.ts";
 
 const config = loadConfig();
 ensureDataDir(config);
 
 const db = openDatabase(databasePath(config));
+const poller = new Poller(db, { dataDir: config.dataDir });
 
 const app = new Hono();
+app.route("/api", createApi({ db, config, poller }));
 
-app.get("/api/health", (c) =>
-  c.json({
-    status: "ok",
-    dataDir: config.dataDir,
-    node: process.versions.node,
-    schemaVersion: currentVersion(db),
-  }),
-);
+const webRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "web");
+if (existsSync(webRoot)) {
+  app.use("/*", serveStatic({ root: relative(webRoot) }));
+  app.get("/*", serveStatic({ path: relative(join(webRoot, "index.html")) }));
+}
+
+poller.start();
+void poller.refreshNow();
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`pr-reviewer listening on http://127.0.0.1:${info.port}`);
   console.log(`data directory: ${config.dataDir}`);
 });
+
+function relative(target: string): string {
+  return target.replace(process.cwd() + "\\", "").replaceAll("\\", "/");
+}

@@ -1,0 +1,126 @@
+export type QueueState =
+  | "mine"
+  | "stacked"
+  | "blocked_draft"
+  | "blocked_conflict"
+  | "awaiting_author"
+  | "ready_to_merge"
+  | "other_reviewer"
+  | "awaiting_review";
+
+export type WaitingOn = "me" | "author" | "other_reviewer" | "base_pull_request";
+
+export type Classification = {
+  state: QueueState;
+  waitingOn: WaitingOn;
+  rule: string;
+  detail: Record<string, string> | null;
+};
+
+export type Reviewer = {
+  userRef: string;
+  name: string | null;
+  verdict: "approved" | "changes_requested" | null;
+};
+
+export type QueueItem = {
+  repositoryId: number;
+  repository: string;
+  connectionLabel: string;
+  number: number;
+  title: string;
+  author: string;
+  url: string;
+  head: string;
+  draft: boolean;
+  sourceBranch: string;
+  targetBranch: string;
+  createdAt: string;
+  reviewers: Reviewer[];
+  conflict: "clean" | "conflict" | "unknown" | null;
+  commitsBehind: number | null;
+  checkedAt: string | null;
+  openComments: number;
+  classification: Classification;
+};
+
+export type PollerStatus = {
+  running: boolean;
+  busy: boolean;
+  intervalMs: number;
+  lastRunAt: string | null;
+  lastError: string | null;
+};
+
+export type Connection = {
+  id: number;
+  provider: "bitbucket" | "github";
+  host: string;
+  workspace: string;
+  label: string;
+  identityRef: string;
+  identityName: string | null;
+  tokenHint: string;
+  tokenSetAt: string;
+};
+
+export type Repository = {
+  id: number;
+  connectionId: number;
+  name: string;
+  baseBranch: string;
+  active: boolean;
+};
+
+export type ActivityEvent = {
+  id: number;
+  repository: string;
+  number: number | null;
+  type: string;
+  at: string;
+  detail: string | null;
+};
+
+export type Participant = { ref: string; name: string | null };
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: init?.body === undefined ? undefined : { "content-type": "application/json" },
+  });
+
+  const text = await response.text();
+  const body: unknown = text === "" ? {} : JSON.parse(text);
+
+  if (!response.ok) {
+    const error = (body as { error?: string }).error;
+    throw new Error(error ?? `Request failed with ${response.status}`);
+  }
+
+  return body as T;
+}
+
+export const api = {
+  queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
+  events: () => request<{ events: ActivityEvent[] }>("/events"),
+  refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
+  connections: () => request<{ connections: Connection[] }>("/connections"),
+  createConnection: (body: Record<string, unknown>) =>
+    request<{ id: number; identityDiscovered: boolean }>("/connections", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteConnection: (id: number) => request<unknown>(`/connections/${id}`, { method: "DELETE" }),
+  participants: (id: number) => request<{ participants: Participant[] }>(`/connections/${id}/participants`),
+  setIdentity: (id: number, identityRef: string, identityName: string | null) =>
+    request<unknown>(`/connections/${id}/identity`, {
+      method: "PUT",
+      body: JSON.stringify({ identityRef, identityName }),
+    }),
+  repositories: () => request<{ repositories: Repository[] }>("/repositories"),
+  createRepository: (body: Record<string, unknown>) =>
+    request<{ id: number }>("/repositories", { method: "POST", body: JSON.stringify(body) }),
+  updateRepository: (id: number, body: Record<string, unknown>) =>
+    request<unknown>(`/repositories/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteRepository: (id: number) => request<unknown>(`/repositories/${id}`, { method: "DELETE" }),
+};
