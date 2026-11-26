@@ -68,7 +68,13 @@ export async function runAction(
       { env },
     );
 
-    const result = await syncWithBase(mirror, item.sourceBranch, item.targetBranch, { env });
+    const result = await syncWithBase(
+      mirror,
+      provider.cloneUrl(item.repository),
+      item.sourceBranch,
+      item.targetBranch,
+      { env },
+    );
     if (!result.alreadyUpToDate) {
       markHeadFromSync(db, repositoryId, number, result.commit);
       writeEvent(db, repositoryId, number, "synced", now, result.commit.slice(0, 8));
