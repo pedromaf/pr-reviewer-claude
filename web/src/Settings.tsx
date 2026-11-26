@@ -16,6 +16,7 @@ import {
   Switch,
   Table,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
 
@@ -28,6 +29,8 @@ import {
   type Repository,
 } from "./api.ts";
 import { useTranslate, type Translate } from "./i18n.ts";
+
+import { InfoCircleOutlined } from "@ant-design/icons";
 
 export function Settings({ onChanged }: { onChanged: () => void }): ReactElement {
   const { t } = useTranslate();
@@ -202,7 +205,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             <Form.Item name="label" label={t("label")}>
               <Input style={{ width: 140 }} />
             </Form.Item>
-            <Form.Item name="token" label={t("token")} rules={[{ required: true }]} extra={t("tokenHint")}>
+            <Form.Item name="token" label={<WithHint text={t("token")} hint={t("tokenHint")} />} rules={[{ required: true }]}>
               <Input.Password style={{ width: 220 }} />
             </Form.Item>
             <Form.Item>
@@ -292,7 +295,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
                 }))}
               />
             </Form.Item>
-            <Form.Item name="baseBranch" label={t("baseBranch")} rules={[{ required: true }]} extra={t("baseBranchHint")}>
+            <Form.Item name="baseBranch" label={<WithHint text={t("baseBranch")} hint={t("baseBranchHint")} />} rules={[{ required: true }]}>
               <Select
                 showSearch
                 style={{ width: 210 }}
@@ -325,6 +328,17 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
       .then((result) => setBranches(result.branches))
       .catch(() => setBranches([]));
   }
+}
+
+function WithHint({ text, hint }: { text: string; hint: string }): ReactElement {
+  return (
+    <Space size={4}>
+      <span>{text}</span>
+      <Tooltip title={hint} placement="top">
+        <InfoCircleOutlined style={{ opacity: 0.55 }} />
+      </Tooltip>
+    </Space>
+  );
 }
 
 function StepTitle({ number, title }: { number: number; title: string }): ReactElement {
