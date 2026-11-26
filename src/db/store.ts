@@ -2,6 +2,7 @@ import type { Database } from "./database.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { ProviderKind, Verdict } from "../providers/types.ts";
 import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
+import { gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
 
 export type ConnectionInput = {
   provider: ProviderKind;
@@ -52,6 +53,7 @@ export type QueueItem = {
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
+  baseBranch: string;
   createdAt: string;
   reviewers: ReviewerState[];
   myVerdict: Verdict | null;
@@ -64,6 +66,7 @@ export type QueueItem = {
   checkedAt: string | null;
   openComments: number;
   classification: Classification;
+  actions: Record<ActionName, Gate>;
 };
 
 export function createConnection(db: Database, input: ConnectionInput, now: string): number {
@@ -222,6 +225,22 @@ export function listQueue(db: Database): QueueItem[] {
     const key = `${row.repository_id}#${row.number}`;
     const list = reviewers.get(key) ?? [];
 
+    const classification = classify({
+      identityRef: row.identity_ref,
+      baseBranch: row.base_branch,
+      authorRef: row.author_ref,
+      targetBranch: row.target_branch,
+      draft: row.draft === 1,
+      head: row.head,
+      reviewers: list,
+      myVerdict: row.my_verdict,
+      myVerdictAt: row.my_verdict_at,
+      reviewedHead: row.reviewed_head,
+      headSource: row.head_source,
+      headCommittedAt: row.head_committed_at,
+      conflict: row.conflict,
+    });
+
     return {
       repositoryId: row.repository_id,
       repository: row.repository,
@@ -235,6 +254,7 @@ export function listQueue(db: Database): QueueItem[] {
       draft: row.draft === 1,
       sourceBranch: row.source_branch,
       targetBranch: row.target_branch,
+      baseBranch: row.base_branch,
       createdAt: row.created_at,
       reviewers: list,
       myVerdict: row.my_verdict,
@@ -246,20 +266,15 @@ export function listQueue(db: Database): QueueItem[] {
       commitsBehind: row.commits_behind,
       checkedAt: row.checked_at,
       openComments: row.open_comments,
-      classification: classify({
-        identityRef: row.identity_ref,
-        baseBranch: row.base_branch,
-        authorRef: row.author_ref,
-        targetBranch: row.target_branch,
+      classification,
+      actions: gatesFor({
+        state: classification.state,
         draft: row.draft === 1,
-        head: row.head,
-        reviewers: list,
-        myVerdict: row.my_verdict,
-        myVerdictAt: row.my_verdict_at,
-        reviewedHead: row.reviewed_head,
-        headSource: row.head_source,
-        headCommittedAt: row.head_committed_at,
         conflict: row.conflict,
+        commitsBehind: row.commits_behind,
+        myVerdict: row.my_verdict,
+        targetBranch: row.target_branch,
+        baseBranch: row.base_branch,
       }),
     };
   });

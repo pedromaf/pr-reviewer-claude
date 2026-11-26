@@ -23,6 +23,8 @@ function fakeProvider(overrides: Partial<Provider> = {}): Provider {
     listOpenPullRequests: async () => [],
     getPullRequest: async () => null,
     listComments: async () => [],
+    setVerdict: async () => {},
+    merge: async () => {},
     ...overrides,
   };
 }

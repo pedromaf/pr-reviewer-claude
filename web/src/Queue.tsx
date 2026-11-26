@@ -1,8 +1,9 @@
+import { useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Badge, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Badge, Button, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
-import type { Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
+import type { ActionName, Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const ORDER: QueueState[] = [
@@ -66,7 +67,15 @@ export function reason(classification: Classification, t: Translate): string {
   return t(key, classification.detail ?? undefined);
 }
 
-export function Queue({ items, error }: { items: QueueItem[]; error: string | null }): ReactElement {
+export function Queue({
+  items,
+  error,
+  onAction,
+}: {
+  items: QueueItem[];
+  error: string | null;
+  onAction: (item: QueueItem, action: ActionName) => Promise<void>;
+}): ReactElement {
   const { t } = useTranslate();
   const { token } = theme.useToken();
 
@@ -101,7 +110,7 @@ export function Queue({ items, error }: { items: QueueItem[]; error: string | nu
           <Table<QueueItem>
             rowKey={(item) => `${item.repositoryId}#${item.number}`}
             dataSource={group.rows}
-            columns={columns(t)}
+            columns={columns(t, onAction)}
             pagination={false}
             size="small"
           />
@@ -111,7 +120,10 @@ export function Queue({ items, error }: { items: QueueItem[]; error: string | nu
   );
 }
 
-function columns(t: Translate): ColumnsType<QueueItem> {
+function columns(
+  t: Translate,
+  onAction: (item: QueueItem, action: ActionName) => Promise<void>,
+): ColumnsType<QueueItem> {
   return [
     {
       title: "PR",
@@ -179,7 +191,68 @@ function columns(t: Translate): ColumnsType<QueueItem> {
         </Space>
       ),
     },
+    {
+      title: "",
+      key: "actions",
+      width: 260,
+      render: (_value, item) => <Actions item={item} t={t} onAction={onAction} />,
+    },
   ];
+}
+
+const OFFERED: { action: ActionName; label: MessageKey }[] = [
+  { action: "approve", label: "actionApprove" },
+  { action: "request_changes", label: "actionRequestChanges" },
+  { action: "merge", label: "actionMerge" },
+  { action: "sync_with_base", label: "actionSync" },
+];
+
+function Actions({
+  item,
+  t,
+  onAction,
+}: {
+  item: QueueItem;
+  t: Translate;
+  onAction: (item: QueueItem, action: ActionName) => Promise<void>;
+}): ReactElement {
+  const [busy, setBusy] = useState<ActionName | null>(null);
+
+  const run = async (action: ActionName): Promise<void> => {
+    setBusy(action);
+    try {
+      await onAction(item, action);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <Space size={4} wrap>
+      {OFFERED.map(({ action, label }) => {
+        const gate = item.actions[action];
+        const button = (
+          <Button
+            size="small"
+            type={action === "merge" ? "primary" : "default"}
+            disabled={!gate.allowed}
+            loading={busy === action}
+            onClick={() => void run(action)}
+          >
+            {t(label)}
+          </Button>
+        );
+
+        return gate.allowed ? (
+          <span key={action}>{button}</span>
+        ) : (
+          <Tooltip key={action} title={gate.reason}>
+            <span>{button}</span>
+          </Tooltip>
+        );
+      })}
+    </Space>
+  );
 }
 
 function GitState({ item, t }: { item: QueueItem; t: Translate }): ReactElement {

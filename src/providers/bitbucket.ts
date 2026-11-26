@@ -119,6 +119,54 @@ export class BitbucketProvider implements Provider {
     return values.filter((value) => value.deleted !== true).map((value) => toComment(value));
   }
 
+  async setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void> {
+    const base = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}`;
+
+    await this.#send("DELETE", `${base}/approve`, true);
+    await this.#send("DELETE", `${base}/request-changes`, true);
+
+    if (verdict === "approved") {
+      await this.#send("POST", `${base}/approve`);
+    } else if (verdict === "changes_requested") {
+      await this.#send("POST", `${base}/request-changes`);
+    }
+  }
+
+  async merge(repository: string, number: number, message?: string): Promise<void> {
+    const path = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/merge`;
+    const body: Record<string, unknown> = { merge_strategy: "merge_commit" };
+    if (message !== undefined) body["message"] = message;
+
+    await this.#send("POST", path, false, body);
+  }
+
+  async #send(
+    method: string,
+    path: string,
+    tolerateMissing = false,
+    body?: Record<string, unknown>,
+  ): Promise<void> {
+    const url = this.#url(path);
+    const response = await this.#fetch(url, {
+      method,
+      headers: {
+        Authorization: this.#authorization,
+        Accept: "application/json",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+
+    if (response.ok) return;
+    if (tolerateMissing && (response.status === 404 || response.status === 409)) return;
+
+    throw new ProviderError(
+      `${response.status} ${response.statusText} for ${redact(url)}`,
+      response.status,
+      redact(url),
+    );
+  }
+
   async #exists(path: string): Promise<boolean> {
     try {
       await this.#get(path);
