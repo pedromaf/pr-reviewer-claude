@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { Alert, Badge, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { Alert, Badge, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
 import type { Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
@@ -68,6 +68,7 @@ export function reason(classification: Classification, t: Translate): string {
 
 export function Queue({ items, error }: { items: QueueItem[]; error: string | null }): ReactElement {
   const { t } = useTranslate();
+  const { token } = theme.useToken();
 
   if (items.length === 0) {
     return (
@@ -93,7 +94,7 @@ export function Queue({ items, error }: { items: QueueItem[]; error: string | nu
           title={
             <Space>
               <Tag color={STATE_COLOR[group.state]}>{t(STATE_LABEL[group.state])}</Tag>
-              <Badge count={group.rows.length} showZero color="#999" />
+              <Badge count={group.rows.length} showZero color={token.colorTextTertiary} />
             </Space>
           }
         >
