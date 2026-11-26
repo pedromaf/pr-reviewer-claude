@@ -38,6 +38,8 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
+  api.onError((error, c) => c.json({ error: describe(error) }, 500));
+
   api.get("/health", (c) =>
     c.json({
       status: "ok",
