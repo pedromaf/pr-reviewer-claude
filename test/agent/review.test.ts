@@ -56,6 +56,7 @@ describe("anchorProblem", () => {
   const source = {
     changedFiles: new Set(["src/app.ts"]),
     lineAt: (_path: string, line: number) => ["import x;", "", "  const first = items[0].name;"][line - 1] ?? null,
+    inDiff: (_path: string, line: number) => line === 1,
   };
 
   it("accepts a comment whose quoted code is on its line, spacing aside", () => {
@@ -66,6 +67,11 @@ describe("anchorProblem", () => {
     expect(anchorProblem(comment({ path: "other.ts" }), source)).toMatch(/not part/);
     expect(anchorProblem(comment({ line: 99 }), source)).toMatch(/does not exist/);
     expect(anchorProblem(comment({ evidence: "return null;" }), source)).toMatch(/not on that line/);
+  });
+
+  it("keeps to the diff when the provider only takes comments there", () => {
+    expect(anchorProblem(comment(), source, true)).toBeNull();
+    expect(anchorProblem(comment(), source, false)).toMatch(/only takes comments on lines the diff shows/);
   });
 
   it("lets a comment about the whole pull request through", () => {

@@ -6,7 +6,10 @@ import {
   type DetailComment,
   type DetailSection,
   type Identity,
+  type ProviderFeatures,
   type PullRequestDetail,
+  type ReviewSubmission,
+  type SubmissionResult,
   type UnavailableSection,
   type MergeOptions,
   type Provider,
@@ -54,6 +57,12 @@ const COMMENT_FIELDS = [
 
 export class BitbucketProvider implements Provider {
   readonly kind = "bitbucket" as const;
+
+  readonly features: ProviderFeatures = {
+    inlineOutsideDiff: true,
+    reviewBody: false,
+    mergeStrategies: ["merge_commit", "squash", "fast_forward"],
+  };
 
   readonly #base: string;
   readonly #gitHost: string;
@@ -286,6 +295,33 @@ export class BitbucketProvider implements Provider {
     );
   }
 
+  async submitReview(repository: string, number: number, submission: ReviewSubmission): Promise<SubmissionResult> {
+    const path = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/comments`;
+    const comments: SubmissionResult["comments"] = [];
+    for (const comment of submission.comments) {
+      const body: Record<string, unknown> = { content: { raw: comment.body } };
+      if (comment.path !== null) {
+        body["inline"] = comment.line === null ? { path: comment.path } : { path: comment.path, to: comment.line };
+      }
+      try {
+        const created = await this.#post<{ id?: number }>(path, body);
+        comments.push({ externalId: created.id === undefined ? null : String(created.id), error: null });
+      } catch (error) {
+        comments.push({ externalId: null, error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+
+    let verdictError: string | null = null;
+    if (submission.verdict !== null) {
+      try {
+        await this.setVerdict(repository, number, submission.verdict);
+      } catch (error) {
+        verdictError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    return { comments, verdictError };
+  }
+
   async setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void> {
     const base = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}`;
 
@@ -332,6 +368,19 @@ export class BitbucketProvider implements Provider {
       response.status,
       redact(url),
     );
+  }
+
+  async #post<T>(path: string, body: Record<string, unknown>): Promise<T> {
+    const url = this.#url(path);
+    const response = await this.#fetch(url, {
+      method: "POST",
+      headers: { Authorization: this.#authorization, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+      throw new ProviderError(`${response.status} ${response.statusText} for ${redact(url)}`, response.status, redact(url), await requiredScopes(response));
+    }
+    return (await response.json()) as T;
   }
 
   async #exists(path: string): Promise<boolean> {

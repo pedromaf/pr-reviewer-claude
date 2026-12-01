@@ -28,6 +28,8 @@ function fakeProvider(overrides: Partial<Provider> = {}): Provider {
     getPullRequest: async () => null,
     listComments: async () => [],
     pullRequestDetail: async () => null,
+    features: { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit"] },
+    submitReview: async () => ({ comments: [], verdictError: null }),
     setVerdict: async () => {},
     merge: async () => {},
     ...overrides,

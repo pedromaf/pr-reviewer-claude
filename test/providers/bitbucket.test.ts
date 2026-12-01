@@ -439,3 +439,48 @@ describe("mentions", () => {
     expect(seen.filter((url) => url.includes("/users/"))).toHaveLength(2);
   });
 });
+
+describe("submitReview", () => {
+  const comments = `${BASE}/repositories/acme/app/pullrequests/42/comments`;
+
+  it("posts each comment inline or general, then the verdict, and reports what failed", async () => {
+    const seen: string[] = [];
+    let posted = 0;
+    const provider = new BitbucketProvider({
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "t",
+      fetch: (async (input: string | URL | Request, init?: RequestInit) => {
+        seen.push(`${init?.method ?? "GET"} ${String(input).replace(BASE, "")} ${String(init?.body ?? "")}`);
+        if (String(input) === comments) {
+          posted++;
+          return posted === 2
+            ? new Response("no", { status: 500, statusText: "Error" })
+            : new Response(JSON.stringify({ id: 70 + posted }), { status: 201 });
+        }
+        return new Response("", { status: 200 });
+      }) as typeof globalThis.fetch,
+    });
+
+    const result = await provider.submitReview("app", 42, {
+      head: "abc",
+      verdict: "changes_requested",
+      body: null,
+      comments: [
+        { path: "src/a.ts", line: 3, body: "Inline." },
+        { path: null, line: null, body: "General." },
+      ],
+    });
+
+    expect(result).toEqual({
+      comments: [
+        { externalId: "71", error: null },
+        { externalId: null, error: expect.stringContaining("500") },
+      ],
+      verdictError: null,
+    });
+    expect(seen[0]).toContain('"inline":{"path":"src/a.ts","to":3}');
+    expect(seen[1]).not.toContain("inline");
+    expect(seen.at(-1)).toContain("POST /repositories/acme/app/pullrequests/42/request-changes");
+  });
+});

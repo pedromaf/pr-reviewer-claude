@@ -114,12 +114,14 @@ export function readChecks(value: unknown): Check[] | null {
 export type AnchorSource = {
   changedFiles: ReadonlySet<string>;
   lineAt: (path: string, line: number) => string | null;
+  inDiff: (path: string, line: number) => boolean;
 };
 
-export function anchorProblem(comment: DraftComment, source: AnchorSource): string | null {
+export function anchorProblem(comment: DraftComment, source: AnchorSource, outsideDiff = true): string | null {
   if (comment.path === null) return null;
   if (!source.changedFiles.has(comment.path)) return "the file is not part of the pull request";
   if (comment.line === null) return null;
+  if (!outsideDiff && !source.inDiff(comment.path, comment.line)) return "the provider only takes comments on lines the diff shows";
 
   const text = source.lineAt(comment.path, comment.line);
   if (text === null) return "the line does not exist in the file";

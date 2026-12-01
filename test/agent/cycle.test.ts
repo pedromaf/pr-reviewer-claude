@@ -6,10 +6,11 @@ import { AgentQueue } from "../../src/agent/queue.ts";
 import type { RunOptions, RunOutcome } from "../../src/agent/runner.ts";
 import { createRun, getRun, runComments, runEvents } from "../../src/agent/runs.ts";
 import { writeAgentSettings } from "../../src/agent/settings.ts";
+import { setPolicy } from "../../src/rules/store.ts";
 import { openDatabase, type Database } from "../../src/db/database.ts";
 import { createConnection, createRepository } from "../../src/db/store.ts";
 import type { createProvider } from "../../src/providers/factory.ts";
-import type { Provider, PullRequestDetail } from "../../src/providers/types.ts";
+import { ProviderError, type Provider, type PullRequestDetail } from "../../src/providers/types.ts";
 
 const NOW = "2026-12-01T12:00:00.000Z";
 
@@ -47,7 +48,14 @@ function detail(): PullRequestDetail {
   };
 }
 
-type Answers = { review: unknown; verify?: unknown; status?: RunOutcome["status"] };
+type Answers = {
+  review: unknown;
+  verify?: unknown;
+  status?: RunOutcome["status"];
+  freshHead?: string;
+  reviewers?: { user: { ref: string; name: string }; verdict: "approved" | "changes_requested" | null; updatedAt: null }[];
+  mergeRefused?: boolean;
+};
 
 function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
   const db = openDatabase(":memory:");
@@ -63,7 +71,22 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
   ).run(repositoryId, NOW, NOW);
 
   const passes: string[] = [];
-  const provider = { gitCredentials: () => ({ username: "x", token: "t" }), cloneUrl: () => "url", pullRequestDetail: async () => detail() } as unknown as Provider;
+  const calls: string[] = [];
+  const provider = {
+    gitCredentials: () => ({ username: "x", token: "t" }),
+    cloneUrl: () => "url",
+    pullRequestDetail: async () => detail(),
+    features: { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit"] },
+    getPullRequest: async () => ({ ...detail().pullRequest, head: answers.freshHead ?? "abc123", reviewers: answers.reviewers ?? [] }),
+    submitReview: async (_repository: string, _number: number, submission: { comments: unknown[]; verdict: string | null }) => {
+      calls.push(`submit:${submission.comments.length}:${submission.verdict}`);
+      return { comments: submission.comments.map((_c, i) => ({ externalId: String(100 + i), error: null })), verdictError: null };
+    },
+    merge: async () => {
+      calls.push("merge");
+      if (answers.mergeRefused) throw new ProviderError("400 Bad Request", 400, "u");
+    },
+  } as unknown as Provider;
   const dependencies: CycleDependencies = {
     dataDir: "unused",
     providerFactory: (() => provider) as unknown as typeof createProvider,
@@ -76,6 +99,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
       context: "C:/data/agent-runs/1",
       changedFiles: new Set(["src/app.ts"]),
       lineAt: () => "const first = items[0].name;",
+      inDiff: () => true,
       dispose: async () => undefined,
     }),
     run: async (options: RunOptions): Promise<RunOutcome> => {
@@ -93,7 +117,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
     ...overrides,
   };
   const runId = createRun(db, repositoryId, 7, "review", true, NOW);
-  return { db, runId, repositoryId, passes, dependencies };
+  return { db, runId, repositoryId, passes, dependencies, calls };
 }
 
 const blocking = { path: "src/app.ts", line: 3, body: "Breaks on an empty list.", blocking: true, evidence: "const first = items[0].name;" };
@@ -149,14 +173,15 @@ describe("reviewCycle, in rehearsal", () => {
     expect(passes).toEqual([]);
   });
 
-  it("refuses to run outside rehearsal while posting does not exist", async () => {
-    const { db, runId, passes, dependencies } = setup({ review: {} });
-    writeAgentSettings(db, { rehearsal: false }, NOW);
+  it("posts nothing in rehearsal", async () => {
+    const { db, runId, calls, dependencies } = setup({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
 
     await cycle(db, runId, dependencies);
 
-    expect(getRun(db, runId)).toMatchObject({ status: "failed", error: "posting is not built yet; switch Rehearsal back on" });
-    expect(passes).toEqual([]);
+    expect(calls).toEqual([]);
   });
 
   it("stops when Claude Code is not logged in with the subscription", async () => {
@@ -221,5 +246,74 @@ describe("AgentQueue", () => {
     expect(getRun(db, waiting.runId)?.status).toBe("cancelled");
     release();
     await queue.whenIdle();
+  });
+});
+
+describe("reviewCycle, for real", () => {
+  function live(answers: Answers) {
+    const context = setup(answers);
+    writeAgentSettings(context.db, { rehearsal: false }, NOW);
+    const runId = createRun(context.db, context.repositoryId, 7, "review", false, NOW);
+    return { ...context, runId };
+  }
+
+  const keep = { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] };
+
+  it("posts the standing comments with the change request, and remembers them", async () => {
+    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:1:changes_requested"]);
+    expect(runComments(db, runId)).toMatchObject([{ status: "posted" }]);
+    expect(db.prepare("SELECT external_id, blocking FROM review_comment").all()).toEqual([{ external_id: "100", blocking: 1 }]);
+    expect(db.prepare("SELECT my_verdict, reviewed_head FROM review").get()).toEqual({ my_verdict: "changes_requested", reviewed_head: "abc123" });
+    expect(getRun(db, runId)?.status).toBe("done");
+  });
+
+  it("approves and merges when the repository lets the reviewer merge", async () => {
+    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "approve", reason: "", comments: [] } });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:0:approved", "merge"]);
+    expect(runEvents(db, runId).map((event) => event.kind)).toContain("merged");
+  });
+
+  it("approves but holds the merge until the team's approvals are in", async () => {
+    const { db, runId, calls, dependencies, repositoryId } = live({ review: { summary: "", verdict: "approve", reason: "", comments: [] } });
+    setPolicy(db, "min_approvals", repositoryId, 2, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:0:approved"]);
+    expect(runEvents(db, runId).find((event) => event.kind === "merge_held")?.detail).toBe("it needs 2 approvals and has 1");
+  });
+
+  it("takes a refused merge as held, not as a failure", async () => {
+    const { db, runId, dependencies } = live({ review: { summary: "", verdict: "approve", reason: "", comments: [] }, mergeRefused: true });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)?.status).toBe("done");
+    expect(runEvents(db, runId).map((event) => event.kind)).toContain("merge_held");
+  });
+
+  it("posts nothing when commits arrived during the review", async () => {
+    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "approve", reason: "", comments: [] }, freshHead: "fff999" });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual([]);
+    expect(getRun(db, runId)?.status).toBe("stale");
+  });
+
+  it("never acts on what needs the person", async () => {
+    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "unclear", reason: "", comments: [] } });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual([]);
+    expect(getRun(db, runId)?.status).toBe("needs_you");
   });
 });
