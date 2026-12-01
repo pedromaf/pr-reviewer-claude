@@ -359,7 +359,9 @@ last stderr line, such as "Not logged in", is kept), `stopped` (on request),
 `timed_out` (the per-review limit) or `refused` (the init check). Stopping kills
 the whole process tree (`taskkill /T` on Windows).
 
-**Model names.** The setting stores the CLI alias (`opus`), so a new model is picked up without touching the app. The screen shows the version the alias stands for ("Opus 5.5") from a small alias-to-id map in `src/agent/invocation.ts`; that map can fall behind a release, which only affects the label. Once reviews run, the id each session reports in its init event will correct it.
+**Models come from Claude Code, not from the app.** The CLI answers an `initialize` control request on its stream-json input with the models this account may use: the value to pass, the model it resolves to, its display name, a description and the effort levels it accepts. No prompt is sent, so listing costs nothing; it takes about a second. The list is asked for at startup, when the agent card opens (if older than ten minutes) and on Test, and the last one is kept in `setting` so a restart does not lose it.
+
+The setting stores the value the CLI offered, usually an alias such as `opus`, so a newer version of the same model is picked up on its own. **Nothing ever falls back.** If the stored model leaves the list, or its effort is no longer accepted by it, every screen shows a warning and the agent does not run until a new choice is made — falling back to some default could quietly move reviews onto a costlier model and eat the subscription's limits. Effort defaults to high; a model without effort levels gets no `--effort` flag at all.
 
 **Rehearsal** is on until switched off: a review runs in full and shows what it
 would post, approve or merge, without touching the provider. A comment posted

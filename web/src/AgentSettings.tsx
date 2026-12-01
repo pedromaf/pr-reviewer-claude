@@ -3,7 +3,14 @@ import type { ReactElement, ReactNode } from "react";
 import { Alert, App as AntApp, Button, Card, Descriptions, Flex, Input, Select, Switch, Tag, Typography } from "antd";
 import { RobotOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
 
-import { api, type AgentCheck, type AgentOptions, type AgentProblem, type AgentSettings as Settings } from "./api.ts";
+import {
+  api,
+  type AgentCheck,
+  type AgentProblem,
+  type AgentSettings as Settings,
+  type AgentView,
+  type ModelInfo,
+} from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { NumberField } from "./NumberField.tsx";
 
@@ -23,18 +30,28 @@ const EFFORT: Record<string, MessageKey> = {
   max: "effortMax",
 };
 
+export function effortLabel(effort: string, t: (key: MessageKey) => string): string {
+  const key = EFFORT[effort];
+  return key === undefined ? effort.charAt(0).toUpperCase() + effort.slice(1) : t(key);
+}
+
+export function nextEffort(current: string, model: ModelInfo | undefined): string {
+  if (model === undefined || model.efforts.length === 0 || model.efforts.includes(current)) return current;
+  return model.efforts.includes("high") ? "high" : model.efforts[0]!;
+}
+
 const SOURCE: Record<NonNullable<AgentCheck["binary"]>["source"], MessageKey> = {
   setting: "agentSourceSetting",
   path: "agentSourcePath",
   vscode: "agentSourceVscode",
 };
 
-export function AgentSettings(): ReactElement {
+export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactElement {
   const { t } = useTranslate();
   const { message } = AntApp.useApp();
 
-  const [settings, setSettings] = useState<Settings | null>(null);
-  const [options, setOptions] = useState<AgentOptions | null>(null);
+  const [view, setView] = useState<AgentView | null>(null);
+  const settings = view?.settings ?? null;
   const [binary, setBinary] = useState("");
   const [check, setCheck] = useState<AgentCheck | null>(null);
   const [checking, setChecking] = useState(false);
@@ -48,8 +65,7 @@ export function AgentSettings(): ReactElement {
     void api
       .agent()
       .then((loaded) => {
-        setSettings(loaded.settings);
-        setOptions(loaded.options);
+        setView(loaded);
         setBinary(loaded.settings.binary);
       })
       .catch(fail);
@@ -58,8 +74,9 @@ export function AgentSettings(): ReactElement {
   const save = async (changes: Partial<Settings>): Promise<void> => {
     try {
       const saved = await api.saveAgent(changes);
-      setSettings(saved);
-      setBinary(saved.binary);
+      setView(saved);
+      setBinary(saved.settings.binary);
+      onChanged();
     } catch (cause) {
       fail(cause);
     }
@@ -68,7 +85,10 @@ export function AgentSettings(): ReactElement {
   const test = async (): Promise<void> => {
     setChecking(true);
     try {
-      setCheck(await api.checkAgent());
+      const checked = await api.checkAgent();
+      setCheck(checked);
+      setView(checked.agent);
+      onChanged();
     } catch (cause) {
       fail(cause);
     } finally {
@@ -87,7 +107,7 @@ export function AgentSettings(): ReactElement {
         </Flex>
       }
     >
-      {settings === null || options === null ? null : (
+      {settings === null || view === null ? null : (
         <Flex vertical gap={4}>
           <Typography.Paragraph type="secondary">{t("agentHint")}</Typography.Paragraph>
 
@@ -99,27 +119,30 @@ export function AgentSettings(): ReactElement {
               onChange={(rehearsal) => void save({ rehearsal })}
             />
           </Row>
+          {view.catalog === null ? <Alert type="info" showIcon message={t("agentModelsUnknown")} /> : null}
+          {view.readiness.includes("model_unavailable") ? (
+            <Alert type="error" showIcon message={t("agentModelGone", { model: settings.model })} />
+          ) : null}
+          {view.readiness.includes("effort_unavailable") ? (
+            <Alert type="error" showIcon message={t("agentEffortGone", { model: settings.model, effort: effortLabel(settings.effort, t) })} />
+          ) : null}
           <Row label={t("agentModel")} hint={t("agentModelHint")}>
-            <Select
-              style={{ width: 240 }}
-              value={settings.model}
-              onChange={(model: string) => void save({ model })}
-              options={options.models.map((model) => ({ value: model.value, label: model.label }))}
+            <ModelPicker
+              view={view}
+              onChange={(model) => {
+                const chosen = view.catalog?.models.find((candidate) => candidate.value === model);
+                void save({ model, effort: nextEffort(settings.effort, chosen) });
+              }}
             />
           </Row>
           <Row label={t("agentEffort")} hint={t("agentEffortHint")}>
-            <Select
-              style={{ width: 240 }}
-              value={settings.effort}
-              onChange={(effort: string) => void save({ effort })}
-              options={options.efforts.map((effort) => ({ value: effort, label: EFFORT[effort] === undefined ? effort : t(EFFORT[effort]) }))}
-            />
+            <EffortPicker view={view} onChange={(effort) => void save({ effort })} />
           </Row>
           <Row label={t("agentTimeout")} hint={t("agentTimeoutHint")}>
             <NumberField
               value={settings.timeoutMinutes}
-              min={options.timeoutMinutes.min}
-              max={options.timeoutMinutes.max}
+              min={view.limits.timeoutMinutes.min}
+              max={view.limits.timeoutMinutes.max}
               suffix={t("minutes")}
               onCommit={(timeoutMinutes) => void save({ timeoutMinutes })}
             />
@@ -153,6 +176,62 @@ export function AgentSettings(): ReactElement {
         </Flex>
       )}
     </Card>
+  );
+}
+
+function ModelPicker({ view, onChange }: { view: AgentView; onChange: (model: string) => void }): ReactElement {
+  const { t } = useTranslate();
+  const models = view.catalog?.models ?? [];
+  const current = view.settings.model;
+  const known = models.some((model) => model.value === current);
+
+  return (
+    <Select
+      style={{ width: 320 }}
+      value={current}
+      onChange={onChange}
+      optionLabelProp="title"
+      options={[
+        ...(known ? [] : [{ value: current, title: `${current} — ${t("unavailable")}`, label: `${current} — ${t("unavailable")}`, disabled: true }]),
+        ...models.map((model) => ({
+          value: model.value,
+          title: model.name,
+          label: (
+            <Flex vertical>
+              <Typography.Text>{model.name}</Typography.Text>
+              {model.description === "" ? null : (
+                <Typography.Text type="secondary" style={{ fontSize: 12, whiteSpace: "normal" }}>
+                  {model.description}
+                </Typography.Text>
+              )}
+            </Flex>
+          ),
+        })),
+      ]}
+    />
+  );
+}
+
+function EffortPicker({ view, onChange }: { view: AgentView; onChange: (effort: string) => void }): ReactElement {
+  const { t } = useTranslate();
+  const model = view.catalog?.models.find((candidate) => candidate.value === view.settings.model);
+  const current = view.settings.effort;
+
+  if (model !== undefined && model.efforts.length === 0) {
+    return <Select style={{ width: 320 }} disabled value="none" options={[{ value: "none", label: t("effortNotApplicable") }]} />;
+  }
+
+  const efforts = model?.efforts ?? [current];
+  return (
+    <Select
+      style={{ width: 320 }}
+      value={current}
+      onChange={onChange}
+      options={[
+        ...(efforts.includes(current) ? [] : [{ value: current, label: `${effortLabel(current, t)} — ${t("unavailable")}`, disabled: true }]),
+        ...efforts.map((effort) => ({ value: effort, label: effortLabel(effort, t) })),
+      ]}
+    />
   );
 }
 

@@ -234,10 +234,21 @@ export type AgentSettings = {
   rehearsal: boolean;
 };
 
-export type AgentOptions = {
-  models: { value: string; id: string; label: string }[];
+export type ModelInfo = {
+  value: string;
+  resolved: string | null;
+  name: string;
+  description: string;
   efforts: string[];
-  timeoutMinutes: { min: number; max: number };
+};
+
+export type AgentReadiness = "model_unavailable" | "effort_unavailable";
+
+export type AgentView = {
+  settings: AgentSettings;
+  catalog: { models: ModelInfo[]; checkedAt: string } | null;
+  readiness: AgentReadiness[];
+  limits: { timeoutMinutes: { min: number; max: number } };
 };
 
 export type AgentProblem = "binary_missing" | "binary_unusable" | "not_logged_in" | "not_subscription" | "login_expiring";
@@ -254,6 +265,7 @@ export type AgentCheck = {
     expiresAt: string | null;
   } | null;
   problems: AgentProblem[];
+  agent: AgentView;
 };
 
 export type SyncResult = { number: number; ok: boolean; detail: string };
@@ -319,9 +331,10 @@ export const api = {
   deleteRepository: (id: number, confirm: string) =>
     request<unknown>(`/repositories/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
   rules: () => request<Rules>("/rules"),
-  agent: () => request<{ settings: AgentSettings; options: AgentOptions }>("/agent"),
+  agent: () => request<AgentView>("/agent"),
+  agentStatus: () => request<{ model: string; effort: string; readiness: AgentReadiness[] }>("/agent/status"),
   saveAgent: (changes: Partial<AgentSettings>) =>
-    request<AgentSettings>("/agent", { method: "PUT", body: JSON.stringify(changes) }),
+    request<AgentView>("/agent", { method: "PUT", body: JSON.stringify(changes) }),
   checkAgent: () => request<AgentCheck>("/agent/check"),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {

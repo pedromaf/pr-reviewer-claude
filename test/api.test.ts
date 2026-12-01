@@ -38,7 +38,15 @@ function build(provider: Provider = fakeProvider()): { app: Hono; db: Database; 
   const db = openDatabase(":memory:");
   const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh: async () => [] });
   const factory = (() => provider) as unknown as typeof createProvider;
-  const app = createApi({ db, config: CONFIG, poller, providerFactory: factory });
+  const app = createApi({
+    db,
+    config: CONFIG,
+    poller,
+    providerFactory: factory,
+    agentModels: async () => {
+      throw new Error("no claude in tests");
+    },
+  });
   return { app, db, poller };
 }
 
@@ -646,7 +654,7 @@ describe("agent settings", () => {
     const { app } = build();
 
     expect((await put(app, { model: "sonnet", rehearsal: false, binary: "  C:/tools/claude.exe " })).status).toBe(200);
-    expect((await put(app, { model: "sonnet", effort: "extreme" })).status).toBe(400);
+    expect((await put(app, { model: "sonnet", effort: "Extreme!" })).status).toBe(400);
     expect((await put(app, { timeoutMinutes: 0 })).status).toBe(400);
     expect((await put(app, { surprise: true })).status).toBe(400);
 
@@ -662,6 +670,7 @@ describe("agent settings", () => {
       db,
       config: CONFIG,
       poller,
+      agentModels: async () => [],
       agentCheck: async (binary) => {
         seen.push(binary);
         return { binary: null, version: null, auth: null, problems: ["binary_missing"] };
@@ -672,5 +681,74 @@ describe("agent settings", () => {
 
     expect(body.problems).toEqual(["binary_missing"]);
     expect(seen).toEqual([""]);
+  });
+});
+
+describe("agent models", () => {
+  const listed = [
+    { value: "big", resolved: "model-big-2-0", name: "Big 2.0", description: "", efforts: ["low", "high", "max"] },
+    { value: "small-1", resolved: "model-small-1", name: "Small 1", description: "", efforts: [] },
+  ];
+
+  function withModels(models: typeof listed | Error = listed) {
+    const db = openDatabase(":memory:");
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh: async () => [] });
+    let calls = 0;
+    const app = createApi({
+      db,
+      config: CONFIG,
+      poller,
+      agentModels: async () => {
+        calls++;
+        if (models instanceof Error) throw models;
+        return models;
+      },
+    });
+    return { app, db, calls: () => calls };
+  }
+
+  const put = (app: Hono, body: unknown) =>
+    app.request("/agent", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("lists the models the CLI offers, and only asks again once they are stale", async () => {
+    const { app, calls } = withModels();
+
+    const first = (await (await app.request("/agent")).json()) as { catalog: { models: { value: string }[] } };
+    await app.request("/agent");
+
+    expect(first.catalog.models.map((model) => model.value)).toEqual(["big", "small-1"]);
+    expect(calls()).toBe(1);
+  });
+
+  it("refuses a model or an effort the CLI does not offer", async () => {
+    const { app } = withModels();
+    await app.request("/agent");
+
+    expect((await put(app, { model: "medium" })).status).toBe(400);
+    expect((await put(app, { model: "big", effort: "medium" })).status).toBe(400);
+    expect((await put(app, { model: "big", effort: "max" })).status).toBe(200);
+    expect((await put(app, { model: "small-1" })).status).toBe(200);
+  });
+
+  it("warns everywhere when the chosen model is gone, and keeps it instead of picking another", async () => {
+    const { app, db } = withModels();
+    await app.request("/agent");
+    await put(app, { model: "big", effort: "high" });
+    db.prepare("UPDATE setting SET value = ? WHERE key = 'agent_models'").run(
+      JSON.stringify({ checkedAt: new Date().toISOString(), models: [listed[1]] }),
+    );
+
+    const status = (await (await app.request("/agent/status")).json()) as { model: string; readiness: string[] };
+
+    expect(status).toEqual({ model: "big", effort: "high", readiness: ["model_unavailable"] });
+  });
+
+  it("keeps the last list when the CLI cannot be asked", async () => {
+    const { app } = withModels(new Error("no claude"));
+
+    const body = (await (await app.request("/agent")).json()) as { catalog: unknown; readiness: string[] };
+
+    expect(body.catalog).toBeNull();
+    expect(body.readiness).toEqual([]);
   });
 });

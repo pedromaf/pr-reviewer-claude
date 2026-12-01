@@ -293,7 +293,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
 
       <RefreshSettings />
 
-      <AgentSettings />
+      <AgentSettings onChanged={onChanged} />
 
       <DeleteRepositoryModal
         repository={deleting}

@@ -12,6 +12,8 @@ import { Poller } from "../service/poller.ts";
 import { readSettings } from "../service/settings.ts";
 import { pruneMirrors } from "../git/mirror.ts";
 import { ensurePolicies } from "../rules/store.ts";
+import { refreshCatalog } from "../agent/models.ts";
+import { readAgentSettings } from "../agent/settings.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
@@ -44,6 +46,7 @@ const pruned = await pruneMirrors(config.dataDir, mirrorsInUse(db));
 if (pruned.length > 0) console.log(`removed ${pruned.length} mirror(s) no repository uses`);
 
 poller.start();
+void refreshCatalog(db, readAgentSettings(db).binary);
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`pr-reviewer listening on http://127.0.0.1:${info.port}`);

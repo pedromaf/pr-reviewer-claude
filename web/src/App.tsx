@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 import {
+  Alert,
   App as AntApp,
   Button,
   ConfigProvider,
@@ -33,6 +34,7 @@ import {
   api,
   type ActionName,
   type ActivityEvent,
+  type AgentReadiness,
   type PollerStatus,
   type QueueItem,
   type Repository,
@@ -44,6 +46,7 @@ import {
   useTranslate,
   type Locale,
 } from "./i18n.ts";
+import { effortLabel } from "./AgentSettings.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Notices } from "./Notices.tsx";
 import { PullRequestPage } from "./PullRequestPage.tsx";
@@ -111,6 +114,7 @@ function Shell(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState(false);
   const [stopped, setStopped] = useState(false);
+  const [agent, setAgent] = useState<{ model: string; effort: string; readiness: AgentReadiness[] } | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     try {
@@ -124,6 +128,7 @@ function Shell(): ReactElement {
       setRepositories(repos.repositories);
       setStatus(queue.status);
       setError(queue.status.lastError);
+      setAgent(await api.agentStatus().catch(() => null));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     }
@@ -292,6 +297,29 @@ function Shell(): ReactElement {
         </Layout.Header>
 
         <Layout.Content style={{ padding: 20 }}>
+          {stopped || agent === null || agent.readiness.length === 0 ? null : (
+            <Alert
+              type="error"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={
+                agent.readiness.includes("model_unavailable")
+                  ? t("agentModelGone", { model: agent.model })
+                  : t("agentEffortGone", { model: agent.model, effort: effortLabel(agent.effort, t) })
+              }
+              action={
+                <Button
+                  size="small"
+                  onClick={() => {
+                    setOpened(null);
+                    setView("settings");
+                  }}
+                >
+                  {t("openSettings")}
+                </Button>
+              }
+            />
+          )}
           {stopped ? (
             <Empty description={t("quitDone")} />
           ) : opened !== null ? (
