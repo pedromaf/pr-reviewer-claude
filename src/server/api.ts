@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 
 import { checkAgent } from "../agent/check.ts";
-import { EFFORTS, modelOptions } from "../agent/invocation.ts";
+import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
@@ -49,16 +49,19 @@ import {
 
 const ACTIONS = new Set<ActionName>(ACTION_NAMES);
 
+const MODELS_FRESH_MS = 10 * 60 * 1000;
+
 export type ApiDependencies = {
   db: Database;
   config: Config;
   poller: Poller;
   providerFactory?: typeof createProvider;
   agentCheck?: typeof checkAgent;
+  agentModels?: (binary: string) => Promise<ModelInfo[]>;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -103,20 +106,55 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, onQ
     return c.json(readSettings(db));
   });
 
-  api.get("/agent", (c) =>
-    c.json({
-      settings: readAgentSettings(db),
-      options: { models: modelOptions(), efforts: EFFORTS, timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
-    }),
-  );
+  const refreshModels = (): ReturnType<typeof refreshCatalog> =>
+    agentModels === undefined
+      ? refreshCatalog(db, readAgentSettings(db).binary)
+      : refreshCatalog(db, readAgentSettings(db).binary, agentModels);
+
+  const agentView = (catalog = readCatalog(db)) => {
+    const settings = readAgentSettings(db);
+    return {
+      settings,
+      catalog,
+      readiness: readiness(settings, catalog),
+      limits: { timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
+    };
+  };
+
+  api.get("/agent", async (c) => {
+    const cached = readCatalog(db);
+    const stale = cached === null || Date.now() - Date.parse(cached.checkedAt) > MODELS_FRESH_MS;
+    return c.json(agentView(stale ? await refreshModels() : cached));
+  });
+
+  api.get("/agent/status", (c) => {
+    const settings = readAgentSettings(db);
+    return c.json({ model: settings.model, effort: settings.effort, readiness: readiness(settings, readCatalog(db)) });
+  });
 
   api.put("/agent", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
+    const catalog = readCatalog(db);
+    if (catalog !== null && (body["model"] !== undefined || body["effort"] !== undefined)) {
+      const current = readAgentSettings(db);
+      const choice = {
+        model: typeof body["model"] === "string" ? body["model"] : current.model,
+        effort: typeof body["effort"] === "string" ? body["effort"] : current.effort,
+      };
+      const problems = readiness(choice, catalog);
+      if (problems.includes("model_unavailable")) return c.json({ error: `${choice.model} is not an available model.` }, 400);
+      if (problems.includes("effort_unavailable")) {
+        return c.json({ error: `${choice.model} does not accept the ${choice.effort} effort.` }, 400);
+      }
+    }
     const outcome = writeAgentSettings(db, body, new Date().toISOString());
-    return "error" in outcome ? c.json({ error: outcome.error }, 400) : c.json(outcome.settings);
+    return "error" in outcome ? c.json({ error: outcome.error }, 400) : c.json(agentView());
   });
 
-  api.get("/agent/check", async (c) => c.json(await (agentCheck ?? checkAgent)(readAgentSettings(db).binary)));
+  api.get("/agent/check", async (c) => {
+    const [check, catalog] = await Promise.all([(agentCheck ?? checkAgent)(readAgentSettings(db).binary), refreshModels()]);
+    return c.json({ ...check, agent: agentView(catalog) });
+  });
 
   api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
 

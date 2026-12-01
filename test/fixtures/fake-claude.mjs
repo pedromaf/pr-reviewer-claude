@@ -1,8 +1,40 @@
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 
 const scenario = process.env.FAKE_CLAUDE_SCENARIO ?? "ok";
-const prompt = readFileSync(0, "utf8");
 const print = (event) => process.stdout.write(JSON.stringify(event) + "\n");
+
+if (process.argv.includes("--input-format")) {
+  createInterface({ input: process.stdin }).on("line", (line) => {
+    const request = JSON.parse(line);
+    if (request.request?.subtype !== "initialize" || scenario === "models-silent") return;
+    print({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: request.request_id,
+        response: {
+          models: [
+            {
+              value: "big",
+              resolvedModel: "model-big-2-0",
+              displayName: "Big 2.0",
+              description: "For hard work",
+              supportsEffort: true,
+              supportedEffortLevels: ["low", "high", "max"],
+            },
+            { value: "small-1", resolvedModel: "model-small-1", displayName: "Small 1", description: "Quick" },
+          ],
+        },
+      },
+    });
+  });
+  setInterval(() => undefined, 1_000);
+} else {
+  run(readFileSync(0, "utf8"));
+}
+
+function run(prompt) {
 
 const init = (overrides = {}) =>
   print({
@@ -74,4 +106,5 @@ switch (scenario) {
     init();
     result({ structured_output: { apiKey: process.env.ANTHROPIC_API_KEY ?? null } });
     break;
+}
 }

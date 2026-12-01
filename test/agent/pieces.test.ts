@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { cleanEnvironment, compareVersions, resolveBinary, versionOf } from "../../src/agent/binary.ts";
 import { checkAgent } from "../../src/agent/check.ts";
 import { parseAuthStatus, runCommand } from "../../src/agent/cli.ts";
-import { buildArguments, modelLabel, modelOptions } from "../../src/agent/invocation.ts";
+import { buildArguments } from "../../src/agent/invocation.ts";
 import { initViolation, parseLine } from "../../src/agent/stream.ts";
 
 describe("resolveBinary", () => {
@@ -203,14 +203,3 @@ describe("checkAgent", () => {
   });
 });
 
-describe("model labels", () => {
-  it("reads the family and version out of a model id", () => {
-    expect(modelLabel("claude-opus-5-5")).toBe("Opus 5.5");
-    expect(modelLabel("claude-fable-5-2-20260101")).toBe("Fable 5.2");
-    expect(modelLabel("something-else")).toBe("something-else");
-  });
-
-  it("offers every alias with the version it stands for", () => {
-    expect(modelOptions().map((option) => option.label)).toEqual(["Opus 5.5", "Sonnet 5.5", "Haiku 5.5", "Fable 5.2"]);
-  });
-});

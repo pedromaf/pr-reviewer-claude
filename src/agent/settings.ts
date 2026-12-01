@@ -1,11 +1,10 @@
 import type { Database } from "../db/database.ts";
 import { getSetting, setSetting } from "../db/store.ts";
-import { EFFORTS, MODELS, type Effort, type Model } from "./invocation.ts";
 
 export type AgentSettings = {
   binary: string;
-  model: Model;
-  effort: Effort;
+  model: string;
+  effort: string;
   timeoutMinutes: number;
   rehearsal: boolean;
 };
@@ -73,9 +72,9 @@ function validField(key: keyof AgentSettings, value: unknown): boolean {
     case "binary":
       return typeof value === "string" && value.length <= 1024;
     case "model":
-      return MODELS.includes(value as Model);
+      return typeof value === "string" && /^[A-Za-z0-9._\[\]-]{1,200}$/.test(value);
     case "effort":
-      return EFFORTS.includes(value as Effort);
+      return typeof value === "string" && /^[a-z]{1,20}$/.test(value);
     case "timeoutMinutes":
       return Number.isInteger(value) && (value as number) >= TIMEOUT_MIN_MINUTES && (value as number) <= TIMEOUT_MAX_MINUTES;
     case "rehearsal":
