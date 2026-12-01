@@ -10,7 +10,8 @@ import { databasePath, ensureDataDir, loadConfig } from "../config.ts";
 import { openDatabase } from "../db/database.ts";
 import { Poller } from "../service/poller.ts";
 import { readSettings } from "../service/settings.ts";
-import { createApi } from "./api.ts";
+import { pruneMirrors } from "../git/mirror.ts";
+import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
 const config = loadConfig();
@@ -36,6 +37,9 @@ if (existsSync(webRoot)) {
   app.use("/*", serveStatic({ root: relative(webRoot) }));
   app.get("/*", serveStatic({ path: relative(join(webRoot, "index.html")) }));
 }
+
+const pruned = await pruneMirrors(config.dataDir, mirrorsInUse(db));
+if (pruned.length > 0) console.log(`removed ${pruned.length} mirror(s) no repository uses`);
 
 poller.start();
 void poller.refreshNow();

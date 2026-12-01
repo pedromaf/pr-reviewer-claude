@@ -12,12 +12,14 @@ import {
   listEvents,
   listQueue,
   listRepositories,
-  removeRepository,
+  deleteRepository,
+  findRepository,
   setConnectionIdentity,
   setConnectionToken,
   setRepositoryActive,
   setRepositoryBaseBranch,
 } from "../db/store.ts";
+import { pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import { ProviderError, type ProviderKind } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
@@ -269,8 +271,10 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     }
   });
 
-  api.delete("/connections/:id", (c) => {
+  api.delete("/connections/:id", async (c) => {
+    await poller.whenIdle();
     deleteConnection(db, Number(c.req.param("id")));
+    await pruneMirrors(config.dataDir, mirrorsInUse(db));
     return c.json({ ok: true });
   });
 
@@ -302,6 +306,10 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       return c.json({ error: describe(error) }, 502);
     }
 
+    if (findRepository(db, connectionId, name) !== null) {
+      return c.json({ error: `${name} is already being followed.` }, 409);
+    }
+
     const id = createRepository(db, { connectionId, name, baseBranch }, new Date().toISOString());
     return c.json({ id }, 201);
   });
@@ -316,8 +324,19 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     return c.json({ ok: true });
   });
 
-  api.delete("/repositories/:id", (c) => {
-    removeRepository(db, Number(c.req.param("id")), new Date().toISOString());
+  api.delete("/repositories/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const repository = listRepositories(db).find((item) => item.id === id);
+    if (repository === undefined) return c.json({ error: "Unknown repository." }, 404);
+
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    if (body["confirm"] !== repository.name) {
+      return c.json({ error: "Type the repository name exactly to delete it." }, 400);
+    }
+
+    await poller.whenIdle();
+    deleteRepository(db, id);
+    await removeMirror(config.dataDir, { connectionId: repository.connectionId, repository: repository.name });
     return c.json({ ok: true });
   });
 
@@ -362,6 +381,10 @@ async function identify(
     }
     return { identityRef: null, identityName: null, error: describe(error), status: 502 };
   }
+}
+
+export function mirrorsInUse(db: Database): MirrorRef[] {
+  return listRepositories(db).map((item) => ({ connectionId: item.connectionId, repository: item.name }));
 }
 
 function connectionWithToken(

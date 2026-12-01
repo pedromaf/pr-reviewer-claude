@@ -227,3 +227,30 @@ function insertRule(
      VALUES (?, 'global', NULL, ?, ?, 1, ?, ?)`,
   ).run(options.type, options.key, options.body, NOW, NOW);
 }
+
+describe("0004-purge-hidden-repositories", () => {
+  it("deletes repositories that were only hidden, and what hung from them", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const purge = migrations.findIndex((migration) => migration.name === "0004-purge-hidden-repositories");
+    for (const migration of migrations.slice(0, purge)) db.exec(migration.sql);
+    db.exec(`PRAGMA user_version = ${purge}`);
+
+    db.exec(`
+      INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at)
+        VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n');
+      INSERT INTO repository (id, connection_id, name, base_branch, created_at, removed_at)
+        VALUES (1, 1, 'kept', 'main', 'n', NULL), (2, 1, 'hidden', 'main', 'n', 'n');
+      INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, state, created_at, seen_at)
+        VALUES (2, 1, 't', 'a', 'f', 'main', 'h', 'u', 'open', 'n', 'n');
+      INSERT INTO rule (type, scope, scope_id, key, created_at, updated_at)
+        VALUES ('filter', 'repository', 2, 'k', 'n', 'n');
+    `);
+
+    migrate(db);
+
+    expect(db.prepare("SELECT name FROM repository").all()).toEqual([{ name: "kept" }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM pull_request").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM rule").get()).toEqual({ n: 0 });
+  });
+});

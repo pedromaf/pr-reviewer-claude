@@ -29,6 +29,7 @@ import {
   type Repository,
 } from "./api.ts";
 import { useTranslate, type Translate } from "./i18n.ts";
+import { DeleteRepositoryModal } from "./DeleteRepositoryModal.tsx";
 import { RefreshSettings } from "./RefreshSettings.tsx";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
@@ -47,6 +48,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
   const [savingConnection, setSavingConnection] = useState(false);
   const [savingRepository, setSavingRepository] = useState(false);
   const [inspecting, setInspecting] = useState<Connection | null>(null);
+  const [deleting, setDeleting] = useState<Repository | null>(null);
   const [repositoryForm] = Form.useForm();
 
   const reload = async (): Promise<void> => {
@@ -254,14 +256,9 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
               width: 90,
               align: "right",
               render: (_value, repository) => (
-                <Popconfirm
-                  title={t("removeRepositoryConfirm")}
-                  onConfirm={() => void api.deleteRepository(repository.id).then(reload).then(onChanged)}
-                >
-                  <Button danger size="small" type="text">
-                    {t("remove")}
-                  </Button>
-                </Popconfirm>
+                <Button danger size="small" type="text" onClick={() => setDeleting(repository)}>
+                  {t("deleteRepository")}
+                </Button>
               ),
             },
           ]}
@@ -319,6 +316,12 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
       </Card>
 
       <RefreshSettings />
+
+      <DeleteRepositoryModal
+        repository={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={() => void reload().then(onChanged)}
+      />
 
       <TokenModal connection={inspecting} t={t} onClose={() => setInspecting(null)} />
     </Space>

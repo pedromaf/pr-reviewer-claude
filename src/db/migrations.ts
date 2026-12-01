@@ -152,4 +152,13 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    name: "0004-purge-hidden-repositories",
+    sql: `
+      DELETE FROM rule
+       WHERE scope = 'repository'
+         AND scope_id IN (SELECT id FROM repository WHERE removed_at IS NOT NULL);
+      DELETE FROM repository WHERE removed_at IS NOT NULL;
+    `,
+  },
 ];

@@ -4,12 +4,13 @@ import { openDatabase, type Database } from "../src/db/database.ts";
 import {
   createConnection,
   createRepository,
+  deleteRepository,
+  findRepository,
   getConnectionToken,
   listConnections,
   listQueue,
   listRepositories,
   recordMergeCheck,
-  removeRepository,
   setConnectionToken,
 } from "../src/db/store.ts";
 
@@ -123,18 +124,45 @@ describe("repositories", () => {
     db = openDatabase(":memory:");
   });
 
-  it("hides a removed repository but keeps its history", () => {
+  it("deletes a repository together with everything recorded about it", () => {
     const { repositoryId } = seed(db);
     addPullRequest(db, repositoryId);
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, verdict) VALUES (?, 1, 'r1', 'approved')`,
+    ).run(repositoryId);
+    db.prepare(
+      `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, my_verdict) VALUES (?, 1, ?, 'h', 'approved')`,
+    ).run(repositoryId, NOW);
+    db.prepare(
+      `INSERT INTO review_comment (repository_id, number, external_id, body, posted_at) VALUES (?, 1, 'c1', 'b', ?)`,
+    ).run(repositoryId, NOW);
+    recordMergeCheck(db, repositoryId, 1, { conflict: "clean", commitsBehind: 0 }, NOW);
+    db.prepare("INSERT INTO event (repository_id, number, type, at) VALUES (?, 1, 'discovered', ?)").run(
+      repositoryId,
+      NOW,
+    );
+    db.prepare(
+      `INSERT INTO rule (type, scope, scope_id, key, created_at, updated_at) VALUES ('filter', 'repository', ?, 'k', ?, ?)`,
+    ).run(repositoryId, NOW, NOW);
 
-    removeRepository(db, repositoryId, NOW);
+    deleteRepository(db, repositoryId);
 
-    expect(listRepositories(db)).toHaveLength(0);
-    expect(listRepositories(db, { includeRemoved: true })).toHaveLength(1);
-    expect(listQueue(db)).toHaveLength(0);
+    for (const table of ["repository", "pull_request", "pr_reviewer", "review", "review_comment", "merge_check", "event", "rule"]) {
+      const { n } = db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
+      expect(n, table).toBe(0);
+    }
+    expect(listConnections(db)).toHaveLength(1);
+  });
 
-    const rows = db.prepare("SELECT COUNT(*) AS n FROM pull_request").get() as { n: number };
-    expect(rows.n).toBe(1);
+  it("leaves the other repositories alone", () => {
+    const { connectionId, repositoryId } = seed(db);
+    const other = createRepository(db, { connectionId, name: "other", baseBranch: "main" }, NOW);
+    addPullRequest(db, other);
+
+    deleteRepository(db, repositoryId);
+
+    expect(listRepositories(db).map((item) => item.name)).toEqual(["other"]);
+    expect(listQueue(db)).toHaveLength(1);
   });
 });
 
@@ -254,24 +282,21 @@ describe("re-adding a repository", () => {
     db = openDatabase(":memory:");
   });
 
-  it("revives one that was removed instead of failing on the unique name", () => {
-    const { connectionId, repositoryId } = seed(db);
-    removeRepository(db, repositoryId, NOW);
-
-    const again = createRepository(db, { connectionId, name: "app", baseBranch: "develop" }, NOW);
-
-    expect(again).toBe(repositoryId);
-    const [row] = listRepositories(db);
-    expect(row).toMatchObject({ name: "app", baseBranch: "develop", active: true });
-  });
-
-  it("keeps whatever was recorded about it while it was away", () => {
+  it("starts from nothing after a delete", () => {
     const { connectionId, repositoryId } = seed(db);
     addPullRequest(db, repositoryId);
-    removeRepository(db, repositoryId, NOW);
+    deleteRepository(db, repositoryId);
 
-    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, NOW);
+    createRepository(db, { connectionId, name: "app", baseBranch: "develop" }, NOW);
 
-    expect(listQueue(db)).toHaveLength(1);
+    expect(listRepositories(db)).toMatchObject([{ name: "app", baseBranch: "develop", active: true }]);
+    expect(listQueue(db)).toHaveLength(0);
+  });
+
+  it("finds one already followed, so it is not added twice", () => {
+    const { connectionId } = seed(db);
+
+    expect(findRepository(db, connectionId, "app")).toMatchObject({ name: "app" });
+    expect(findRepository(db, connectionId, "App")).toBeNull();
   });
 });
