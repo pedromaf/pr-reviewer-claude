@@ -1,0 +1,166 @@
+import type { ReactElement } from "react";
+import { Alert, Button, Empty, Flex, List, Popconfirm, Tag, Tooltip, Typography } from "antd";
+import { CaretRightOutlined, StopOutlined } from "@ant-design/icons";
+
+import type { AgentComment, AgentRun, PullRequestAgent } from "./api.ts";
+import { useTranslate, type MessageKey } from "./i18n.ts";
+
+const STATUS: Record<AgentRun["status"], { label: MessageKey; color: string }> = {
+  queued: { label: "runQueued", color: "default" },
+  running: { label: "runRunning", color: "processing" },
+  done: { label: "runDone", color: "green" },
+  needs_you: { label: "runNeedsYou", color: "gold" },
+  skipped: { label: "runSkipped", color: "default" },
+  stale: { label: "runStale", color: "orange" },
+  failed: { label: "runFailed", color: "red" },
+  cancelled: { label: "runCancelled", color: "default" },
+};
+
+const DECISION: Record<NonNullable<AgentRun["decision"]>, { rehearsal: MessageKey; real: MessageKey; color: string }> = {
+  request_changes: { rehearsal: "decisionWouldRequestChanges", real: "decisionRequestChanges", color: "orange" },
+  approve: { rehearsal: "decisionWouldApprove", real: "decisionApprove", color: "green" },
+  needs_you: { rehearsal: "decisionNeedsYou", real: "decisionNeedsYou", color: "gold" },
+};
+
+const COMMENT: Record<AgentComment["status"], { label: MessageKey; color: string }> = {
+  kept: { label: "commentKept", color: "blue" },
+  fixed: { label: "commentFixed", color: "purple" },
+  dropped: { label: "commentDropped", color: "default" },
+  posted: { label: "commentPosted", color: "green" },
+  failed: { label: "commentFailed", color: "red" },
+};
+
+export function agentPosition(agent: PullRequestAgent | null, repositoryId: number, number: number): "running" | number | null {
+  if (agent === null) return null;
+  const same = (entry: { repositoryId: number; number: number }) => entry.repositoryId === repositoryId && entry.number === number;
+  if (agent.queue.running !== null && same(agent.queue.running)) return "running";
+  const index = agent.queue.queued.findIndex(same);
+  return index < 0 ? null : index + 1;
+}
+
+export function ReviewButton({
+  eligible,
+  position,
+  onReview,
+  onStop,
+}: {
+  eligible: boolean;
+  position: "running" | number | null;
+  onReview: () => void;
+  onStop: () => void;
+}): ReactElement {
+  const { t } = useTranslate();
+
+  if (position !== null) {
+    return (
+      <Popconfirm title={t(position === "running" ? "agentStopConfirm" : "agentDequeueConfirm")} onConfirm={onStop}>
+        <Button icon={<StopOutlined />} loading={position === "running"}>
+          {position === "running" ? t("agentRunning") : t("agentQueued", { n: position })}
+        </Button>
+      </Popconfirm>
+    );
+  }
+
+  const button = (
+    <Button type="primary" icon={<CaretRightOutlined />} disabled={!eligible} onClick={onReview}>
+      {t("agentReview")}
+    </Button>
+  );
+  return eligible ? button : <Tooltip title={t("agentNotEligible")}><span>{button}</span></Tooltip>;
+}
+
+export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement {
+  const { t } = useTranslate();
+  const run = agent.run;
+
+  if (run === null) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("agentNoRun")} />;
+
+  const decision = run.decision === null ? null : DECISION[run.decision];
+  const standing = agent.comments.filter((comment) => comment.status !== "dropped");
+  const dropped = agent.comments.filter((comment) => comment.status === "dropped");
+
+  return (
+    <Flex vertical gap={12}>
+      <Flex gap={8} align="center" wrap>
+        <Tag color={STATUS[run.status].color} style={{ marginInlineEnd: 0 }}>
+          {t(STATUS[run.status].label)}
+        </Tag>
+        {run.rehearsal ? <Tag style={{ marginInlineEnd: 0 }}>{t("rehearsalTag")}</Tag> : null}
+        {decision === null ? null : (
+          <Tag color={decision.color} style={{ marginInlineEnd: 0 }}>
+            {t(run.rehearsal ? decision.rehearsal : decision.real)}
+          </Tag>
+        )}
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {[
+            run.mode === "rereview" ? t("agentRereview") : null,
+            run.model,
+            run.costUsd === null ? null : `US$ ${run.costUsd.toFixed(4)}`,
+            new Date(run.finishedAt ?? run.startedAt ?? run.createdAt).toLocaleString(),
+          ]
+            .filter((part) => part !== null)
+            .join(" · ")}
+        </Typography.Text>
+      </Flex>
+
+      {run.error === null ? null : (
+        <Alert type={run.status === "skipped" ? "info" : "error"} showIcon message={run.error} />
+      )}
+      {run.summary === null || run.summary === "" ? null : <Typography.Paragraph style={{ marginBottom: 0 }}>{run.summary}</Typography.Paragraph>}
+
+      {standing.length === 0 ? null : <CommentList title={t("agentComments")} comments={standing} />}
+      {dropped.length === 0 ? null : <CommentList title={t("agentDropped")} comments={dropped} muted />}
+
+      {agent.events.length === 0 ? null : (
+        <details>
+          <summary style={{ cursor: "pointer" }}>
+            <Typography.Text type="secondary">{t("agentLog", { n: agent.events.length })}</Typography.Text>
+          </summary>
+          <Flex vertical gap={2} style={{ marginTop: 6, maxHeight: 280, overflowY: "auto", fontFamily: "monospace", fontSize: 12 }}>
+            {agent.events.map((event) => (
+              <Typography.Text key={event.seq} type="secondary" style={{ fontSize: 12 }}>
+                {new Date(event.at).toLocaleTimeString()} [{event.pass}] {event.kind}
+                {event.detail === null ? "" : ` ${event.detail}`}
+              </Typography.Text>
+            ))}
+          </Flex>
+        </details>
+      )}
+    </Flex>
+  );
+}
+
+function CommentList({ title, comments, muted = false }: { title: string; comments: AgentComment[]; muted?: boolean }): ReactElement {
+  const { t } = useTranslate();
+  return (
+    <Flex vertical gap={4}>
+      <Typography.Text strong>{title}</Typography.Text>
+      <List
+        size="small"
+        bordered
+        dataSource={comments}
+        renderItem={(comment) => (
+          <List.Item>
+            <Flex vertical gap={4} style={{ width: "100%", opacity: muted ? 0.7 : 1 }}>
+              <Flex gap={6} align="center" wrap>
+                <Typography.Text style={{ fontFamily: "monospace", fontSize: 12 }}>
+                  {comment.path === null ? t("agentWholePullRequest") : `${comment.path}${comment.line === null ? "" : `:${comment.line}`}`}
+                </Typography.Text>
+                {comment.blocking ? <Tag color="red" style={{ marginInlineEnd: 0 }}>{t("blockingTag")}</Tag> : null}
+                <Tag color={COMMENT[comment.status].color} style={{ marginInlineEnd: 0 }}>
+                  {t(COMMENT[comment.status].label)}
+                </Tag>
+              </Flex>
+              <Typography.Text style={{ whiteSpace: "pre-wrap" }}>{comment.body}</Typography.Text>
+              {comment.note === null ? null : (
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {comment.note}
+                </Typography.Text>
+              )}
+            </Flex>
+          </List.Item>
+        )}
+      />
+    </Flex>
+  );
+}

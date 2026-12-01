@@ -3,6 +3,8 @@ import { streamSSE } from "hono/streaming";
 
 import { checkAgent } from "../agent/check.ts";
 import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
+import type { AgentQueue } from "../agent/queue.ts";
+import { latestRun, runComments, runEvents } from "../agent/runs.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
@@ -58,10 +60,11 @@ export type ApiDependencies = {
   providerFactory?: typeof createProvider;
   agentCheck?: typeof checkAgent;
   agentModels?: (binary: string) => Promise<ModelInfo[]>;
+  agentQueue?: AgentQueue;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -156,6 +159,32 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return c.json({ ...check, agent: agentView(catalog) });
   });
 
+  api.get("/agent/queue", (c) => c.json(agentQueue?.snapshot() ?? { running: null, queued: [] }));
+
+  api.post("/pull-requests/:repositoryId/:number/review", (c) => {
+    if (agentQueue === undefined) return c.json({ error: "The agent is not available." }, 503);
+    const repositoryId = Number(c.req.param("repositoryId"));
+    const number = Number(c.req.param("number"));
+    const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
+    if (item === undefined) return c.json({ error: "Unknown pull request." }, 404);
+    if (item.classification.state !== "awaiting_review") return c.json({ error: "This pull request is not waiting for review." }, 409);
+    return c.json(agentQueue.enqueue(repositoryId, number, readAgentSettings(db).rehearsal), 202);
+  });
+
+  api.post("/agent/runs/:id/cancel", (c) =>
+    agentQueue?.cancel(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Nothing to cancel." }, 404),
+  );
+
+  api.get("/pull-requests/:repositoryId/:number/agent", (c) => {
+    const run = latestRun(db, Number(c.req.param("repositoryId")), Number(c.req.param("number")));
+    return c.json({
+      run,
+      events: run === null ? [] : runEvents(db, run.id),
+      comments: run === null ? [] : runComments(db, run.id),
+      queue: agentQueue?.snapshot() ?? { running: null, queued: [] },
+    });
+  });
+
   api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
 
   api.get("/events", (c) => {
@@ -201,9 +230,14 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       };
 
       const unsubscribe = poller.onChange(() => void send());
+      const unsubscribeAgent =
+        agentQueue?.onChange((snapshot) => {
+          if (open) void stream.writeSSE({ event: "agent", data: JSON.stringify(snapshot) });
+        }) ?? (() => undefined);
       stream.onAbort(() => {
         open = false;
         unsubscribe();
+        unsubscribeAgent();
         openStreams--;
         if (openStreams === 0) poller.setFocus(null);
       });

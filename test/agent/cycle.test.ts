@@ -1,0 +1,225 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import type { AgentCheck } from "../../src/agent/check.ts";
+import { reviewCycle, type CycleDependencies } from "../../src/agent/cycle.ts";
+import { AgentQueue } from "../../src/agent/queue.ts";
+import type { RunOptions, RunOutcome } from "../../src/agent/runner.ts";
+import { createRun, getRun, runComments, runEvents } from "../../src/agent/runs.ts";
+import { writeAgentSettings } from "../../src/agent/settings.ts";
+import { openDatabase, type Database } from "../../src/db/database.ts";
+import { createConnection, createRepository } from "../../src/db/store.ts";
+import type { createProvider } from "../../src/providers/factory.ts";
+import type { Provider, PullRequestDetail } from "../../src/providers/types.ts";
+
+const NOW = "2026-12-01T12:00:00.000Z";
+
+const ready: AgentCheck = {
+  binary: { path: "claude", source: "path" },
+  version: "2.1.333",
+  auth: { loggedIn: true, method: "claude.ai", subscription: true, organization: null, plan: null, expiresAt: null },
+  problems: [],
+};
+
+function detail(): PullRequestDetail {
+  return {
+    pullRequest: {
+      number: 7,
+      title: "Add search",
+      author: { ref: "author", name: "Author" },
+      sourceBranch: "feature",
+      targetBranch: "main",
+      head: "abc123",
+      url: "u",
+      draft: false,
+      state: "open",
+      createdAt: NOW,
+      updatedAt: null,
+      reviewers: [],
+    },
+    description: "Adds search.",
+    participants: [],
+    comments: [],
+    tasks: [],
+    commits: [],
+    builds: [],
+    files: [],
+    unavailable: [],
+  };
+}
+
+type Answers = { review: unknown; verify?: unknown; status?: RunOutcome["status"] };
+
+function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
+  const db = openDatabase(":memory:");
+  const connectionId = createConnection(
+    db,
+    { provider: "bitbucket", host: "h", workspace: "w", label: "l", identityRef: "me", identityName: "Me", token: "t" },
+    NOW,
+  );
+  const repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
+  db.prepare(
+    `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, draft, state, created_at, seen_at)
+     VALUES (?, 7, 'Add search', 'author', 'feature', 'main', 'abc123', 'u', 0, 'open', ?, ?)`,
+  ).run(repositoryId, NOW, NOW);
+
+  const passes: string[] = [];
+  const provider = { gitCredentials: () => ({ username: "x", token: "t" }), cloneUrl: () => "url", pullRequestDetail: async () => detail() } as unknown as Provider;
+  const dependencies: CycleDependencies = {
+    dataDir: "unused",
+    providerFactory: (() => provider) as unknown as typeof createProvider,
+    check: async () => ready,
+    mirror: async () => "mirror",
+    head: async (_mirror, head) => head,
+    merge: async () => ({ conflict: "clean", commitsBehind: 0 }),
+    prepare: async () => ({
+      checkout: "C:/data/worktrees/1/app",
+      context: "C:/data/agent-runs/1",
+      changedFiles: new Set(["src/app.ts"]),
+      lineAt: () => "const first = items[0].name;",
+      dispose: async () => undefined,
+    }),
+    run: async (options: RunOptions): Promise<RunOutcome> => {
+      const pass = options.args.join(" ").includes('"checks"') ? "verify" : "review";
+      passes.push(pass);
+      options.onEvent?.({ kind: "init", tools: [], mcpServers: [], apiKeySource: "none", model: "model-x", sessionId: null });
+      options.onEvent?.({ kind: "tool", id: "1", name: "Read", target: "C:/data/worktrees/1/app/src/app.ts" });
+      const structured = pass === "verify" ? answers.verify : answers.review;
+      return {
+        status: answers.status ?? "done",
+        error: answers.status === undefined ? null : "boom",
+        result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.5, turns: 2, durationMs: 1 },
+      };
+    },
+    ...overrides,
+  };
+  const runId = createRun(db, repositoryId, 7, "review", true, NOW);
+  return { db, runId, repositoryId, passes, dependencies };
+}
+
+const blocking = { path: "src/app.ts", line: 3, body: "Breaks on an empty list.", blocking: true, evidence: "const first = items[0].name;" };
+
+async function cycle(db: Database, runId: number, dependencies: CycleDependencies): Promise<void> {
+  await reviewCycle(db, runId, dependencies, new AbortController().signal);
+}
+
+describe("reviewCycle, in rehearsal", () => {
+  it("asks for changes when a checked blocking point stands, and keeps everything for the screen", async () => {
+    const { db, runId, passes, dependencies } = setup({
+      review: { summary: "One bug.", verdict: "request_changes", reason: "crash", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "true" }] },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "done", decision: "request_changes", summary: "One bug.", model: "model-x", costUsd: 1, mode: "review", head: "abc123" });
+    expect(runComments(db, runId)).toMatchObject([{ status: "kept", blocking: true }]);
+    expect(passes).toEqual(["review", "verify"]);
+    expect(runEvents(db, runId).map((event) => `${event.pass}:${event.kind}:${event.detail ?? ""}`)).toContain("review:Read:src/app.ts");
+  });
+
+  it("approves without a second pass when there is nothing to say", async () => {
+    const { db, runId, passes, dependencies } = setup({ review: { summary: "Fine.", verdict: "approve", reason: "", comments: [] } });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "done", decision: "approve" });
+    expect(passes).toEqual(["review"]);
+  });
+
+  it("hands over when only non-blocking points stand", async () => {
+    const { db, runId, dependencies } = setup({
+      review: { summary: "", verdict: "approve", reason: "", comments: [{ ...blocking, blocking: false }] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "needs_you", decision: "needs_you" });
+  });
+
+  it("leaves a conflicted pull request alone, without asking the agent anything", async () => {
+    const { db, runId, passes, dependencies } = setup(
+      { review: {} },
+      { merge: async () => ({ conflict: "conflict", commitsBehind: 2 }) },
+    );
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", error: "it conflicts with its target branch" });
+    expect(passes).toEqual([]);
+  });
+
+  it("refuses to run outside rehearsal while posting does not exist", async () => {
+    const { db, runId, passes, dependencies } = setup({ review: {} });
+    writeAgentSettings(db, { rehearsal: false }, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "failed", error: "posting is not built yet; switch Rehearsal back on" });
+    expect(passes).toEqual([]);
+  });
+
+  it("stops when Claude Code is not logged in with the subscription", async () => {
+    const { db, runId, dependencies } = setup({ review: {} }, { check: async () => ({ ...ready, problems: ["not_subscription"] }) });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)?.error).toContain("not_subscription");
+  });
+
+  it("records a stopped run as cancelled and an unreadable answer as failed", async () => {
+    const stopped = setup({ review: {}, status: "stopped" });
+    await cycle(stopped.db, stopped.runId, stopped.dependencies);
+    expect(getRun(stopped.db, stopped.runId)?.status).toBe("cancelled");
+
+    const garbled = setup({ review: { verdict: "perhaps" } });
+    await cycle(garbled.db, garbled.runId, garbled.dependencies);
+    expect(getRun(garbled.db, garbled.runId)).toMatchObject({ status: "failed", error: "the review answer could not be read" });
+  });
+});
+
+describe("AgentQueue", () => {
+  let db: Database;
+  let repositoryId: number;
+
+  beforeEach(() => {
+    ({ db, repositoryId } = setup({ review: {} }));
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, draft, state, created_at, seen_at)
+       VALUES (?, 8, 'Other', 'author', 'other', 'main', 'def456', 'u', 0, 'open', ?, ?)`,
+    ).run(repositoryId, NOW, NOW);
+  });
+
+  it("runs one review at a time, in order, and never queues a pull request twice", async () => {
+    const order: number[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const queue = new AgentQueue(db, { dataDir: "unused" }, async (_db, runId) => {
+      order.push(runId);
+      if (order.length === 1) await gate;
+    });
+
+    const first = queue.enqueue(repositoryId, 7, true);
+    const again = queue.enqueue(repositoryId, 7, true);
+    const second = queue.enqueue(repositoryId, 8, true);
+
+    expect(again.runId).toBe(first.runId);
+    expect(queue.snapshot()).toMatchObject({ running: { runId: first.runId }, queued: [{ runId: second.runId }] });
+    release();
+    await queue.whenIdle();
+    expect(order).toEqual([first.runId, second.runId]);
+  });
+
+  it("takes a waiting review out of the queue", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const queue = new AgentQueue(db, { dataDir: "unused" }, async () => gate);
+    queue.enqueue(repositoryId, 7, true);
+    const waiting = queue.enqueue(repositoryId, 8, true);
+
+    expect(queue.cancel(waiting.runId)).toBe(true);
+    expect(getRun(db, waiting.runId)?.status).toBe("cancelled");
+    release();
+    await queue.whenIdle();
+  });
+});

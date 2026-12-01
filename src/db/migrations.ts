@@ -187,4 +187,55 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE repository DROP COLUMN base_branch;
     `,
   },
+  {
+    name: "0006-agent-runs",
+    sql: `
+      CREATE TABLE agent_run (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        mode            TEXT    NOT NULL CHECK (mode IN ('review', 'rereview')),
+        head            TEXT,
+        status          TEXT    NOT NULL CHECK (status IN
+                          ('queued', 'running', 'done', 'needs_you', 'skipped', 'stale', 'failed', 'cancelled')),
+        rehearsal       INTEGER NOT NULL CHECK (rehearsal IN (0, 1)),
+        decision        TEXT    CHECK (decision IN ('request_changes', 'approve', 'needs_you')),
+        summary         TEXT,
+        reason          TEXT,
+        error           TEXT,
+        model           TEXT,
+        cost_usd        REAL,
+        created_at      TEXT    NOT NULL,
+        started_at      TEXT,
+        finished_at     TEXT,
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE INDEX agent_run_by_pr ON agent_run (repository_id, number, id);
+
+      CREATE TABLE agent_run_event (
+        run_id          INTEGER NOT NULL REFERENCES agent_run(id) ON DELETE CASCADE,
+        seq             INTEGER NOT NULL,
+        at              TEXT    NOT NULL,
+        pass            TEXT    NOT NULL CHECK (pass IN ('prepare', 'review', 'verify', 'decide')),
+        kind            TEXT    NOT NULL,
+        detail          TEXT,
+        PRIMARY KEY (run_id, seq)
+      );
+
+      CREATE TABLE agent_comment (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id          INTEGER NOT NULL REFERENCES agent_run(id) ON DELETE CASCADE,
+        path            TEXT,
+        line            INTEGER,
+        body            TEXT    NOT NULL,
+        blocking        INTEGER NOT NULL CHECK (blocking IN (0, 1)),
+        evidence        TEXT,
+        status          TEXT    NOT NULL CHECK (status IN ('kept', 'dropped', 'fixed', 'posted', 'failed')),
+        note            TEXT,
+        external_id     TEXT
+      );
+    `,
+  },
 ];

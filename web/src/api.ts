@@ -268,6 +268,47 @@ export type AgentCheck = {
   agent: AgentView;
 };
 
+export type QueueEntry = { runId: number; repositoryId: number; number: number };
+
+export type AgentQueueSnapshot = { running: QueueEntry | null; queued: QueueEntry[] };
+
+export type AgentRun = {
+  id: number;
+  mode: "review" | "rereview";
+  head: string | null;
+  status: "queued" | "running" | "done" | "needs_you" | "skipped" | "stale" | "failed" | "cancelled";
+  rehearsal: boolean;
+  decision: "request_changes" | "approve" | "needs_you" | null;
+  summary: string | null;
+  reason: string | null;
+  error: string | null;
+  model: string | null;
+  costUsd: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type AgentRunEvent = { seq: number; at: string; pass: "prepare" | "review" | "verify" | "decide"; kind: string; detail: string | null };
+
+export type AgentComment = {
+  id: number;
+  path: string | null;
+  line: number | null;
+  body: string;
+  blocking: boolean;
+  evidence: string;
+  status: "kept" | "dropped" | "fixed" | "posted" | "failed";
+  note: string | null;
+};
+
+export type PullRequestAgent = {
+  run: AgentRun | null;
+  events: AgentRunEvent[];
+  comments: AgentComment[];
+  queue: AgentQueueSnapshot;
+};
+
 export type SyncResult = { number: number; ok: boolean; detail: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -336,6 +377,11 @@ export const api = {
   saveAgent: (changes: Partial<AgentSettings>) =>
     request<AgentView>("/agent", { method: "PUT", body: JSON.stringify(changes) }),
   checkAgent: () => request<AgentCheck>("/agent/check"),
+  pullRequestAgent: (repositoryId: number, number: number) =>
+    request<PullRequestAgent>(`/pull-requests/${repositoryId}/${number}/agent`),
+  review: (repositoryId: number, number: number) =>
+    request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
+  cancelRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/cancel`, { method: "POST" }),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {
       method: "PUT",

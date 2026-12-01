@@ -36,9 +36,11 @@ import {
   type Gate,
   type GateReason,
   type PageComment,
+  type PullRequestAgent,
   type PullRequestPage as PageData,
   type SnippetLine,
 } from "./api.ts";
+import { AgentPanel, ReviewButton, agentPosition } from "./AgentPanel.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { GitState, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
@@ -78,12 +80,14 @@ export function PullRequestPage({
   repositoryId,
   number,
   version,
+  agentTick,
   onBack,
   onAct,
 }: {
   repositoryId: number;
   number: number;
   version: string | null;
+  agentTick: number;
   onBack: () => void;
   onAct: (repositoryId: number, number: number, action: ActionName) => Promise<boolean>;
 }): ReactElement {
@@ -104,6 +108,19 @@ export function PullRequestPage({
     void load();
   }, [load, version]);
 
+  const [agent, setAgent] = useState<PullRequestAgent | null>(null);
+  const loadAgent = useCallback(async (): Promise<void> => {
+    try {
+      setAgent(await api.pullRequestAgent(repositoryId, number));
+    } catch {
+      return;
+    }
+  }, [repositoryId, number]);
+
+  useEffect(() => {
+    void loadAgent();
+  }, [loadAgent, agentTick]);
+
   const back = (
     <Button icon={<ArrowLeftOutlined />} onClick={onBack}>
       {t("back")}
@@ -120,6 +137,23 @@ export function PullRequestPage({
     !detail.unavailable.some((entry) => entry.section === section);
   const act = async (action: ActionName): Promise<void> => {
     if (await onAct(repositoryId, number, action)) await load();
+  };
+
+  const position = agentPosition(agent, repositoryId, number);
+  const review = async (): Promise<void> => {
+    try {
+      await api.review(repositoryId, number);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+    await loadAgent();
+  };
+  const stop = async (): Promise<void> => {
+    const entry = agent?.queue.running?.repositoryId === repositoryId && agent.queue.running.number === number
+      ? agent.queue.running
+      : agent?.queue.queued.find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
+    if (entry !== undefined && entry !== null) await api.cancelRun(entry.runId).catch(() => undefined);
+    await loadAgent();
   };
 
   return (
@@ -152,6 +186,12 @@ export function PullRequestPage({
           </Flex>
 
           <Flex gap={8} wrap>
+            <ReviewButton
+              eligible={item.classification.state === "awaiting_review"}
+              position={position}
+              onReview={() => void review()}
+              onStop={() => void stop()}
+            />
             <Button icon={<ExportOutlined />} href={item.url} target="_blank" rel="noreferrer">
               {t("openInProvider")}
             </Button>
@@ -179,6 +219,10 @@ export function PullRequestPage({
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Section id="agent" title={t("agentSection")}>
+              {agent === null ? null : <AgentPanel agent={agent} />}
+            </Section>
+
             <Section id="description" title={t("prDescription")}>
               {detail.description.trim() === "" ? (
                 <Typography.Text type="secondary">{t("noDescription")}</Typography.Text>
