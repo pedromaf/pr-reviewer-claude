@@ -359,6 +359,8 @@ last stderr line, such as "Not logged in", is kept), `stopped` (on request),
 `timed_out` (the per-review limit) or `refused` (the init check). Stopping kills
 the whole process tree (`taskkill /T` on Windows).
 
+**Model names.** The setting stores the CLI alias (`opus`), so a new model is picked up without touching the app. The screen shows the version the alias stands for ("Opus 5.5") from a small alias-to-id map in `src/agent/invocation.ts`; that map can fall behind a release, which only affects the label. Once reviews run, the id each session reports in its init event will correct it.
+
 **Rehearsal** is on until switched off: a review runs in full and shows what it
 would post, approve or merge, without touching the provider. A comment posted
 under my name on a client's repository cannot be taken back.
