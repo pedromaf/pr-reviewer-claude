@@ -98,7 +98,7 @@ export function PullRequestPage({
   };
 
   return (
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+    <Flex vertical gap={16} style={{ width: "100%" }}>
       {error === null ? null : <Alert type="warning" showIcon message={error} />}
 
       <Card size="small" style={{ position: "sticky", insetBlockStart: 64, zIndex: 9 }}>
@@ -339,7 +339,7 @@ export function PullRequestPage({
           </Space>
         </Col>
       </Row>
-    </Space>
+    </Flex>
   );
 }
 
