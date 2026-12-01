@@ -136,7 +136,6 @@ export function Queue({
                 columns={columns(t, token.colorTextTertiary, onAction)}
                 pagination={false}
                 size="small"
-                scroll={{ x: 1290 }}
               />
             ),
           }))}
@@ -155,7 +154,8 @@ function columns(
     {
       title: t("columnPullRequest"),
       dataIndex: "number",
-      width: 230,
+      width: "18%",
+      minWidth: 170,
       render: (_value, item) => (
         <Flex vertical gap={2}>
           <Typography.Link href={item.url} target="_blank" rel="noreferrer" strong>
@@ -174,13 +174,16 @@ function columns(
     {
       title: t("columnTitle"),
       dataIndex: "title",
-      minWidth: 320,
+      width: "27%",
+      minWidth: 200,
       render: (_value, item) => <Typography.Text>{item.title}</Typography.Text>,
     },
     {
       title: t("columnWaitingOn"),
       dataIndex: ["classification", "waitingOn"],
-      width: 210,
+      width: "17%",
+      minWidth: 140,
+      responsive: ["md"],
       render: (_value, item) => (
         <Flex vertical gap={2}>
           <Typography.Text>{t(WAITING_LABEL[item.classification.waitingOn])}</Typography.Text>
@@ -193,19 +196,24 @@ function columns(
     {
       title: t("columnGit"),
       dataIndex: "conflict",
-      width: 150,
+      width: "12%",
+      minWidth: 110,
+      responsive: ["md"],
       render: (_value, item) => <GitState item={item} t={t} muted={muted} />,
     },
     {
       title: t("reviewers"),
       dataIndex: "reviewers",
-      width: 120,
+      width: "9%",
+      minWidth: 80,
+      responsive: ["lg"],
       render: (_value, item) => <Reviewers item={item} t={t} />,
     },
     {
       title: "",
       key: "actions",
-      width: 260,
+      width: "17%",
+      minWidth: 150,
       render: (_value, item) => <Actions item={item} t={t} onAction={onAction} />,
     },
   ];
