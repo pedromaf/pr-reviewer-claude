@@ -29,6 +29,7 @@ import {
   type Repository,
 } from "./api.ts";
 import { useTranslate, type Translate } from "./i18n.ts";
+import { RefreshSettings } from "./RefreshSettings.tsx";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
 
@@ -316,6 +317,8 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           </Flex>
         </Form>
       </Card>
+
+      <RefreshSettings />
 
       <TokenModal connection={inspecting} t={t} onClose={() => setInspecting(null)} />
     </Space>

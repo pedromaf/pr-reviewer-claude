@@ -142,4 +142,14 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE pull_request ADD COLUMN head_committed_at TEXT;
     `,
   },
+  {
+    name: "0003-settings",
+    sql: `
+      CREATE TABLE setting (
+        key             TEXT    PRIMARY KEY,
+        value           TEXT    NOT NULL,
+        updated_at      TEXT    NOT NULL
+      );
+    `,
+  },
 ];

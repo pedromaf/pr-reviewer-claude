@@ -180,6 +180,20 @@ export function removeRepository(db: Database, id: number, now: string): void {
   db.prepare("UPDATE repository SET removed_at = ?, active = 0 WHERE id = ?").run(now, id);
 }
 
+export function getSetting(db: Database, key: string): string | null {
+  const row = db.prepare("SELECT value FROM setting WHERE key = ?").get(key) as
+    | { value: string }
+    | undefined;
+  return row?.value ?? null;
+}
+
+export function setSetting(db: Database, key: string, value: string, now: string): void {
+  db.prepare(
+    `INSERT INTO setting (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+  ).run(key, value, now);
+}
+
 export function recordMergeCheck(
   db: Database,
   repositoryId: number,

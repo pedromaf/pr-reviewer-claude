@@ -133,6 +133,9 @@ rather than treat it as a broken credential. The distinction matters and is why
 `isForbidden` (403, the credential is fine and lacks the scope) separately
 rather than collapsing both into "auth failed".
 
+On Bitbucket the scope `/2.0/user` asks for is `read:user:bitbucket` — not
+`read:account`, which is the name that comes to mind and does nothing here.
+
 When discovery is refused, the identity is supplied by hand. Repository scope is
 enough to list the people participating in open pull requests, so that is
 offered as a list to pick from instead of asking for an opaque id to be typed.
@@ -274,6 +277,35 @@ reading.
 **Migrations are append-only**, tracked in `user_version`, one transaction each.
 Editing a migration that already ran somewhere will not re-run there, and the
 two databases diverge without any error.
+
+## Refresh
+
+**A late caller gets a fresh run, not the one already going.** `refreshNow()`
+used to hand back the run in progress. An action that finished while the timer's
+run was halfway through then waited on a read that started *before* the action,
+and the screen came back showing the old state — a sync button still enabled
+after the sync. Now a caller arriving mid-run gets one follow-up run, shared by
+everyone who arrives before it starts. The timer is the exception: it skips a
+beat instead of queueing, since another run is already coming.
+
+**Hashes are compared by prefix.** Bitbucket reports a 12-character head; git
+hands back 40. The sync action stores the full hash it pushed, so a strict
+`!==` read every sync of ours as a push by the author and sent the pull request
+back to "awaiting review". `sameCommit` treats a prefix of at least 7 characters
+as the same commit; anything shorter is compared exactly.
+
+**Git wins over a lagging API.** After a push, the provider's API can keep
+reporting the old head for a while, and the merge check would run against it
+and still find the branch behind. Each round now fetches the mirror *before*
+asking the provider, and when the branch tip in the mirror descends from the
+head the API reported, the tip is used. A branch that moved somewhere unrelated,
+or one that is not in the mirror (a fork), keeps what the API said.
+
+**The interval is a setting, 30 s by default**, stored in the `setting` table and
+changeable from the screen without a restart. It is bounded to 15 s – 1 h: each
+round costs one listing per repository plus one call per pull request that left
+the open set, and providers limit requests per hour. Each round also runs a
+network `git fetch` per mirror.
 
 ## Platform notes
 

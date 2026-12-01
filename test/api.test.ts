@@ -280,3 +280,41 @@ async function post(app: Hono, path: string, body: unknown): Promise<Response> {
     body: JSON.stringify(body),
   });
 }
+
+describe("settings", () => {
+  it("starts with a refresh every thirty seconds", async () => {
+    const { app } = build();
+
+    const body = (await (await app.request("/settings")).json()) as { pollIntervalSeconds: number };
+
+    expect(body.pollIntervalSeconds).toBe(30);
+  });
+
+  it("stores a new interval and hands it to the poller", async () => {
+    const { app, poller } = build();
+
+    const response = await app.request("/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pollIntervalSeconds: 90 }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(poller.status.intervalMs).toBe(90_000);
+    const body = (await (await app.request("/settings")).json()) as { pollIntervalSeconds: number };
+    expect(body.pollIntervalSeconds).toBe(90);
+  });
+
+  it("refuses an interval short enough to hammer the provider", async () => {
+    const { app, poller } = build();
+
+    const response = await app.request("/settings", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pollIntervalSeconds: 2 }),
+    });
+
+    expect(response.status).toBe(400);
+    expect(poller.status.intervalMs).toBe(30_000);
+  });
+});

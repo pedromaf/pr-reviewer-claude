@@ -244,3 +244,23 @@ describe("classify", () => {
     }
   });
 });
+
+describe("a head we produced by syncing with the base", () => {
+  const full = "3f9c2a7b1d4e5f60718293a4b5c6d7e8f9012345";
+
+  it("is not mistaken for a push when the provider reports it as a short hash", () => {
+    const result = classify(
+      input({ myVerdict: "changes_requested", reviewedHead: full, headSource: "sync", head: full.slice(0, 12) }),
+    );
+
+    expect(result.state).toBe("awaiting_author");
+  });
+
+  it("is not mistaken for a push after I reviewed it either", () => {
+    const result = classify(
+      input({ myVerdict: "changes_requested", reviewedHead: full, headSource: "author", head: full.slice(0, 12) }),
+    );
+
+    expect(result.state).toBe("awaiting_author");
+  });
+});

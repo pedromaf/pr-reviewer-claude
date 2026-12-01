@@ -17,25 +17,65 @@ function build(refresh: () => Promise<RefreshOutcome[]>): Poller {
 }
 
 describe("Poller", () => {
-  it("does not start a second run while one is still going", async () => {
+  it("never runs two at once, but gives a late caller a run that starts after it asked", async () => {
     let started = 0;
-    let release: (() => void) | null = null;
+    const releases: (() => void)[] = [];
     const poller = build(async () => {
       started++;
-      await new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      await new Promise<void>((resolve) => releases.push(resolve));
       return [OUTCOME];
     });
 
     const first = poller.refreshNow();
     const second = poller.refreshNow();
+    const third = poller.refreshNow();
 
     expect(started).toBe(1);
-    expect(poller.status.busy).toBe(true);
-    release!();
-    await Promise.all([first, second]);
-    expect(started).toBe(1);
+    expect(second).toBe(third);
+
+    releases.shift()!();
+    await first;
+    await vi.waitFor(() => expect(started).toBe(2));
+
+    releases.shift()!();
+    await Promise.all([second, third]);
+    expect(started).toBe(2);
+  });
+
+  it("lets the timer skip a beat instead of queueing behind a run in progress", async () => {
+    vi.useFakeTimers();
+    try {
+      let started = 0;
+      let release: (() => void) | null = null;
+      const poller = build(async () => {
+        started++;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return [OUTCOME];
+      });
+
+      poller.start();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(started).toBe(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(started).toBe(1);
+
+      release!();
+      poller.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("changes its interval while running", () => {
+    const poller = build(async () => [OUTCOME]);
+
+    poller.start();
+    poller.changeInterval(1_000);
+
+    expect(poller.status).toMatchObject({ running: true, intervalMs: 1_000 });
+    poller.stop();
   });
 
   it("keeps running after a failure, and reports it", async () => {

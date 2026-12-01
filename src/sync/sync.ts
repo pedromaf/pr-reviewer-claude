@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.ts";
+import { sameCommit } from "../git/commit.ts";
 import type { Provider, PullRequest, PullRequestState } from "../providers/types.ts";
 
 export type RepositoryRef = {
@@ -21,15 +22,25 @@ export type SyncResult = {
   pruned: number[];
 };
 
+export type SyncOptions = {
+  resolveHead?: (pullRequest: PullRequest) => Promise<string>;
+};
+
 export async function syncRepository(
   db: Database,
   provider: Provider,
   repository: RepositoryRef,
   now: string = new Date().toISOString(),
+  options: SyncOptions = {},
 ): Promise<SyncResult> {
   const pruned = prune(db, repository.id);
 
-  const live = await provider.listOpenPullRequests(repository.name);
+  const listed = await provider.listOpenPullRequests(repository.name);
+  const resolveHead = options.resolveHead;
+  const live =
+    resolveHead === undefined
+      ? listed
+      : await Promise.all(listed.map(async (pr) => ({ ...pr, head: await resolveHead(pr) })));
   const known = knownOpen(db, repository.id);
 
   const discovered: number[] = [];
@@ -39,7 +50,7 @@ export async function syncRepository(
     const previous = known.get(pr.number);
     if (previous === undefined) {
       discovered.push(pr.number);
-    } else if (previous.head !== pr.head) {
+    } else if (!sameCommit(previous.head, pr.head)) {
       pushed.push(pr.number);
     }
     known.delete(pr.number);

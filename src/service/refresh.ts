@@ -3,7 +3,7 @@ import { listConnections, listRepositories, recordMergeCheck, type RepositoryRow
 import { getConnectionToken } from "../db/store.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
-import { commitDate, ensureMirror, resolveRef } from "../git/mirror.ts";
+import { commitDate, ensureMirror, newestHead, resolveRef } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Provider } from "../providers/types.ts";
 import { syncRepository, type SyncResult } from "../sync/sync.ts";
@@ -56,8 +56,6 @@ export async function refreshRepository(
   dataDir: string,
   now: () => string,
 ): Promise<RefreshOutcome> {
-  const sync = await syncRepository(db, provider, { id: repository.id, name: repository.name }, now());
-
   const credentials = provider.gitCredentials();
   const mirror = await ensureMirror(
     dataDir,
@@ -65,6 +63,10 @@ export async function refreshRepository(
     provider.cloneUrl(repository.name),
     { env: basicAuthEnv(credentials.username, credentials.token) },
   );
+
+  const sync = await syncRepository(db, provider, { id: repository.id, name: repository.name }, now(), {
+    resolveHead: (pullRequest) => newestHead(mirror, pullRequest.head, pullRequest.sourceBranch),
+  });
 
   const open = db
     .prepare(

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syncWithBase } from "../src/git/baseSync.ts";
 import { git, runGit } from "../src/git/git.ts";
-import { ensureMirror } from "../src/git/mirror.ts";
+import { ensureMirror, fetchMirror, newestHead } from "../src/git/mirror.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Test",
@@ -91,5 +91,31 @@ describe("syncWithBase", () => {
     await expect(syncWithBase(mirror, origin, "feature", "main", { env: IDENTITY })).rejects.toThrow(
       /conflicts with its base/,
     );
+  });
+});
+
+describe("newestHead", () => {
+  it("prefers the branch tip when the provider still reports an older commit on it", async () => {
+    const reported = (await git(["rev-parse", "feature"], { cwd: origin })).trim().slice(0, 12);
+    const result = await syncWithBase(mirror, origin, "feature", "main", { env: IDENTITY });
+    await fetchMirror(mirror, { env: IDENTITY });
+
+    expect(await newestHead(mirror, reported, "feature")).toBe(result.commit);
+  });
+
+  it("keeps what the provider reported when the branch already points at it", async () => {
+    const reported = (await git(["rev-parse", "feature"], { cwd: origin })).trim().slice(0, 12);
+
+    expect(await newestHead(mirror, reported, "feature")).toBe(reported);
+  });
+
+  it("keeps what the provider reported when the branch went somewhere unrelated", async () => {
+    const reported = (await git(["rev-parse", "main"], { cwd: origin })).trim();
+
+    expect(await newestHead(mirror, reported, "feature")).toBe(reported);
+  });
+
+  it("keeps what the provider reported when the branch is not in the mirror", async () => {
+    expect(await newestHead(mirror, "aaaabbbbcccc", "from-a-fork")).toBe("aaaabbbbcccc");
   });
 });
