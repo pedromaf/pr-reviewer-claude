@@ -341,6 +341,17 @@ export function listEvents(db: Database, limit = 100): EventRow[] {
     .all(limit) as EventRow[];
 }
 
+export function listPullRequestEvents(db: Database, repositoryId: number, number: number): EventRow[] {
+  return db
+    .prepare(
+      `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
+       FROM event e JOIN repository r ON r.id = e.repository_id
+       WHERE e.repository_id = ? AND e.number = ?
+       ORDER BY e.id DESC`,
+    )
+    .all(repositoryId, number) as EventRow[];
+}
+
 function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
   const rows = db
     .prepare(
