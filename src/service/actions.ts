@@ -5,7 +5,7 @@ import { basicAuthEnv } from "../git/git.ts";
 import { ensureMirror } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Verdict } from "../providers/types.ts";
-import type { ActionName } from "../queue/gates.ts";
+import { explain, type ActionName } from "../queue/gates.ts";
 
 export type ActionContext = {
   dataDir: string;
@@ -36,7 +36,7 @@ export async function runAction(
 
   const gate = item.actions[action];
   if (gate === undefined) return { ok: false, error: "Unknown action.", status: 400 };
-  if (!gate.allowed) return { ok: false, error: `Refused: ${gate.reason}.`, status: 409 };
+  if (!gate.allowed) return { ok: false, error: `Refused: ${explain(gate)}.`, status: 409 };
 
   const makeProvider = context.providerFactory ?? createProvider;
   const provider = makeProvider(connection, token);
