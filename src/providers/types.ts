@@ -1,3 +1,5 @@
+import type { MergeStrategy } from "../rules/catalog.ts";
+
 export type ProviderKind = "bitbucket" | "github";
 
 export type Verdict = "approved" | "changes_requested";
@@ -39,6 +41,11 @@ export type ReviewComment = {
   postedAt: string;
 };
 
+export type MergeOptions = {
+  strategy?: MergeStrategy;
+  message?: string;
+};
+
 export type Credentials = {
   username: string;
   token: string;
@@ -75,7 +82,7 @@ export interface Provider {
   getPullRequest(repository: string, number: number): Promise<PullRequest | null>;
   listComments(repository: string, number: number): Promise<ReviewComment[]>;
   setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void>;
-  merge(repository: string, number: number, message?: string): Promise<void>;
+  merge(repository: string, number: number, options?: MergeOptions): Promise<void>;
 }
 
 export class ProviderError extends Error {

@@ -2,7 +2,9 @@ import type { Database } from "./database.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { ProviderKind, Verdict } from "../providers/types.ts";
 import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
-import { gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
+import { countApprovals, gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
+import { resolvePolicies, type Policies } from "../rules/catalog.ts";
+import { listPolicyOverrides } from "../rules/store.ts";
 
 export type ConnectionInput = {
   provider: ProviderKind;
@@ -65,6 +67,8 @@ export type QueueItem = {
   commitsBehind: number | null;
   checkedAt: string | null;
   openComments: number;
+  approvals: number;
+  policies: Policies;
   classification: Classification;
   actions: Record<ActionName, Gate>;
 };
@@ -125,7 +129,19 @@ export function setConnectionIdentity(
 }
 
 export function deleteConnection(db: Database, id: number): void {
-  db.prepare("DELETE FROM connection WHERE id = ?").run(id);
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      `DELETE FROM rule
+        WHERE (scope = 'connection' AND scope_id = ?)
+           OR (scope = 'repository' AND scope_id IN (SELECT id FROM repository WHERE connection_id = ?))`,
+    ).run(id, id);
+    db.prepare("DELETE FROM connection WHERE id = ?").run(id);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function createRepository(db: Database, input: RepositoryInput, now: string): number {
@@ -245,10 +261,16 @@ export function listQueue(db: Database): QueueItem[] {
     .all() as RawQueueRow[];
 
   const reviewers = reviewersByPullRequest(db);
+  const overrides = listPolicyOverrides(db);
 
   return rows.map((row) => {
     const key = `${row.repository_id}#${row.number}`;
     const list = reviewers.get(key) ?? [];
+    const policies = resolvePolicies(overrides, {
+      connectionId: row.connection_id,
+      repositoryId: row.repository_id,
+    });
+    const approvals = countApprovals(list, row.author_ref, row.identity_ref, row.my_verdict);
 
     const classification = classify({
       identityRef: row.identity_ref,
@@ -264,6 +286,7 @@ export function listQueue(db: Database): QueueItem[] {
       headSource: row.head_source,
       headCommittedAt: row.head_committed_at,
       conflict: row.conflict,
+      policies,
     });
 
     return {
@@ -291,6 +314,8 @@ export function listQueue(db: Database): QueueItem[] {
       commitsBehind: row.commits_behind,
       checkedAt: row.checked_at,
       openComments: row.open_comments,
+      approvals,
+      policies,
       classification,
       actions: gatesFor({
         state: classification.state,
@@ -300,6 +325,8 @@ export function listQueue(db: Database): QueueItem[] {
         myVerdict: row.my_verdict,
         targetBranch: row.target_branch,
         baseBranch: row.base_branch,
+        approvals,
+        minApprovals: policies.minApprovals,
       }),
     };
   });

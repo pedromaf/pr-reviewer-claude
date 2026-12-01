@@ -25,6 +25,8 @@ export type GateInput = {
   myVerdict: Verdict | null;
   targetBranch: string;
   baseBranch: string;
+  approvals: number;
+  minApprovals: number;
 };
 
 export function gateFor(action: ActionName, item: GateInput): Gate {
@@ -43,6 +45,9 @@ export function gateFor(action: ActionName, item: GateInput): Gate {
       if (item.conflict === "conflict") return deny("it conflicts with its target branch");
       if (item.conflict !== "clean") return deny("the merge check has no result yet");
       if (item.myVerdict !== "approved" && !mine) return deny("approve it first");
+      if (item.approvals < item.minApprovals) {
+        return deny(`it needs ${item.minApprovals} approvals and has ${item.approvals}`);
+      }
       return ALLOWED;
 
     case "sync_with_base":
@@ -56,6 +61,21 @@ export function gateFor(action: ActionName, item: GateInput): Gate {
     default:
       return deny("unknown action");
   }
+}
+
+export function countApprovals(
+  reviewers: readonly { userRef: string; verdict: Verdict | null }[],
+  authorRef: string,
+  identityRef: string,
+  myVerdict: Verdict | null,
+): number {
+  const approvers = new Set(
+    reviewers
+      .filter((reviewer) => reviewer.verdict === "approved" && reviewer.userRef !== authorRef)
+      .map((reviewer) => reviewer.userRef),
+  );
+  if (myVerdict === "approved" && identityRef !== authorRef) approvers.add(identityRef);
+  return approvers.size;
 }
 
 export function gatesFor(item: GateInput): Record<ActionName, Gate> {

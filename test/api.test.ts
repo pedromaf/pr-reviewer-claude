@@ -428,3 +428,94 @@ describe("settings", () => {
     expect(poller.status.intervalMs).toBe(300_000);
   });
 });
+
+describe("rules", () => {
+  function send(app: Hono, method: string, path: string, body: unknown): Promise<Response> {
+    return Promise.resolve(
+      app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    );
+  }
+
+  it("lists the catalog with today's defaults and nothing overridden", async () => {
+    const { app } = build();
+
+    const body = (await (await app.request("/rules")).json()) as {
+      catalog: { key: string; default: unknown }[];
+      policies: unknown[];
+      instructions: unknown[];
+    };
+
+    expect(body.catalog.map((spec) => spec.key)).toEqual([
+      "target_is_base",
+      "one_reviewer",
+      "min_approvals",
+      "merge_strategy",
+    ]);
+    expect(body.policies).toEqual([]);
+    expect(body.instructions).toEqual([]);
+  });
+
+  it("overrides a policy for one repository and clears it again", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+
+    const set = await send(app, "PUT", "/rules/policies", {
+      key: "min_approvals",
+      scope: "repository",
+      scopeId: repositoryId,
+      value: 2,
+    });
+    expect(set.status).toBe(200);
+    expect(((await set.json()) as { policies: { value: unknown }[] }).policies).toMatchObject([{ value: 2 }]);
+
+    const cleared = await send(app, "PUT", "/rules/policies", {
+      key: "min_approvals",
+      scope: "repository",
+      scopeId: repositoryId,
+      value: null,
+    });
+    expect(((await cleared.json()) as { policies: unknown[] }).policies).toEqual([]);
+  });
+
+  it("refuses an unknown policy, a value outside its range and a scope that does not exist", async () => {
+    const { app } = build();
+
+    const unknown = await send(app, "PUT", "/rules/policies", { key: "auto_merge", scope: "global", value: true });
+    const outside = await send(app, "PUT", "/rules/policies", { key: "min_approvals", scope: "global", value: 0 });
+    const wrongType = await send(app, "PUT", "/rules/policies", { key: "one_reviewer", scope: "global", value: 1 });
+    const missing = await send(app, "PUT", "/rules/policies", {
+      key: "one_reviewer",
+      scope: "repository",
+      scopeId: 42,
+      value: false,
+    });
+
+    expect([unknown.status, outside.status, wrongType.status, missing.status]).toEqual([400, 400, 400, 400]);
+  });
+
+  it("creates, switches off, edits and deletes an instruction", async () => {
+    const { app } = build();
+
+    const created = await send(app, "POST", "/rules/instructions", { scope: "global", body: "  Be brief.  " });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: number };
+
+    expect((await send(app, "PATCH", `/rules/instructions/${id}`, { enabled: false })).status).toBe(200);
+    expect((await send(app, "PATCH", `/rules/instructions/${id}`, { body: "Be clear." })).status).toBe(200);
+
+    const listed = (await (await app.request("/rules")).json()) as {
+      instructions: { body: string; enabled: boolean }[];
+    };
+    expect(listed.instructions).toMatchObject([{ body: "Be clear.", enabled: false }]);
+
+    expect((await app.request(`/rules/instructions/${id}`, { method: "DELETE" })).status).toBe(200);
+    expect((await app.request(`/rules/instructions/${id}`, { method: "DELETE" })).status).toBe(404);
+  });
+
+  it("refuses an empty instruction", async () => {
+    const { app } = build();
+
+    expect((await send(app, "POST", "/rules/instructions", { scope: "global", body: "   " })).status).toBe(400);
+  });
+});

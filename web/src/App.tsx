@@ -19,6 +19,7 @@ import {
 } from "antd";
 import {
   BellOutlined,
+  ControlOutlined,
   HistoryOutlined,
   MoonOutlined,
   PoweroffOutlined,
@@ -47,10 +48,11 @@ import {
 import { Notices } from "./Notices.tsx";
 import { Queue } from "./Queue.tsx";
 import { QueueToolbar } from "./QueueToolbar.tsx";
+import { Rules } from "./Rules.tsx";
 import { Settings } from "./Settings.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
-type View = "reviews" | "mine" | "notices" | "activity" | "settings";
+type View = "reviews" | "mine" | "notices" | "activity" | "rules" | "settings";
 
 const QUEUE_VIEWS: View[] = ["reviews", "mine"];
 
@@ -218,6 +220,7 @@ function Shell(): ReactElement {
             { key: "mine", icon: <PullRequestOutlined />, label: t("tabMine") },
             { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
             { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
+            { key: "rules", icon: <ControlOutlined />, label: t("tabRules") },
             { key: "settings", icon: <SettingOutlined />, label: t("tabSettings") },
           ]}
         />
@@ -293,6 +296,8 @@ function Shell(): ReactElement {
             <Notices items={items} />
           ) : view === "activity" ? (
             <Activity events={events} />
+          ) : view === "rules" ? (
+            <Rules />
           ) : (
             <Settings onChanged={() => void load()} />
           )}
