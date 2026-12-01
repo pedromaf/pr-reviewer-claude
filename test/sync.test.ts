@@ -78,7 +78,7 @@ describe("syncRepository", () => {
        VALUES ('bitbucket', 'h', 'w', 'l', 'me', 't', 'now', 'now')`,
     ).run();
     db.prepare(
-      "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (1, 'app', 'main', 'now')",
+      "INSERT INTO repository (connection_id, name, created_at) VALUES (1, 'app', 'now')",
     ).run();
     provider = new FakeProvider();
   });
@@ -282,7 +282,7 @@ describe("syncRepository with a head resolver", () => {
   it("stores the head the resolver settles on instead of the one the provider reported", async () => {
     const db = openDatabase(":memory:");
     db.prepare("INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at) VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n')").run();
-    db.prepare("INSERT INTO repository (id, connection_id, name, base_branch, created_at) VALUES (1, 1, 'app', 'main', 'n')").run();
+    db.prepare("INSERT INTO repository (id, connection_id, name, created_at) VALUES (1, 1, 'app', 'n')").run();
     const provider = new FakeProvider();
     provider.open = [pullRequest({ number: 1, head: "aaaa1111bbbb" })];
 
@@ -294,7 +294,7 @@ describe("syncRepository with a head resolver", () => {
   it("does not report a push when only the length of the hash changed", async () => {
     const db = openDatabase(":memory:");
     db.prepare("INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at) VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n')").run();
-    db.prepare("INSERT INTO repository (id, connection_id, name, base_branch, created_at) VALUES (1, 1, 'app', 'main', 'n')").run();
+    db.prepare("INSERT INTO repository (id, connection_id, name, created_at) VALUES (1, 1, 'app', 'n')").run();
     const provider = new FakeProvider();
 
     provider.open = [pullRequest({ number: 1, head: full })];

@@ -3,8 +3,8 @@ import type { ConflictState } from "../git/mergeCheck.ts";
 import type { ProviderKind, Verdict } from "../providers/types.ts";
 import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
 import { countApprovals, gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
-import { resolvePolicies, type Policies } from "../rules/catalog.ts";
-import { listPolicyOverrides } from "../rules/store.ts";
+import { policiesFor, type Policies } from "../rules/catalog.ts";
+import { ensurePolicies, listPolicySettings } from "../rules/store.ts";
 
 export type ConnectionInput = {
   provider: ProviderKind;
@@ -31,15 +31,14 @@ export type ConnectionRow = {
 export type RepositoryInput = {
   connectionId: number;
   name: string;
-  baseBranch: string;
 };
 
 export type RepositoryRow = {
   id: number;
   connectionId: number;
   name: string;
-  baseBranch: string;
   active: boolean;
+  policies: Policies;
 };
 
 export type QueueItem = {
@@ -55,7 +54,6 @@ export type QueueItem = {
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
-  baseBranch: string;
   createdAt: string;
   reviewers: ReviewerState[];
   myVerdict: Verdict | null;
@@ -133,9 +131,8 @@ export function deleteConnection(db: Database, id: number): void {
   try {
     db.prepare(
       `DELETE FROM rule
-        WHERE (scope = 'connection' AND scope_id = ?)
-           OR (scope = 'repository' AND scope_id IN (SELECT id FROM repository WHERE connection_id = ?))`,
-    ).run(id, id);
+        WHERE scope = 'repository' AND scope_id IN (SELECT id FROM repository WHERE connection_id = ?)`,
+    ).run(id);
     db.prepare("DELETE FROM connection WHERE id = ?").run(id);
     db.exec("COMMIT");
   } catch (error) {
@@ -146,10 +143,12 @@ export function deleteConnection(db: Database, id: number): void {
 
 export function createRepository(db: Database, input: RepositoryInput, now: string): number {
   db.prepare(
-    "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (?, ?, ?, ?)",
-  ).run(input.connectionId, input.name, input.baseBranch, now);
+    "INSERT INTO repository (connection_id, name, created_at) VALUES (?, ?, ?)",
+  ).run(input.connectionId, input.name, now);
 
-  return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+  const id = Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+  ensurePolicies(db, now);
+  return id;
 }
 
 export function findRepository(db: Database, connectionId: number, name: string): RepositoryRow | null {
@@ -160,30 +159,26 @@ export function findRepository(db: Database, connectionId: number, name: string)
 
 export function listRepositories(db: Database): RepositoryRow[] {
   const rows = db
-    .prepare("SELECT id, connection_id, name, base_branch, active FROM repository ORDER BY name")
+    .prepare("SELECT id, connection_id, name, active FROM repository ORDER BY name")
     .all() as {
     id: number;
     connection_id: number;
     name: string;
-    base_branch: string;
     active: number;
   }[];
+  const settings = listPolicySettings(db);
 
   return rows.map((row) => ({
     id: row.id,
     connectionId: row.connection_id,
     name: row.name,
-    baseBranch: row.base_branch,
     active: row.active === 1,
+    policies: policiesFor(settings, row.id),
   }));
 }
 
 export function setRepositoryActive(db: Database, id: number, active: boolean): void {
   db.prepare("UPDATE repository SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
-}
-
-export function setRepositoryBaseBranch(db: Database, id: number, baseBranch: string): void {
-  db.prepare("UPDATE repository SET base_branch = ? WHERE id = ?").run(baseBranch, id);
 }
 
 export function deleteRepository(db: Database, id: number): void {
@@ -234,7 +229,7 @@ export function listQueue(db: Database): QueueItem[] {
     .prepare(
       `SELECT p.repository_id, p.number, p.title, p.author_ref, p.author_name, p.url, p.head,
               p.draft, p.source_branch, p.target_branch, p.created_at,
-              r.name AS repository, r.base_branch, r.connection_id,
+              r.name AS repository, r.connection_id,
               c.label AS connection_label, c.identity_ref,
               COALESCE(
                 (SELECT rv.verdict FROM pr_reviewer rv
@@ -261,20 +256,16 @@ export function listQueue(db: Database): QueueItem[] {
     .all() as RawQueueRow[];
 
   const reviewers = reviewersByPullRequest(db);
-  const overrides = listPolicyOverrides(db);
+  const settings = listPolicySettings(db);
 
   return rows.map((row) => {
     const key = `${row.repository_id}#${row.number}`;
     const list = reviewers.get(key) ?? [];
-    const policies = resolvePolicies(overrides, {
-      connectionId: row.connection_id,
-      repositoryId: row.repository_id,
-    });
+    const policies = policiesFor(settings, row.repository_id);
     const approvals = countApprovals(list, row.author_ref, row.identity_ref, row.my_verdict);
 
     const classification = classify({
       identityRef: row.identity_ref,
-      baseBranch: row.base_branch,
       authorRef: row.author_ref,
       targetBranch: row.target_branch,
       draft: row.draft === 1,
@@ -302,7 +293,6 @@ export function listQueue(db: Database): QueueItem[] {
       draft: row.draft === 1,
       sourceBranch: row.source_branch,
       targetBranch: row.target_branch,
-      baseBranch: row.base_branch,
       createdAt: row.created_at,
       reviewers: list,
       myVerdict: row.my_verdict,
@@ -324,9 +314,8 @@ export function listQueue(db: Database): QueueItem[] {
         commitsBehind: row.commits_behind,
         myVerdict: row.my_verdict,
         targetBranch: row.target_branch,
-        baseBranch: row.base_branch,
         approvals,
-        minApprovals: policies.minApprovals,
+        policies,
       }),
     };
   });
@@ -355,7 +344,7 @@ export function listEvents(db: Database, limit = 100): EventRow[] {
 function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
   const rows = db
     .prepare(
-      `SELECT repository_id, number, user_ref, user_name, verdict
+      `SELECT repository_id, number, user_ref, user_name, verdict, updated_at
        FROM pr_reviewer ORDER BY user_name, user_ref`,
     )
     .all() as {
@@ -364,13 +353,14 @@ function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
     user_ref: string;
     user_name: string | null;
     verdict: Verdict | null;
+    updated_at: string | null;
   }[];
 
   const grouped = new Map<string, ReviewerState[]>();
   for (const row of rows) {
     const key = `${row.repository_id}#${row.number}`;
     const list = grouped.get(key) ?? [];
-    list.push({ userRef: row.user_ref, name: row.user_name, verdict: row.verdict });
+    list.push({ userRef: row.user_ref, name: row.user_name, verdict: row.verdict, participatedAt: row.updated_at });
     grouped.set(key, list);
   }
   return grouped;
@@ -401,7 +391,6 @@ type RawQueueRow = {
   target_branch: string;
   created_at: string;
   repository: string;
-  base_branch: string;
   connection_id: number;
   connection_label: string;
   identity_ref: string;

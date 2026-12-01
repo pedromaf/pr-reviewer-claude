@@ -1,67 +1,47 @@
 import type { Database } from "../db/database.ts";
-import {
-  RULE_SCOPES,
-  appliesTo,
-  policySpec,
-  type PolicyKey,
-  type PolicyOverride,
-  type PolicyValue,
-  type RuleScope,
-  type ScopeTarget,
-} from "./catalog.ts";
+import { POLICY_CATALOG, policySpec, type PolicyKey, type PolicySetting, type PolicyValue } from "./catalog.ts";
 
 export type Instruction = {
   id: number;
-  scope: RuleScope;
-  scopeId: number | null;
+  repositoryId: number;
   body: string;
   enabled: boolean;
   createdAt: string;
   updatedAt: string;
 };
 
-export function listPolicyOverrides(db: Database): PolicyOverride[] {
+export function listPolicySettings(db: Database): PolicySetting[] {
   const rows = db
     .prepare(
-      `SELECT id, key, scope, scope_id, params FROM rule
-       WHERE type IN ('filter', 'gate') AND enabled = 1
+      `SELECT id, key, scope_id, params FROM rule
+       WHERE type IN ('filter', 'gate') AND scope = 'repository'
        ORDER BY id`,
     )
-    .all() as { id: number; key: string; scope: RuleScope; scope_id: number | null; params: string | null }[];
+    .all() as { id: number; key: string; scope_id: number; params: string | null }[];
 
-  const overrides: PolicyOverride[] = [];
+  const settings: PolicySetting[] = [];
   for (const row of rows) {
     const spec = policySpec(row.key);
     const value = readValue(row.params);
     if (spec === null || value === undefined) continue;
-    overrides.push({ id: row.id, key: spec.key, scope: row.scope, scopeId: row.scope_id, value });
+    settings.push({ id: row.id, key: spec.key, repositoryId: row.scope_id, value });
   }
-  return overrides;
+  return settings;
 }
 
-export function setPolicy(
-  db: Database,
-  key: PolicyKey,
-  scope: RuleScope,
-  scopeId: number | null,
-  value: PolicyValue | null,
-  now: string,
-): void {
+export function setPolicy(db: Database, key: PolicyKey, repositoryId: number, value: PolicyValue, now: string): void {
   const spec = policySpec(key);
   if (spec === null) throw new Error(`Unknown policy ${key}`);
 
   db.exec("BEGIN");
   try {
     db.prepare(
-      `DELETE FROM rule WHERE type IN ('filter', 'gate') AND key = ? AND scope = ? AND scope_id IS ?`,
-    ).run(key, scope, scopeId);
-
-    if (value !== null) {
-      db.prepare(
-        `INSERT INTO rule (type, scope, scope_id, key, params, enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
-      ).run(spec.type, scope, scopeId, key, JSON.stringify({ value }), now, now);
-    }
+      `DELETE FROM rule WHERE type IN ('filter', 'gate') AND key = ? AND scope = 'repository' AND scope_id = ?`,
+    ).run(key, repositoryId);
+    db.prepare(
+      `INSERT INTO rule (type, scope, scope_id, key, params, enabled, created_at, updated_at)
+       VALUES (?, 'repository', ?, ?, ?, 1, ?, ?)`,
+    ).run(spec.type, repositoryId, key, JSON.stringify({ value }), now, now);
     db.exec("COMMIT");
   } catch (error) {
     db.exec("ROLLBACK");
@@ -69,17 +49,28 @@ export function setPolicy(
   }
 }
 
+export function ensurePolicies(db: Database, now: string): void {
+  const repositories = (db.prepare("SELECT id FROM repository").all() as { id: number }[]).map((row) => row.id);
+  const existing = listPolicySettings(db);
+
+  for (const repositoryId of repositories) {
+    for (const spec of POLICY_CATALOG) {
+      const present = existing.some((setting) => setting.key === spec.key && setting.repositoryId === repositoryId);
+      if (!present) setPolicy(db, spec.key, repositoryId, spec.initial, now);
+    }
+  }
+}
+
 export function listInstructions(db: Database): Instruction[] {
   const rows = db
     .prepare(
-      `SELECT id, scope, scope_id, body, enabled, created_at, updated_at FROM rule
-       WHERE type = 'conduct'
-       ORDER BY CASE scope WHEN 'global' THEN 0 WHEN 'connection' THEN 1 ELSE 2 END, id`,
+      `SELECT id, scope_id, body, enabled, created_at, updated_at FROM rule
+       WHERE type = 'conduct' AND scope = 'repository'
+       ORDER BY id`,
     )
     .all() as {
     id: number;
-    scope: RuleScope;
-    scope_id: number | null;
+    scope_id: number;
     body: string;
     enabled: number;
     created_at: string;
@@ -88,8 +79,7 @@ export function listInstructions(db: Database): Instruction[] {
 
   return rows.map((row) => ({
     id: row.id,
-    scope: row.scope,
-    scopeId: row.scope_id,
+    repositoryId: row.scope_id,
     body: row.body,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
@@ -97,19 +87,32 @@ export function listInstructions(db: Database): Instruction[] {
   }));
 }
 
-export function createInstruction(
-  db: Database,
-  scope: RuleScope,
-  scopeId: number | null,
-  body: string,
-  now: string,
-): number {
+export function createInstruction(db: Database, repositoryId: number, body: string, now: string): number {
   db.prepare(
     `INSERT INTO rule (type, scope, scope_id, body, enabled, created_at, updated_at)
-     VALUES ('conduct', ?, ?, ?, 1, ?, ?)`,
-  ).run(scope, scopeId, body, now, now);
+     VALUES ('conduct', 'repository', ?, ?, 1, ?, ?)`,
+  ).run(repositoryId, body, now, now);
 
   return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
+}
+
+export function copyInstructions(db: Database, from: number, to: number, now: string): number {
+  const source = listInstructions(db).filter((item) => item.repositoryId === from);
+
+  db.exec("BEGIN");
+  try {
+    for (const item of source) {
+      db.prepare(
+        `INSERT INTO rule (type, scope, scope_id, body, enabled, created_at, updated_at)
+         VALUES ('conduct', 'repository', ?, ?, ?, ?, ?)`,
+      ).run(to, item.body, item.enabled ? 1 : 0, now, now);
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return source.length;
 }
 
 export function updateInstruction(
@@ -135,19 +138,10 @@ export function deleteInstruction(db: Database, id: number): boolean {
   return Number(result.changes) > 0;
 }
 
-export function instructionsFor(db: Database, target: ScopeTarget): string[] {
+export function instructionsFor(db: Database, repositoryId: number): string[] {
   return listInstructions(db)
-    .filter((item) => item.enabled && appliesTo(item.scope, item.scopeId, target))
+    .filter((item) => item.enabled && item.repositoryId === repositoryId)
     .map((item) => item.body);
-}
-
-export function scopeExists(db: Database, scope: RuleScope, scopeId: number | null): boolean {
-  if (!RULE_SCOPES.includes(scope)) return false;
-  if (scope === "global") return scopeId === null;
-  if (scopeId === null || !Number.isInteger(scopeId)) return false;
-
-  const table = scope === "connection" ? "connection" : "repository";
-  return db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(scopeId) !== undefined;
 }
 
 function readValue(params: string | null): PolicyValue | undefined {

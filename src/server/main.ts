@@ -11,6 +11,7 @@ import { openDatabase } from "../db/database.ts";
 import { Poller } from "../service/poller.ts";
 import { readSettings } from "../service/settings.ts";
 import { pruneMirrors } from "../git/mirror.ts";
+import { ensurePolicies } from "../rules/store.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
@@ -18,6 +19,7 @@ const config = loadConfig();
 ensureDataDir(config);
 
 const db = openDatabase(databasePath(config));
+ensurePolicies(db, new Date().toISOString());
 const poller = new Poller(db, {
   dataDir: config.dataDir,
   intervalMs: readSettings(db).pollIntervalSeconds * 1000,

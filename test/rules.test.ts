@@ -1,52 +1,35 @@
+import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { openDatabase, type Database } from "../src/db/database.ts";
+import { migrate, openDatabase, type Database } from "../src/db/database.ts";
+import { migrations } from "../src/db/migrations.ts";
 import { createConnection, createRepository, deleteConnection, deleteRepository, listQueue } from "../src/db/store.ts";
-import { resolvePolicies, type PolicyOverride } from "../src/rules/catalog.ts";
+import { POLICY_CATALOG, policiesFor } from "../src/rules/catalog.ts";
 import {
+  copyInstructions,
   createInstruction,
   deleteInstruction,
+  ensurePolicies,
   instructionsFor,
   listInstructions,
-  listPolicyOverrides,
-  scopeExists,
+  listPolicySettings,
   setPolicy,
   updateInstruction,
 } from "../src/rules/store.ts";
 
 const NOW = "2026-12-01T12:00:00.000Z";
-const TARGET = { connectionId: 1, repositoryId: 10 };
 
-function override(partial: Omit<PolicyOverride, "id">): PolicyOverride {
-  return { id: 0, ...partial };
-}
-
-describe("resolvePolicies", () => {
-  it("keeps today's behaviour when nothing was set", () => {
-    expect(resolvePolicies([], TARGET)).toEqual({
-      targetIsBase: true,
-      oneReviewer: true,
-      minApprovals: 1,
-      mergeStrategy: "merge_commit",
-    });
+describe("policiesFor", () => {
+  it("reads 'any branch' as no target restriction", () => {
+    expect(policiesFor([{ id: 1, key: "target_branch", repositoryId: 1, value: "" }], 1).targetBranch).toBeNull();
+    expect(policiesFor([{ id: 1, key: "target_branch", repositoryId: 1, value: "main" }], 1).targetBranch).toBe("main");
   });
 
-  it("lets the narrowest scope win", () => {
-    const overrides = [
-      override({ key: "min_approvals", scope: "global", scopeId: null, value: 3 }),
-      override({ key: "min_approvals", scope: "connection", scopeId: 1, value: 2 }),
-      override({ key: "min_approvals", scope: "repository", scopeId: 10, value: 4 }),
-    ];
+  it("only reads the repository's own values", () => {
+    const settings = [{ id: 1, key: "min_approvals" as const, repositoryId: 2, value: 4 }];
 
-    expect(resolvePolicies(overrides, TARGET).minApprovals).toBe(4);
-    expect(resolvePolicies(overrides, { connectionId: 1, repositoryId: 11 }).minApprovals).toBe(2);
-    expect(resolvePolicies(overrides, { connectionId: 2, repositoryId: 20 }).minApprovals).toBe(3);
-  });
-
-  it("ignores a stored value the catalog does not accept", () => {
-    const overrides = [override({ key: "merge_strategy", scope: "global", scopeId: null, value: "rebase" })];
-
-    expect(resolvePolicies(overrides, TARGET).mergeStrategy).toBe("merge_commit");
+    expect(policiesFor(settings, 2).minApprovals).toBe(4);
+    expect(policiesFor(settings, 1).minApprovals).toBe(1);
   });
 });
 
@@ -71,45 +54,65 @@ describe("rules in the database", () => {
       },
       NOW,
     );
-    repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, NOW);
-    otherRepositoryId = createRepository(db, { connectionId, name: "api", baseBranch: "main" }, NOW);
+    repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
+    otherRepositoryId = createRepository(db, { connectionId, name: "api" }, NOW);
   });
 
-  function stackedPullRequest(repository: number): void {
+  function pullRequest(repository: number, targetBranch: string): void {
     db.prepare(
       `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
                                  target_branch, head, url, draft, state, created_at, seen_at)
-       VALUES (?, 1, 'Title', 'account:author', 'Author', 'feature', 'qa', 'aaaa1111', 'http://x', 0,
+       VALUES (?, 1, 'Title', 'account:author', 'Author', 'feature', ?, 'aaaa1111', 'http://x', 0,
                'open', ?, ?)`,
-    ).run(repository, NOW, NOW);
+    ).run(repository, targetBranch, NOW, NOW);
   }
 
-  it("keeps one value per policy and scope, and forgets it when cleared", () => {
-    setPolicy(db, "min_approvals", "repository", repositoryId, 2, NOW);
-    setPolicy(db, "min_approvals", "repository", repositoryId, 3, NOW);
+  it("stores every rule of a new repository, so nothing comes from a hidden default", () => {
+    const keys = listPolicySettings(db)
+      .filter((setting) => setting.repositoryId === repositoryId)
+      .map((setting) => setting.key)
+      .sort();
 
-    expect(listPolicyOverrides(db).map((item) => item.value)).toEqual([3]);
-
-    setPolicy(db, "min_approvals", "repository", repositoryId, null, NOW);
-    expect(listPolicyOverrides(db)).toEqual([]);
+    expect(keys).toEqual(POLICY_CATALOG.map((spec) => spec.key).sort());
   });
 
-  it("moves a pull request between tabs as soon as a filter changes", () => {
-    stackedPullRequest(repositoryId);
-    stackedPullRequest(otherRepositoryId);
-    expect(listQueue(db).map((item) => item.classification.state)).toEqual(["stacked", "stacked"]);
+  it("fills in a rule the catalogue gained, without touching the values already chosen", () => {
+    setPolicy(db, "min_approvals", repositoryId, 3, NOW);
+    db.prepare("DELETE FROM rule WHERE key = 'merge_after_approval'").run();
 
-    setPolicy(db, "target_is_base", "repository", repositoryId, false, NOW);
+    ensurePolicies(db, NOW);
+
+    const mine = listPolicySettings(db).filter((setting) => setting.repositoryId === repositoryId);
+    expect(mine.find((setting) => setting.key === "min_approvals")!.value).toBe(3);
+    expect(mine.find((setting) => setting.key === "merge_after_approval")!.value).toBe(true);
+    expect(mine).toHaveLength(POLICY_CATALOG.length);
+  });
+
+  it("keeps one value per rule and repository", () => {
+    setPolicy(db, "min_approvals", repositoryId, 2, NOW);
+    setPolicy(db, "min_approvals", repositoryId, 3, NOW);
+
+    const values = listPolicySettings(db).filter(
+      (setting) => setting.key === "min_approvals" && setting.repositoryId === repositoryId,
+    );
+    expect(values.map((setting) => setting.value)).toEqual([3]);
+  });
+
+  it("accepts a pull request to any branch until a target branch is set", () => {
+    pullRequest(repositoryId, "qa");
+    pullRequest(otherRepositoryId, "qa");
+    expect(listQueue(db).map((item) => item.classification.state)).toEqual(["awaiting_review", "awaiting_review"]);
+
+    setPolicy(db, "target_branch", repositoryId, "main", NOW);
     const states = new Map(listQueue(db).map((item) => [item.repositoryId, item.classification.state]));
 
-    expect(states.get(repositoryId)).toBe("awaiting_review");
-    expect(states.get(otherRepositoryId)).toBe("stacked");
+    expect(states.get(repositoryId)).toBe("stacked");
+    expect(states.get(otherRepositoryId)).toBe("awaiting_review");
   });
 
   it("holds the merge button until the team's approvals are in", () => {
-    stackedPullRequest(repositoryId);
-    setPolicy(db, "target_is_base", "global", null, false, NOW);
-    setPolicy(db, "min_approvals", "connection", connectionId, 2, NOW);
+    pullRequest(repositoryId, "main");
+    setPolicy(db, "min_approvals", repositoryId, 2, NOW);
     db.prepare(
       `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict)
        VALUES (?, 1, 'account:me', 'Me', 'approved')`,
@@ -125,18 +128,33 @@ describe("rules in the database", () => {
     expect(item!.actions.merge).toEqual({ allowed: false, reason: "it needs 2 approvals and has 1" });
   });
 
-  it("gives a pull request only the instructions of its own scopes, broadest first", () => {
-    createInstruction(db, "repository", repositoryId, "repository text", NOW);
-    createInstruction(db, "global", null, "global text", NOW);
-    createInstruction(db, "repository", otherRepositoryId, "other repository text", NOW);
-    const off = createInstruction(db, "connection", connectionId, "switched off", NOW);
+  it("gives a pull request only the instructions of its own repository", () => {
+    createInstruction(db, repositoryId, "mine", NOW);
+    createInstruction(db, otherRepositoryId, "theirs", NOW);
+    const off = createInstruction(db, repositoryId, "switched off", NOW);
     updateInstruction(db, off, { enabled: false }, NOW);
 
-    expect(instructionsFor(db, { connectionId, repositoryId })).toEqual(["global text", "repository text"]);
+    expect(instructionsFor(db, repositoryId)).toEqual(["mine"]);
+  });
+
+  it("copies instructions from one repository to another, switched-off ones included", () => {
+    createInstruction(db, repositoryId, "first", NOW);
+    const off = createInstruction(db, repositoryId, "second", NOW);
+    updateInstruction(db, off, { enabled: false }, NOW);
+
+    expect(copyInstructions(db, repositoryId, otherRepositoryId, NOW)).toBe(2);
+    expect(
+      listInstructions(db)
+        .filter((item) => item.repositoryId === otherRepositoryId)
+        .map((item) => [item.body, item.enabled]),
+    ).toEqual([
+      ["first", true],
+      ["second", false],
+    ]);
   });
 
   it("edits and deletes an instruction, and says when it does not exist", () => {
-    const id = createInstruction(db, "global", null, "first", NOW);
+    const id = createInstruction(db, repositoryId, "first", NOW);
 
     expect(updateInstruction(db, id, { body: "second" }, NOW)).toBe(true);
     expect(listInstructions(db)[0]).toMatchObject({ body: "second", enabled: true });
@@ -146,31 +164,52 @@ describe("rules in the database", () => {
   });
 
   it("takes a repository's rules with it when the repository is deleted", () => {
-    setPolicy(db, "min_approvals", "repository", repositoryId, 2, NOW);
-    createInstruction(db, "repository", repositoryId, "text", NOW);
-    createInstruction(db, "global", null, "stays", NOW);
+    createInstruction(db, repositoryId, "text", NOW);
 
     deleteRepository(db, repositoryId);
 
-    expect(listPolicyOverrides(db)).toEqual([]);
-    expect(listInstructions(db).map((item) => item.body)).toEqual(["stays"]);
-  });
-
-  it("takes a connection's rules, and its repositories' rules, with it", () => {
-    setPolicy(db, "min_approvals", "connection", connectionId, 2, NOW);
-    createInstruction(db, "repository", otherRepositoryId, "text", NOW);
-
-    deleteConnection(db, connectionId);
-
-    expect(listPolicyOverrides(db)).toEqual([]);
+    expect(listPolicySettings(db).every((setting) => setting.repositoryId === otherRepositoryId)).toBe(true);
     expect(listInstructions(db)).toEqual([]);
   });
 
-  it("knows which scopes exist", () => {
-    expect(scopeExists(db, "global", null)).toBe(true);
-    expect(scopeExists(db, "global", 1)).toBe(false);
-    expect(scopeExists(db, "connection", connectionId)).toBe(true);
-    expect(scopeExists(db, "repository", 999)).toBe(false);
-    expect(scopeExists(db, "repository", null)).toBe(false);
+  it("takes its repositories' rules with it when a connection is deleted", () => {
+    createInstruction(db, otherRepositoryId, "text", NOW);
+
+    deleteConnection(db, connectionId);
+
+    expect(listPolicySettings(db)).toEqual([]);
+    expect(listInstructions(db)).toEqual([]);
+  });
+});
+
+describe("0005-rules-per-repository", () => {
+  it("turns each repository's base branch into its target branch rule, and drops the rest", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const before = migrations.findIndex((migration) => migration.name === "0005-rules-per-repository");
+    for (const migration of migrations.slice(0, before)) db.exec(migration.sql);
+    db.exec(`PRAGMA user_version = ${before}`);
+
+    db.exec(`
+      INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at)
+        VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n');
+      INSERT INTO repository (id, connection_id, name, base_branch, created_at)
+        VALUES (1, 1, 'strict', 'develop', 'n'), (2, 1, 'open', 'main', 'n');
+      INSERT INTO rule (type, scope, scope_id, key, params, body, created_at, updated_at) VALUES
+        ('filter', 'global', NULL, 'target_is_base', '{"value":true}', NULL, 'n', 'n'),
+        ('filter', 'repository', 2, 'target_is_base', '{"value":false}', NULL, 'n', 'n'),
+        ('filter', 'repository', 2, 'one_reviewer', '{"value":false}', NULL, 'n', 'n'),
+        ('conduct', 'connection', 1, NULL, NULL, 'gone', 'n', 'n');
+    `);
+
+    migrate(db);
+
+    expect(listPolicySettings(db).map((setting) => [setting.repositoryId, setting.key, setting.value])).toEqual([
+      [1, "target_branch", "develop"],
+      [2, "target_branch", ""],
+      [2, "max_reviewers", 0],
+    ]);
+    expect(listInstructions(db)).toEqual([]);
+    expect(db.prepare("SELECT * FROM repository WHERE id = 1").get()).not.toHaveProperty("base_branch");
   });
 });

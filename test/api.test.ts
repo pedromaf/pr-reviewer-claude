@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Config } from "../src/config.ts";
 import { openDatabase, type Database } from "../src/db/database.ts";
 import { createConnection, createRepository } from "../src/db/store.ts";
+import { setPolicy } from "../src/rules/store.ts";
 import type { createProvider } from "../src/providers/factory.ts";
 import { ProviderError, type Provider, type PullRequest } from "../src/providers/types.ts";
 import { Poller } from "../src/service/poller.ts";
@@ -70,7 +71,8 @@ describe("GET /queue", () => {
   it("returns classified items alongside the poller status", async () => {
     const { app, db } = build();
     const connectionId = seedConnection(db);
-    const repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    setPolicy(db, "target_branch", repositoryId, "main", "now");
     db.prepare(
       `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch,
                                  head, url, draft, state, created_at, seen_at)
@@ -192,7 +194,7 @@ describe("connections", () => {
 
     const { app, db } = build(fakeProvider({ listOpenPullRequests: async () => [pullRequest] }));
     const connectionId = seedConnection(db);
-    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    createRepository(db, { connectionId, name: "app" }, "now");
 
     const body = (await (await app.request(`/connections/${connectionId}/participants`)).json()) as {
       participants: { ref: string }[];
@@ -207,52 +209,30 @@ describe("repositories", () => {
     const { app, db } = build(fakeProvider({ repositoryExists: async () => false }));
     const connectionId = seedConnection(db);
 
-    const response = await post(app, "/repositories", {
-      connectionId,
-      name: "ghost",
-      baseBranch: "main",
-    });
+    const response = await post(app, "/repositories", { connectionId, name: "ghost" });
 
     expect(response.status).toBe(400);
     expect(await response.text()).toContain("No repository named ghost");
-  });
-
-  it("refuses a base branch that is not there", async () => {
-    const { app, db } = build(fakeProvider({ branchExists: async () => false }));
-    const connectionId = seedConnection(db);
-
-    const response = await post(app, "/repositories", {
-      connectionId,
-      name: "app",
-      baseBranch: "nope",
-    });
-
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("no branch named nope");
   });
 
   it("accepts one that checks out", async () => {
     const { app, db } = build();
     const connectionId = seedConnection(db);
 
-    const response = await post(app, "/repositories", {
-      connectionId,
-      name: "app",
-      baseBranch: "main",
-    });
+    const response = await post(app, "/repositories", { connectionId, name: "app" });
 
     expect(response.status).toBe(201);
     expect((await (await app.request("/repositories")).json()) as unknown).toMatchObject({
-      repositories: [{ name: "app", baseBranch: "main", active: true }],
+      repositories: [{ name: "app", active: true, policies: { targetBranch: null, maxReviewers: 1 } }],
     });
   });
 
   it("refuses to add a repository that is already followed", async () => {
     const { app, db } = build();
     const connectionId = seedConnection(db);
-    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    createRepository(db, { connectionId, name: "app" }, "now");
 
-    const response = await post(app, "/repositories", { connectionId, name: "app", baseBranch: "main" });
+    const response = await post(app, "/repositories", { connectionId, name: "app" });
 
     expect(response.status).toBe(409);
   });
@@ -260,7 +240,7 @@ describe("repositories", () => {
   it("deletes only when the name is typed exactly, case included", async () => {
     const { app, db } = build();
     const connectionId = seedConnection(db);
-    const id = createRepository(db, { connectionId, name: "App", baseBranch: "main" }, "now");
+    const id = createRepository(db, { connectionId, name: "App" }, "now");
     const remove = (confirm?: string) =>
       app.request(`/repositories/${id}`, {
         method: "DELETE",
@@ -333,7 +313,7 @@ describe("PUT /focus", () => {
     const refresh = vi.fn(async () => []);
     const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
     const app = createApi({ db, config: CONFIG, poller });
-    const id = createRepository(db, { connectionId: seedConnection(db), name: "app", baseBranch: "main" }, "now");
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app" }, "now");
 
     expect((await focus(app, id)).status).toBe(200);
     await poller.whenIdle();
@@ -348,8 +328,8 @@ describe("PUT /focus", () => {
     const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
     const app = createApi({ db, config: CONFIG, poller });
     const connectionId = seedConnection(db);
-    const first = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
-    const second = createRepository(db, { connectionId, name: "other", baseBranch: "main" }, "now");
+    const first = createRepository(db, { connectionId, name: "app" }, "now");
+    const second = createRepository(db, { connectionId, name: "other" }, "now");
 
     await focus(app, first);
     await poller.whenIdle();
@@ -363,7 +343,7 @@ describe("PUT /focus", () => {
 
   it("refuses a repository that is switched off", async () => {
     const { app, db } = build();
-    const id = createRepository(db, { connectionId: seedConnection(db), name: "app", baseBranch: "main" }, "now");
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app" }, "now");
     await app.request(`/repositories/${id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -436,68 +416,70 @@ describe("rules", () => {
     );
   }
 
-  it("lists the catalog with today's defaults and nothing overridden", async () => {
-    const { app } = build();
+  function withRepository(provider?: Provider): { app: Hono; db: Database; repositoryId: number } {
+    const { app, db } = build(provider);
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    return { app, db, repositoryId };
+  }
+
+  it("gives a new repository every rule, already set to its initial value", async () => {
+    const { app, repositoryId } = withRepository();
 
     const body = (await (await app.request("/rules")).json()) as {
-      catalog: { key: string; default: unknown }[];
-      policies: unknown[];
-      instructions: unknown[];
+      catalog: { key: string }[];
+      policies: { key: string; repositoryId: number; value: unknown }[];
     };
 
-    expect(body.catalog.map((spec) => spec.key)).toEqual([
-      "target_is_base",
-      "one_reviewer",
-      "min_approvals",
-      "merge_strategy",
-    ]);
-    expect(body.policies).toEqual([]);
-    expect(body.instructions).toEqual([]);
+    expect(body.policies.map((item) => item.key).sort()).toEqual(body.catalog.map((spec) => spec.key).sort());
+    expect(body.policies.every((item) => item.repositoryId === repositoryId)).toBe(true);
+    expect(body.policies.find((item) => item.key === "target_branch")!.value).toBe("");
   });
 
-  it("overrides a policy for one repository and clears it again", async () => {
-    const { app, db } = build();
-    const connectionId = seedConnection(db);
-    const repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+  it("changes a rule of one repository", async () => {
+    const { app, repositoryId } = withRepository();
 
-    const set = await send(app, "PUT", "/rules/policies", {
-      key: "min_approvals",
-      scope: "repository",
-      scopeId: repositoryId,
-      value: 2,
-    });
-    expect(set.status).toBe(200);
-    expect(((await set.json()) as { policies: { value: unknown }[] }).policies).toMatchObject([{ value: 2 }]);
+    const response = await send(app, "PUT", "/rules/policies", { repositoryId, key: "min_approvals", value: 2 });
 
-    const cleared = await send(app, "PUT", "/rules/policies", {
-      key: "min_approvals",
-      scope: "repository",
-      scopeId: repositoryId,
-      value: null,
-    });
-    expect(((await cleared.json()) as { policies: unknown[] }).policies).toEqual([]);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { policies: { key: string; value: unknown }[] };
+    expect(body.policies.find((item) => item.key === "min_approvals")!.value).toBe(2);
   });
 
-  it("refuses an unknown policy, a value outside its range and a scope that does not exist", async () => {
-    const { app } = build();
-
-    const unknown = await send(app, "PUT", "/rules/policies", { key: "auto_merge", scope: "global", value: true });
-    const outside = await send(app, "PUT", "/rules/policies", { key: "min_approvals", scope: "global", value: 0 });
-    const wrongType = await send(app, "PUT", "/rules/policies", { key: "one_reviewer", scope: "global", value: 1 });
-    const missing = await send(app, "PUT", "/rules/policies", {
-      key: "one_reviewer",
-      scope: "repository",
-      scopeId: 42,
-      value: false,
+  it("checks with the provider that a target branch exists", async () => {
+    const missing = withRepository(fakeProvider({ branchExists: async () => false }));
+    const refused = await send(missing.app, "PUT", "/rules/policies", {
+      repositoryId: missing.repositoryId,
+      key: "target_branch",
+      value: "nope",
     });
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("no branch named nope");
 
-    expect([unknown.status, outside.status, wrongType.status, missing.status]).toEqual([400, 400, 400, 400]);
+    const present = withRepository();
+    const accepted = await send(present.app, "PUT", "/rules/policies", {
+      repositoryId: present.repositoryId,
+      key: "target_branch",
+      value: "main",
+    });
+    expect(accepted.status).toBe(200);
+  });
+
+  it("refuses an unknown rule, a value outside its range and a repository that does not exist", async () => {
+    const { app, repositoryId } = withRepository();
+
+    const unknown = await send(app, "PUT", "/rules/policies", { repositoryId, key: "auto_review", value: true });
+    const outside = await send(app, "PUT", "/rules/policies", { repositoryId, key: "min_approvals", value: 0 });
+    const wrongType = await send(app, "PUT", "/rules/policies", { repositoryId, key: "merge_after_approval", value: 1 });
+    const missing = await send(app, "PUT", "/rules/policies", { repositoryId: 42, key: "min_approvals", value: 2 });
+
+    expect([unknown.status, outside.status, wrongType.status, missing.status]).toEqual([400, 400, 400, 404]);
   });
 
   it("creates, switches off, edits and deletes an instruction", async () => {
-    const { app } = build();
+    const { app, repositoryId } = withRepository();
 
-    const created = await send(app, "POST", "/rules/instructions", { scope: "global", body: "  Be brief.  " });
+    const created = await send(app, "POST", "/rules/instructions", { repositoryId, body: "  Be brief.  " });
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: number };
 
@@ -505,17 +487,57 @@ describe("rules", () => {
     expect((await send(app, "PATCH", `/rules/instructions/${id}`, { body: "Be clear." })).status).toBe(200);
 
     const listed = (await (await app.request("/rules")).json()) as {
-      instructions: { body: string; enabled: boolean }[];
+      instructions: { body: string; enabled: boolean; repositoryId: number }[];
     };
-    expect(listed.instructions).toMatchObject([{ body: "Be clear.", enabled: false }]);
+    expect(listed.instructions).toMatchObject([{ body: "Be clear.", enabled: false, repositoryId }]);
 
     expect((await app.request(`/rules/instructions/${id}`, { method: "DELETE" })).status).toBe(200);
     expect((await app.request(`/rules/instructions/${id}`, { method: "DELETE" })).status).toBe(404);
   });
 
   it("refuses an empty instruction", async () => {
-    const { app } = build();
+    const { app, repositoryId } = withRepository();
 
-    expect((await send(app, "POST", "/rules/instructions", { scope: "global", body: "   " })).status).toBe(400);
+    expect((await send(app, "POST", "/rules/instructions", { repositoryId, body: "   " })).status).toBe(400);
+  });
+
+  it("copies the instructions of another repository", async () => {
+    const { app, db, repositoryId } = withRepository();
+    const other = createRepository(db, { connectionId: 1, name: "api" }, "now");
+    await send(app, "POST", "/rules/instructions", { repositoryId, body: "First." });
+    await send(app, "POST", "/rules/instructions", { repositoryId, body: "Second." });
+
+    const response = await send(app, "POST", "/rules/instructions/copy", { from: repositoryId, to: other });
+
+    expect(await response.json()).toEqual({ copied: 2 });
+    expect((await send(app, "POST", "/rules/instructions/copy", { from: other, to: other })).status).toBe(400);
+  });
+});
+
+describe("POST /repositories/:id/sync-all", () => {
+  it("refuses when the repository only allows syncing one pull request at a time", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    await app.request("/rules/policies", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ repositoryId, key: "base_sync", value: "single" }),
+    });
+
+    const response = await app.request(`/repositories/${repositoryId}/sync-all`, { method: "POST" });
+
+    expect(response.status).toBe(409);
+  });
+
+  it("syncs nothing when no pull request is behind", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+
+    const response = await app.request(`/repositories/${repositoryId}/sync-all`, { method: "POST" });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ results: [] });
   });
 });

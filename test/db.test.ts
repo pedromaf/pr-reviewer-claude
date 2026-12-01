@@ -73,10 +73,10 @@ describe("schema", () => {
     expect(() =>
       db
         .prepare(
-          `INSERT INTO repository (connection_id, name, base_branch, created_at)
-           VALUES (?, ?, ?, ?)`,
+          `INSERT INTO repository (connection_id, name, created_at)
+           VALUES (?, ?, ?)`,
         )
-        .run(999, "ghost", "main", NOW),
+        .run(999, "ghost", NOW),
     ).toThrow(/FOREIGN KEY/i);
   });
 
@@ -201,7 +201,7 @@ function insertConnection(db: Database): void {
 function seedRepository(db: Database): void {
   insertConnection(db);
   db.prepare(
-    "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (1, 'app', 'main', ?)",
+    "INSERT INTO repository (connection_id, name, created_at) VALUES (1, 'app', ?)",
   ).run(NOW);
 }
 
@@ -251,6 +251,6 @@ describe("0004-purge-hidden-repositories", () => {
 
     expect(db.prepare("SELECT name FROM repository").all()).toEqual([{ name: "kept" }]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM pull_request").get()).toEqual({ n: 0 });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM rule").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM rule WHERE scope_id = 2").get()).toEqual({ n: 0 });
   });
 });

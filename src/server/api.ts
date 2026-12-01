@@ -17,7 +17,6 @@ import {
   setConnectionIdentity,
   setConnectionToken,
   setRepositoryActive,
-  setRepositoryBaseBranch,
 } from "../db/store.ts";
 import { pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
@@ -32,13 +31,13 @@ import {
   writePollInterval,
 } from "../service/settings.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
-import { POLICY_CATALOG, acceptsValue, isRuleScope, policySpec, type RuleScope } from "../rules/catalog.ts";
+import { ANY_BRANCH, POLICY_CATALOG, acceptsValue, policySpec } from "../rules/catalog.ts";
 import {
+  copyInstructions,
   createInstruction,
   deleteInstruction,
   listInstructions,
-  listPolicyOverrides,
-  scopeExists,
+  listPolicySettings,
   setPolicy,
   updateInstruction,
 } from "../rules/store.ts";
@@ -180,7 +179,7 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
   api.get("/rules", (c) =>
     c.json({
       catalog: POLICY_CATALOG,
-      policies: listPolicyOverrides(db),
+      policies: listPolicySettings(db),
       instructions: listInstructions(db),
     }),
   );
@@ -188,29 +187,51 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
   api.put("/rules/policies", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
     const spec = policySpec(body["key"]);
-    const target = readScope(db, body);
-    const value = body["value"] ?? null;
+    const repository = repositoryById(db, body["repositoryId"]);
+    const value = body["value"];
 
     if (spec === null) return c.json({ error: "Unknown policy." }, 400);
-    if (target === null) return c.json({ error: UNKNOWN_SCOPE }, 400);
-    if (value !== null && !acceptsValue(spec, value)) {
-      return c.json({ error: `That value is not valid for ${spec.key}.` }, 400);
+    if (repository === null) return c.json({ error: "Unknown repository." }, 404);
+    if (!acceptsValue(spec, value)) return c.json({ error: `That value is not valid for ${spec.key}.` }, 400);
+
+    if (spec.kind === "branch" && value !== ANY_BRANCH) {
+      const found = connectionWithToken(db, repository.connectionId);
+      if (found === null) return c.json({ error: "Unknown connection." }, 404);
+      try {
+        if (!(await makeProvider(found.connection, found.token).branchExists(repository.name, String(value)))) {
+          return c.json({ error: `The repository has no branch named ${String(value)}.` }, 400);
+        }
+      } catch (error) {
+        return c.json({ error: describe(error) }, 502);
+      }
     }
 
-    setPolicy(db, spec.key, target.scope, target.scopeId, value, new Date().toISOString());
-    return c.json({ policies: listPolicyOverrides(db) });
+    setPolicy(db, spec.key, repository.id, value, new Date().toISOString());
+    return c.json({ policies: listPolicySettings(db) });
   });
 
   api.post("/rules/instructions", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
-    const target = readScope(db, body);
+    const repository = repositoryById(db, body["repositoryId"]);
     const text = body["body"];
 
-    if (target === null) return c.json({ error: UNKNOWN_SCOPE }, 400);
+    if (repository === null) return c.json({ error: "Unknown repository." }, 404);
     if (!isText(text)) return c.json({ error: "body is required." }, 400);
 
-    const id = createInstruction(db, target.scope, target.scopeId, text.trim(), new Date().toISOString());
+    const id = createInstruction(db, repository.id, text.trim(), new Date().toISOString());
     return c.json({ id }, 201);
+  });
+
+  api.post("/rules/instructions/copy", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const from = repositoryById(db, body["from"]);
+    const to = repositoryById(db, body["to"]);
+
+    if (from === null || to === null) return c.json({ error: "Unknown repository." }, 404);
+    if (from.id === to.id) return c.json({ error: "Pick a different repository to copy from." }, 400);
+
+    const copied = copyInstructions(db, from.id, to.id, new Date().toISOString());
+    return c.json({ copied });
   });
 
   api.patch("/rules/instructions/:id", async (c) => {
@@ -382,10 +403,9 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     const body = (await c.req.json()) as Record<string, unknown>;
     const connectionId = Number(body["connectionId"]);
     const name = body["name"];
-    const baseBranch = body["baseBranch"];
 
-    if (!Number.isInteger(connectionId) || !isText(name) || !isText(baseBranch)) {
-      return c.json({ error: "connectionId, name and baseBranch are required." }, 400);
+    if (!Number.isInteger(connectionId) || !isText(name)) {
+      return c.json({ error: "connectionId and name are required." }, 400);
     }
 
     const connection = listConnections(db).find((item) => item.id === connectionId);
@@ -397,9 +417,6 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       if (!(await provider.repositoryExists(name))) {
         return c.json({ error: `No repository named ${name} in ${connection.workspace}.` }, 400);
       }
-      if (!(await provider.branchExists(name, baseBranch))) {
-        return c.json({ error: `The repository has no branch named ${baseBranch}.` }, 400);
-      }
     } catch (error) {
       return c.json({ error: describe(error) }, 502);
     }
@@ -408,7 +425,7 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       return c.json({ error: `${name} is already being followed.` }, 409);
     }
 
-    const id = createRepository(db, { connectionId, name, baseBranch }, new Date().toISOString());
+    const id = createRepository(db, { connectionId, name }, new Date().toISOString());
     return c.json({ id }, 201);
   });
 
@@ -420,9 +437,31 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       setRepositoryActive(db, id, body["active"]);
       if (!body["active"]) poller.forget(id);
     }
-    if (isText(body["baseBranch"])) setRepositoryBaseBranch(db, id, body["baseBranch"]);
-
     return c.json({ ok: true });
+  });
+
+  api.post("/repositories/:id/sync-all", async (c) => {
+    const repository = repositoryById(db, Number(c.req.param("id")));
+    if (repository === null) return c.json({ error: "Unknown repository." }, 404);
+    if (repository.policies.baseSync !== "batch") {
+      return c.json({ error: "Syncing every pull request at once is switched off for this repository." }, 409);
+    }
+
+    const candidates = listQueue(db).filter(
+      (item) => item.repositoryId === repository.id && item.actions.sync_with_base.allowed,
+    );
+    const results: { number: number; ok: boolean; detail: string }[] = [];
+    for (const item of candidates) {
+      const result = await runAction(db, "sync_with_base", repository.id, item.number, {
+        dataDir: config.dataDir,
+        ...(providerFactory === undefined ? {} : { providerFactory }),
+      });
+      results.push({ number: item.number, ok: result.ok, detail: result.ok ? result.detail : result.error });
+    }
+
+    poller.setFocus(repository.id);
+    await poller.refreshNow();
+    return c.json({ results });
   });
 
   api.delete("/repositories/:id", async (c) => {
@@ -499,14 +538,8 @@ function connectionWithToken(
   return { connection, token };
 }
 
-const UNKNOWN_SCOPE = "scope and scopeId do not name a known scope.";
-
-function readScope(db: Database, body: Record<string, unknown>): { scope: RuleScope; scopeId: number | null } | null {
-  const scope = body["scope"];
-  const scopeId = body["scopeId"] ?? null;
-  if (!isRuleScope(scope)) return null;
-  if (scopeId !== null && typeof scopeId !== "number") return null;
-  return scopeExists(db, scope, scopeId) ? { scope, scopeId } : null;
+function repositoryById(db: Database, id: unknown): ReturnType<typeof listRepositories>[number] | null {
+  return listRepositories(db).find((item) => item.id === id) ?? null;
 }
 
 function isText(value: unknown): value is string {

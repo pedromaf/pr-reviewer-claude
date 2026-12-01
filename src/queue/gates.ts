@@ -1,5 +1,6 @@
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { Verdict } from "../providers/types.ts";
+import type { Policies } from "../rules/catalog.ts";
 import type { QueueState } from "./classify.ts";
 
 export type ActionName = "approve" | "request_changes" | "clear_verdict" | "merge" | "sync_with_base";
@@ -24,9 +25,8 @@ export type GateInput = {
   commitsBehind: number | null;
   myVerdict: Verdict | null;
   targetBranch: string;
-  baseBranch: string;
   approvals: number;
-  minApprovals: number;
+  policies: Pick<Policies, "targetBranch" | "minApprovals" | "baseSync">;
 };
 
 export function gateFor(action: ActionName, item: GateInput): Gate {
@@ -45,16 +45,19 @@ export function gateFor(action: ActionName, item: GateInput): Gate {
       if (item.conflict === "conflict") return deny("it conflicts with its target branch");
       if (item.conflict !== "clean") return deny("the merge check has no result yet");
       if (item.myVerdict !== "approved" && !mine) return deny("approve it first");
-      if (item.approvals < item.minApprovals) {
-        return deny(`it needs ${item.minApprovals} approvals and has ${item.approvals}`);
+      if (item.approvals < item.policies.minApprovals) {
+        return deny(`it needs ${item.policies.minApprovals} approvals and has ${item.approvals}`);
       }
       return ALLOWED;
 
     case "sync_with_base":
+      if (item.policies.baseSync === "off") return deny("syncing is switched off for this repository");
       if (item.draft) return deny("a draft is left alone");
       if (mine) return deny("your own branch may have local work that is not pushed");
       if (item.conflict === "conflict") return deny("resolving a conflict belongs to its author");
-      if (item.targetBranch !== item.baseBranch) return deny("it does not target the base branch");
+      if (item.policies.targetBranch !== null && item.targetBranch !== item.policies.targetBranch) {
+        return deny(`it does not target ${item.policies.targetBranch}`);
+      }
       if (item.commitsBehind === 0) return deny("it is already up to date");
       return ALLOWED;
 
