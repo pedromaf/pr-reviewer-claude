@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { countApprovals, gateFor, gatesFor, type GateInput } from "../src/queue/gates.ts";
+import { countApprovals, explain, gateFor, gatesFor, type GateInput } from "../src/queue/gates.ts";
 
 const POLICIES: GateInput["policies"] = { targetBranch: "main", minApprovals: 1, baseSync: "batch" };
 
@@ -50,7 +50,8 @@ describe("merge", () => {
   it("waits for as many approvals as the team asks, even when mine is in", () => {
     const gate = gateFor("merge", input({ myVerdict: "approved", approvals: 1, policies: { ...POLICIES, minApprovals: 2 } }));
 
-    expect(gate).toEqual({ allowed: false, reason: "it needs 2 approvals and has 1" });
+    expect(gate).toEqual({ allowed: false, reason: "needs_approvals", values: { min: 2, n: 1 } });
+    expect(explain(gate)).toBe("it needs 2 approvals and has 1");
     expect(gateFor("merge", input({ myVerdict: "approved", approvals: 2, policies: { ...POLICIES, minApprovals: 2 } })).allowed).toBe(true);
   });
 
@@ -133,7 +134,8 @@ describe("sync with base, as the repository allows", () => {
   it("is refused when the repository switched it off", () => {
     expect(gateFor("sync_with_base", input({ policies: { ...POLICIES, baseSync: "off" } }))).toEqual({
       allowed: false,
-      reason: "syncing is switched off for this repository",
+      reason: "sync_off",
+      values: null,
     });
   });
 
@@ -145,6 +147,9 @@ describe("sync with base, as the repository allows", () => {
     const anyTarget = { ...POLICIES, targetBranch: null };
 
     expect(gateFor("sync_with_base", input({ targetBranch: "qa", policies: anyTarget })).allowed).toBe(true);
-    expect(gateFor("sync_with_base", input({ targetBranch: "qa" })).reason).toBe("it does not target main");
+    expect(gateFor("sync_with_base", input({ targetBranch: "qa" }))).toMatchObject({
+      reason: "other_target",
+      values: { branch: "main" },
+    });
   });
 });

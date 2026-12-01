@@ -13,10 +13,52 @@ export const ACTION_NAMES: readonly ActionName[] = [
   "sync_with_base",
 ];
 
+export type GateReason =
+  | "draft_not_reviewed"
+  | "own_pull_request"
+  | "draft_not_merged"
+  | "conflict"
+  | "merge_check_pending"
+  | "approve_first"
+  | "needs_approvals"
+  | "sync_off"
+  | "draft_left_alone"
+  | "own_branch"
+  | "conflict_is_authors"
+  | "other_target"
+  | "up_to_date"
+  | "unknown_action";
+
 export type Gate = {
   allowed: boolean;
-  reason: string | null;
+  reason: GateReason | null;
+  values: Record<string, string | number> | null;
 };
+
+const EXPLAIN: Record<GateReason, string> = {
+  draft_not_reviewed: "a draft is not reviewed",
+  own_pull_request: "you cannot review your own pull request",
+  draft_not_merged: "a draft cannot be merged",
+  conflict: "it conflicts with its target branch",
+  merge_check_pending: "the merge check has no result yet",
+  approve_first: "approve it first",
+  needs_approvals: "it needs {min} approvals and has {n}",
+  sync_off: "syncing is switched off for this repository",
+  draft_left_alone: "a draft is left alone",
+  own_branch: "your own branch may have local work that is not pushed",
+  conflict_is_authors: "resolving a conflict belongs to its author",
+  other_target: "it does not target {branch}",
+  up_to_date: "it is already up to date",
+  unknown_action: "unknown action",
+};
+
+export function explain(gate: Gate): string {
+  if (gate.reason === null) return "";
+  return Object.entries(gate.values ?? {}).reduce(
+    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+    EXPLAIN[gate.reason],
+  );
+}
 
 export type GateInput = {
   state: QueueState;
@@ -36,33 +78,33 @@ export function gateFor(action: ActionName, item: GateInput): Gate {
     case "approve":
     case "request_changes":
     case "clear_verdict":
-      if (item.draft) return deny("a draft is not reviewed");
-      if (mine) return deny("you cannot review your own pull request");
+      if (item.draft) return deny("draft_not_reviewed");
+      if (mine) return deny("own_pull_request");
       return ALLOWED;
 
     case "merge":
-      if (item.draft) return deny("a draft cannot be merged");
-      if (item.conflict === "conflict") return deny("it conflicts with its target branch");
-      if (item.conflict !== "clean") return deny("the merge check has no result yet");
-      if (item.myVerdict !== "approved" && !mine) return deny("approve it first");
+      if (item.draft) return deny("draft_not_merged");
+      if (item.conflict === "conflict") return deny("conflict");
+      if (item.conflict !== "clean") return deny("merge_check_pending");
+      if (item.myVerdict !== "approved" && !mine) return deny("approve_first");
       if (item.approvals < item.policies.minApprovals) {
-        return deny(`it needs ${item.policies.minApprovals} approvals and has ${item.approvals}`);
+        return deny("needs_approvals", { min: item.policies.minApprovals, n: item.approvals });
       }
       return ALLOWED;
 
     case "sync_with_base":
-      if (item.policies.baseSync === "off") return deny("syncing is switched off for this repository");
-      if (item.draft) return deny("a draft is left alone");
-      if (mine) return deny("your own branch may have local work that is not pushed");
-      if (item.conflict === "conflict") return deny("resolving a conflict belongs to its author");
+      if (item.policies.baseSync === "off") return deny("sync_off");
+      if (item.draft) return deny("draft_left_alone");
+      if (mine) return deny("own_branch");
+      if (item.conflict === "conflict") return deny("conflict_is_authors");
       if (item.policies.targetBranch !== null && item.targetBranch !== item.policies.targetBranch) {
-        return deny(`it does not target ${item.policies.targetBranch}`);
+        return deny("other_target", { branch: item.policies.targetBranch });
       }
-      if (item.commitsBehind === 0) return deny("it is already up to date");
+      if (item.commitsBehind === 0) return deny("up_to_date");
       return ALLOWED;
 
     default:
-      return deny("unknown action");
+      return deny("unknown_action");
   }
 }
 
@@ -88,8 +130,8 @@ export function gatesFor(item: GateInput): Record<ActionName, Gate> {
   >;
 }
 
-const ALLOWED: Gate = { allowed: true, reason: null };
+const ALLOWED: Gate = { allowed: true, reason: null, values: null };
 
-function deny(reason: string): Gate {
-  return { allowed: false, reason };
+function deny(reason: GateReason, values: Record<string, string | number> | null = null): Gate {
+  return { allowed: false, reason, values };
 }

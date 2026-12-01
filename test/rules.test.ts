@@ -125,7 +125,7 @@ describe("rules in the database", () => {
     const [item] = listQueue(db);
 
     expect(item!.approvals).toBe(1);
-    expect(item!.actions.merge).toEqual({ allowed: false, reason: "it needs 2 approvals and has 1" });
+    expect(item!.actions.merge).toEqual({ allowed: false, reason: "needs_approvals", values: { min: 2, n: 1 } });
   });
 
   it("gives a pull request only the instructions of its own repository", () => {
