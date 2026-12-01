@@ -260,7 +260,7 @@ function BranchPicker({
       onChange={onChange}
       options={[
         { value: ANY_BRANCH, label: t("anyBranch") },
-        ...names.map((branch) => ({ value: branch, label: t("onlyBranch", { branch }) })),
+        ...names.map((branch) => ({ value: branch, label: branch })),
       ]}
     />
   );
