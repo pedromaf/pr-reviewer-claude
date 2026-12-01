@@ -223,6 +223,32 @@ export function PullRequestPage({
 
         <Col xs={24} xl={8}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Section id="timeline" title={t("prTimeline")}>
+              <Timeline
+                items={[
+                  ...page.events.map((event) => {
+                    const label = EVENT_LABEL[event.type];
+                    return {
+                      key: event.id,
+                      color: EVENT_COLOR[event.type] ?? "gray",
+                      children: (
+                        <TimelineEntry
+                          label={label === undefined ? event.type : t(label)}
+                          at={event.at}
+                          detail={event.detail}
+                        />
+                      ),
+                    };
+                  }),
+                  {
+                    key: "created",
+                    color: "gray",
+                    children: <TimelineEntry label={t("eventCreated")} at={item.createdAt} detail={null} />,
+                  },
+                ]}
+              />
+            </Section>
+
             <Section id="situation" title={t("prSituation")}>
               <Flex vertical gap={10}>
                 <Flex vertical gap={2}>
@@ -312,30 +338,6 @@ export function PullRequestPage({
             </Section>
             ) : null}
 
-            <Section id="timeline" title={t("prTimeline")}>
-              {page.events.length === 0 ? (
-                <Typography.Text type="secondary">{t("emptyActivity")}</Typography.Text>
-              ) : (
-                <Timeline
-                  items={page.events.map((event) => {
-                    const label = EVENT_LABEL[event.type];
-                    return {
-                      key: event.id,
-                      color: EVENT_COLOR[event.type] ?? "gray",
-                      children: (
-                        <Flex vertical>
-                          <Typography.Text>{label === undefined ? event.type : t(label)}</Typography.Text>
-                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                            {new Date(event.at).toLocaleString()}
-                            {event.detail === null ? "" : ` · ${event.detail}`}
-                          </Typography.Text>
-                        </Flex>
-                      ),
-                    };
-                  })}
-                />
-              )}
-            </Section>
           </Space>
         </Col>
       </Row>
@@ -401,6 +403,18 @@ function Section({ id, title, children }: { id: string; title: ReactNode; childr
     >
       {children}
     </Card>
+  );
+}
+
+function TimelineEntry({ label, at, detail }: { label: string; at: string; detail: string | null }): ReactElement {
+  return (
+    <Flex vertical>
+      <Typography.Text>{label}</Typography.Text>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {at === "" ? "" : new Date(at).toLocaleString()}
+        {detail === null ? "" : ` · ${detail}`}
+      </Typography.Text>
+    </Flex>
   );
 }
 
