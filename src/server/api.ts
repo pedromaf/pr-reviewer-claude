@@ -1,6 +1,9 @@
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 
+import { checkAgent } from "../agent/check.ts";
+import { EFFORTS, MODELS } from "../agent/invocation.ts";
+import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
 import {
@@ -51,10 +54,11 @@ export type ApiDependencies = {
   config: Config;
   poller: Poller;
   providerFactory?: typeof createProvider;
+  agentCheck?: typeof checkAgent;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -98,6 +102,21 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     poller.changeInterval(seconds * 1000);
     return c.json(readSettings(db));
   });
+
+  api.get("/agent", (c) =>
+    c.json({
+      settings: readAgentSettings(db),
+      options: { models: MODELS, efforts: EFFORTS, timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
+    }),
+  );
+
+  api.put("/agent", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const outcome = writeAgentSettings(db, body, new Date().toISOString());
+    return "error" in outcome ? c.json({ error: outcome.error }, 400) : c.json(outcome.settings);
+  });
+
+  api.get("/agent/check", async (c) => c.json(await (agentCheck ?? checkAgent)(readAgentSettings(db).binary)));
 
   api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
 
