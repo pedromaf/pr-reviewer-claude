@@ -11,6 +11,7 @@ export function QueueToolbar({
   selected,
   onSelect,
   items,
+  showSummary,
   lastRunAt,
   refreshing,
   onRefresh,
@@ -19,6 +20,7 @@ export function QueueToolbar({
   selected: number | undefined;
   onSelect: (repositoryId: number) => void;
   items: QueueItem[];
+  showSummary: boolean;
   lastRunAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
@@ -37,8 +39,12 @@ export function QueueToolbar({
             disabled={repositories.length === 0}
             options={repositories.map((repository) => ({ value: repository.id, label: repository.name }))}
           />
-          <Divider type="vertical" style={{ marginInline: 0 }} />
-          <QueueSummary items={items} />
+          {showSummary ? (
+            <>
+              <Divider type="vertical" style={{ marginInline: 0 }} />
+              <QueueSummary items={items} />
+            </>
+          ) : null}
         </Flex>
 
         <Flex align="center" gap={12} wrap>

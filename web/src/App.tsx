@@ -24,7 +24,8 @@ import {
   PoweroffOutlined,
   SettingOutlined,
   SunOutlined,
-  UnorderedListOutlined,
+  AuditOutlined,
+  PullRequestOutlined,
 } from "@ant-design/icons";
 
 import {
@@ -49,7 +50,9 @@ import { QueueToolbar } from "./QueueToolbar.tsx";
 import { Settings } from "./Settings.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
-type View = "queue" | "notices" | "activity" | "settings";
+type View = "reviews" | "mine" | "notices" | "activity" | "settings";
+
+const QUEUE_VIEWS: View[] = ["reviews", "mine"];
 
 export function App(): ReactElement {
   const [locale, setLocale] = useState<Locale>(storedLocale);
@@ -93,7 +96,7 @@ function Shell(): ReactElement {
   const { token } = theme.useToken();
   const { message } = AntApp.useApp();
 
-  const [view, setView] = useState<View>("queue");
+  const [view, setView] = useState<View>("reviews");
   const [collapsed, setCollapsed] = useState(false);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
@@ -145,7 +148,7 @@ function Shell(): ReactElement {
 
   useEffect(() => {
     if (stopped) return;
-    const focus = view === "queue" && selected !== undefined ? selected : null;
+    const focus = QUEUE_VIEWS.includes(view) && selected !== undefined ? selected : null;
     api.focus(focus).catch((cause: unknown) => {
       message.error(cause instanceof Error ? cause.message : String(cause));
     });
@@ -211,7 +214,8 @@ function Shell(): ReactElement {
           selectedKeys={[view]}
           onClick={(event) => setView(event.key as View)}
           items={[
-            { key: "queue", icon: <UnorderedListOutlined />, label: t("tabQueue") },
+            { key: "reviews", icon: <AuditOutlined />, label: t("tabReviews") },
+            { key: "mine", icon: <PullRequestOutlined />, label: t("tabMine") },
             { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
             { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
             { key: "settings", icon: <SettingOutlined />, label: t("tabSettings") },
@@ -262,13 +266,14 @@ function Shell(): ReactElement {
         <Layout.Content style={{ padding: 20 }}>
           {stopped ? (
             <Empty description={t("quitDone")} />
-          ) : view === "queue" ? (
+          ) : QUEUE_VIEWS.includes(view) ? (
             <Space direction="vertical" size="middle" style={{ width: "100%" }}>
               <QueueToolbar
                 repositories={activeRepositories}
                 selected={selected}
                 onSelect={setSelected}
                 items={visibleItems}
+                showSummary={view === "reviews"}
                 lastRunAt={status?.lastRunAt ?? null}
                 refreshing={busy || status?.busy === true}
                 onRefresh={() => void refresh()}
@@ -276,7 +281,12 @@ function Shell(): ReactElement {
               {activeRepositories.length === 0 ? (
                 <Empty description={t("emptyRepositories")} />
               ) : (
-                <Queue items={visibleItems} error={error} onAction={act} />
+                <Queue
+                  items={visibleItems.filter((item) => (item.classification.state === "mine") === (view === "mine"))}
+                  error={error}
+                  emptyText={t(view === "mine" ? "emptyMine" : "emptyReviews")}
+                  onAction={act}
+                />
               )}
             </Space>
           ) : view === "notices" ? (

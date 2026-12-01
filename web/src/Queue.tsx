@@ -79,10 +79,12 @@ export function reason(classification: Classification, t: Translate): string {
 export function Queue({
   items,
   error,
+  emptyText,
   onAction,
 }: {
   items: QueueItem[];
   error: string | null;
+  emptyText: string;
   onAction: (item: QueueItem, action: ActionName) => Promise<void>;
 }): ReactElement {
   const { t } = useTranslate();
@@ -92,7 +94,7 @@ export function Queue({
     return (
       <Space direction="vertical" style={{ width: "100%" }} size="middle">
         {error !== null ? <Alert type="error" message={error} showIcon /> : null}
-        <Empty description={t("emptyQueue")} />
+        <Empty description={emptyText} />
       </Space>
     );
   }
