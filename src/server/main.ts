@@ -13,6 +13,8 @@ import { readSettings } from "../service/settings.ts";
 import { pruneMirrors } from "../git/mirror.ts";
 import { ensurePolicies } from "../rules/store.ts";
 import { refreshCatalog } from "../agent/models.ts";
+import { AgentQueue } from "../agent/queue.ts";
+import { cancelUnfinished } from "../agent/runs.ts";
 import { readAgentSettings } from "../agent/settings.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
@@ -22,6 +24,8 @@ ensureDataDir(config);
 
 const db = openDatabase(databasePath(config));
 ensurePolicies(db, new Date().toISOString());
+cancelUnfinished(db, new Date().toISOString());
+const agentQueue = new AgentQueue(db, { dataDir: config.dataDir });
 const poller = new Poller(db, {
   dataDir: config.dataDir,
   intervalMs: readSettings(db).pollIntervalSeconds * 1000,
@@ -29,7 +33,7 @@ const poller = new Poller(db, {
 
 const app = new Hono();
 const server = { close: () => process.exit(0) };
-app.route("/api", createApi({ db, config, poller, onQuit: () => {
+app.route("/api", createApi({ db, config, poller, agentQueue, onQuit: () => {
   poller.stop();
   db.close();
   server.close();
