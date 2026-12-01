@@ -116,17 +116,18 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
     />
   );
 
-  const count = (key: PolicyKey, from: number, to: number, extra: { value: number; label: string }[] = []): ReactNode => (
-    <Select
-      style={{ width: 240 }}
-      value={value(key) as number | undefined}
-      onChange={(next: number) => void save(key, next)}
-      options={[
-        ...Array.from({ length: to - from + 1 }, (_, index) => ({ value: from + index, label: String(from + index) })),
-        ...extra,
-      ]}
-    />
-  );
+  const count = (key: PolicyKey): ReactNode => {
+    const spec = data.catalog.find((item) => item.key === key);
+    return (
+      <NumberField
+        key={`${repository.id}:${key}`}
+        value={value(key) as number | undefined}
+        min={spec?.min ?? 1}
+        max={spec?.max ?? 10}
+        onCommit={(next) => void save(key, next)}
+      />
+    );
+  };
 
   const limited = value("max_reviewers") !== NO_LIMIT;
 
@@ -158,7 +159,7 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
           />
         </RuleRow>
         <RuleRow label={t("policyMaxReviewers")} hint={t("policyMaxReviewersHint")}>
-          {count("max_reviewers", 1, 10, [{ value: NO_LIMIT, label: t("noLimit") }])}
+          {count("max_reviewers")}
         </RuleRow>
         <RuleRow label={t("policyReviewCounts")} hint={t("policyReviewCountsHint")}>
           {choice("review_counts", COUNTS, !limited)}
@@ -168,7 +169,7 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
       <Card size="small" title={<CardTitle icon={<BranchesOutlined />} text={t("rulesMerge")} tag={t("rulesAppliedByApp")} />}>
         <Typography.Paragraph type="secondary">{t("rulesMergeHint")}</Typography.Paragraph>
         <RuleRow label={t("policyMinApprovals")} hint={t("policyMinApprovalsHint")}>
-          {count("min_approvals", 1, 10)}
+          {count("min_approvals")}
         </RuleRow>
         <RuleRow label={t("policyMergeStrategy")} hint={t("policyMergeStrategyHint")}>
           {choice("merge_strategy", STRATEGIES)}
@@ -225,6 +226,47 @@ function RuleRow({ label, hint, children }: { label: string; hint: string; child
       </Flex>
       {children}
     </Flex>
+  );
+}
+
+function NumberField({
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  value: number | undefined;
+  min: number;
+  max: number;
+  onCommit: (value: number) => void;
+}): ReactElement {
+  const { t } = useTranslate();
+  const { message } = AntApp.useApp();
+  const [text, setText] = useState(value === undefined ? "" : String(value));
+
+  useEffect(() => {
+    setText(value === undefined ? "" : String(value));
+  }, [value]);
+
+  const commit = (): void => {
+    const next = Number.parseInt(text, 10);
+    if (text === "" || Number.isNaN(next) || next < min || next > max) {
+      if (text !== "") message.warning(t("numberOutOfRange", { min, max }));
+      setText(value === undefined ? "" : String(value));
+      return;
+    }
+    if (next !== value) onCommit(next);
+  };
+
+  return (
+    <Input
+      style={{ width: 240 }}
+      inputMode="numeric"
+      value={text}
+      onChange={(event) => setText(event.target.value.replace(/\D/g, ""))}
+      onBlur={commit}
+      onPressEnter={commit}
+    />
   );
 }
 
