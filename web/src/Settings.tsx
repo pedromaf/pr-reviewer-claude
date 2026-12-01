@@ -42,7 +42,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [participants, setParticipants] = useState<Record<number, Participant[]>>({});
   const [remote, setRemote] = useState<RemoteRepository[]>([]);
-  const [branches, setBranches] = useState<string[]>([]);
   const [chosenConnection, setChosenConnection] = useState<number | undefined>();
   const [chosenRepository, setChosenRepository] = useState<string | undefined>();
   const [savingConnection, setSavingConnection] = useState(false);
@@ -88,7 +87,7 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
     }
   };
 
-  const addRepository = async (values: { name: string; baseBranch: string }): Promise<void> => {
+  const addRepository = async (values: { name: string }): Promise<void> => {
     if (chosenConnection === undefined) return;
     setSavingRepository(true);
     try {
@@ -96,7 +95,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
       message.success(t("repositoryCreated"));
       repositoryForm.resetFields();
       setChosenRepository(undefined);
-      setBranches([]);
       await reload();
       onChanged();
     } catch (error) {
@@ -232,11 +230,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           columns={[
             { title: t("repositoryName"), dataIndex: "name" },
             {
-              title: t("baseBranch"),
-              dataIndex: "baseBranch",
-              render: (branch: string) => <Tag style={{ marginInlineEnd: 0 }}>{branch}</Tag>,
-            },
-            {
               title: t("active"),
               dataIndex: "active",
               width: 80,
@@ -280,29 +273,12 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
                 placeholder={t("repositoryPlaceholder")}
                 disabled={chosenConnection === undefined}
                 value={chosenRepository}
-                onChange={(value: string) => {
-                  setChosenRepository(value);
-                  setBranches([]);
-                  repositoryForm.setFieldValue("baseBranch", undefined);
-                }}
+                onChange={(value: string) => setChosenRepository(value)}
                 options={remote.map((item) => ({
                   value: item.name,
                   label: item.added ? `${item.name} ${t("alreadyAdded")}` : item.name,
                   disabled: item.added,
                 }))}
-              />
-            </Form.Item>
-            <Form.Item name="baseBranch" label={<WithHint text={t("baseBranch")} hint={t("baseBranchHint")} />} rules={[{ required: true }]}>
-              <Select
-                showSearch
-                style={{ width: 210 }}
-                placeholder={t("baseBranchPlaceholder")}
-                disabled={chosenRepository === undefined}
-                filterOption={false}
-                notFoundContent={null}
-                onFocus={() => searchBranches("")}
-                onSearch={searchBranches}
-                options={branches.map((branch) => ({ value: branch, label: branch }))}
               />
             </Form.Item>
             <Form.Item>
@@ -325,14 +301,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
       <TokenModal connection={inspecting} t={t} onClose={() => setInspecting(null)} />
     </Space>
   );
-
-  function searchBranches(query: string): void {
-    if (chosenConnection === undefined || chosenRepository === undefined) return;
-    void api
-      .branches(chosenConnection, chosenRepository, query)
-      .then((result) => setBranches(result.branches))
-      .catch(() => setBranches([]));
-  }
 }
 
 function WithHint({ text, hint }: { text: string; hint: string }): ReactElement {

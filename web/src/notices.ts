@@ -62,7 +62,7 @@ function lineFor(item: QueueItem): { person: string; line: NoticeLine } | null {
         line: {
           ...base,
           message: "noticeStacked",
-          values: { target: item.targetBranch, base: item.baseBranch },
+          values: { target: item.targetBranch, base: item.classification.detail?.["base"] ?? "" },
         },
       };
 

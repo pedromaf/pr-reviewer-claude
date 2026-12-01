@@ -53,7 +53,7 @@ const RULE_LABEL: Record<string, MessageKey> = {
   changes_requested: "ruleChangesRequested",
   pushed_after_review: "rulePushedAfterReview",
   approved_and_clean: "ruleApprovedAndClean",
-  one_reviewer_per_pull_request: "ruleOneReviewer",
+  reviewer_limit: "ruleOneReviewer",
   unreviewed: "ruleUnreviewed",
   my_pull_request_changes_requested: "ruleMyChangesRequested",
   my_pull_request_conflict: "ruleMyConflict",

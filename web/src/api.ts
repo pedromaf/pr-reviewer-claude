@@ -44,7 +44,6 @@ export type QueueItem = {
   draft: boolean;
   sourceBranch: string;
   targetBranch: string;
-  baseBranch: string;
   createdAt: string;
   reviewers: Reviewer[];
   conflict: "clean" | "conflict" | "unknown" | null;
@@ -76,12 +75,22 @@ export type Connection = {
   tokenSetAt: string;
 };
 
+export type Policies = {
+  targetBranch: string | null;
+  maxReviewers: number;
+  reviewCounts: "verdict" | "verdict_or_comment";
+  minApprovals: number;
+  mergeStrategy: "merge_commit" | "squash" | "fast_forward";
+  mergeAfterApproval: boolean;
+  baseSync: "off" | "single" | "batch";
+};
+
 export type Repository = {
   id: number;
   connectionId: number;
   name: string;
-  baseBranch: string;
   active: boolean;
+  policies: Policies;
 };
 
 export type ActivityEvent = {
@@ -109,34 +118,37 @@ export type AppSettings = {
   limits: { pollIntervalSeconds: { min: number; max: number } };
 };
 
-export type RuleScope = "global" | "connection" | "repository";
-
-export type PolicyKey = "target_is_base" | "one_reviewer" | "min_approvals" | "merge_strategy";
+export type PolicyKey =
+  | "target_branch"
+  | "max_reviewers"
+  | "review_counts"
+  | "min_approvals"
+  | "merge_strategy"
+  | "merge_after_approval"
+  | "base_sync";
 
 export type PolicyValue = boolean | number | string;
 
 export type PolicySpec = {
   key: PolicyKey;
   type: "filter" | "gate";
-  kind: "boolean" | "integer" | "choice";
-  default: PolicyValue;
+  kind: "boolean" | "integer" | "choice" | "branch";
+  initial: PolicyValue;
   min?: number;
   max?: number;
   choices?: string[];
 };
 
-export type PolicyOverride = {
+export type PolicySetting = {
   id: number;
   key: PolicyKey;
-  scope: RuleScope;
-  scopeId: number | null;
+  repositoryId: number;
   value: PolicyValue;
 };
 
 export type Instruction = {
   id: number;
-  scope: RuleScope;
-  scopeId: number | null;
+  repositoryId: number;
   body: string;
   enabled: boolean;
   createdAt: string;
@@ -145,9 +157,11 @@ export type Instruction = {
 
 export type Rules = {
   catalog: PolicySpec[];
-  policies: PolicyOverride[];
+  policies: PolicySetting[];
   instructions: Instruction[];
 };
+
+export type SyncResult = { number: number; ok: boolean; detail: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -208,13 +222,17 @@ export const api = {
   deleteRepository: (id: number, confirm: string) =>
     request<unknown>(`/repositories/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
   rules: () => request<Rules>("/rules"),
-  setPolicy: (body: { key: PolicyKey; scope: RuleScope; scopeId: number | null; value: PolicyValue | null }) =>
-    request<{ policies: PolicyOverride[] }>("/rules/policies", { method: "PUT", body: JSON.stringify(body) }),
-  createInstruction: (scope: RuleScope, scopeId: number | null, body: string) =>
-    request<{ id: number }>("/rules/instructions", {
-      method: "POST",
-      body: JSON.stringify({ scope, scopeId, body }),
+  setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
+    request<{ policies: PolicySetting[] }>("/rules/policies", {
+      method: "PUT",
+      body: JSON.stringify({ repositoryId, key, value }),
     }),
+  createInstruction: (repositoryId: number, body: string) =>
+    request<{ id: number }>("/rules/instructions", { method: "POST", body: JSON.stringify({ repositoryId, body }) }),
+  copyInstructions: (from: number, to: number) =>
+    request<{ copied: number }>("/rules/instructions/copy", { method: "POST", body: JSON.stringify({ from, to }) }),
+  syncAll: (repositoryId: number) =>
+    request<{ results: SyncResult[] }>(`/repositories/${repositoryId}/sync-all`, { method: "POST" }),
   updateInstruction: (id: number, changes: { body?: string; enabled?: boolean }) =>
     request<unknown>(`/rules/instructions/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
   deleteInstruction: (id: number) => request<unknown>(`/rules/instructions/${id}`, { method: "DELETE" }),

@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import {
-  Alert,
   App as AntApp,
   Button,
   Card,
   Empty,
   Flex,
   Input,
-  InputNumber,
   List,
   Modal,
   Popconfirm,
@@ -18,50 +16,53 @@ import {
   Tag,
   Typography,
 } from "antd";
-import { BranchesOutlined, DeleteOutlined, EditOutlined, FilterOutlined, PlusOutlined, RobotOutlined } from "@ant-design/icons";
+import {
+  BranchesOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  FilterOutlined,
+  PlusOutlined,
+  RobotOutlined,
+} from "@ant-design/icons";
 
 import {
   api,
-  type Connection,
   type Instruction,
-  type PolicySpec,
+  type PolicyKey,
   type PolicyValue,
   type Repository,
   type Rules as RulesData,
 } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
-import {
-  GLOBAL,
-  inheritedInstructions,
-  inheritedValue,
-  instructionsAt,
-  overrideAt,
-  parseScope,
-  scopeKey,
-  type Scope,
-} from "./rules.ts";
 
-const POLICY_LABEL: Record<string, { label: MessageKey; hint: MessageKey }> = {
-  target_is_base: { label: "policyTargetIsBase", hint: "policyTargetIsBaseHint" },
-  one_reviewer: { label: "policyOneReviewer", hint: "policyOneReviewerHint" },
-  min_approvals: { label: "policyMinApprovals", hint: "policyMinApprovalsHint" },
-  merge_strategy: { label: "policyMergeStrategy", hint: "policyMergeStrategyHint" },
-};
+const ANY_BRANCH = "";
+const NO_LIMIT = 0;
 
-const STRATEGY_LABEL: Record<string, MessageKey> = {
-  merge_commit: "strategyMergeCommit",
-  squash: "strategySquash",
-  fast_forward: "strategyFastForward",
-};
+const COUNTS: { value: string; label: MessageKey }[] = [
+  { value: "verdict_or_comment", label: "countsVerdictOrComment" },
+  { value: "verdict", label: "countsVerdict" },
+];
 
-export function Rules(): ReactElement {
+const STRATEGIES: { value: string; label: MessageKey }[] = [
+  { value: "merge_commit", label: "strategyMergeCommit" },
+  { value: "squash", label: "strategySquash" },
+  { value: "fast_forward", label: "strategyFastForward" },
+];
+
+const SYNC: { value: string; label: MessageKey }[] = [
+  { value: "batch", label: "syncBatch" },
+  { value: "single", label: "syncSingle" },
+  { value: "off", label: "syncOff" },
+];
+
+export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
   const { t } = useTranslate();
   const { message } = AntApp.useApp();
 
   const [data, setData] = useState<RulesData | null>(null);
-  const [connections, setConnections] = useState<Connection[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
-  const [scope, setScope] = useState<Scope>(GLOBAL);
+  const [selected, setSelected] = useState<number | undefined>();
 
   const fail = useCallback(
     (cause: unknown) => message.error(cause instanceof Error ? cause.message : String(cause)),
@@ -70,9 +71,8 @@ export function Rules(): ReactElement {
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const [rules, conns, repos] = await Promise.all([api.rules(), api.connections(), api.repositories()]);
+      const [rules, repos] = await Promise.all([api.rules(), api.repositories()]);
       setData(rules);
-      setConnections(conns.connections);
       setRepositories(repos.repositories);
     } catch (cause) {
       fail(cause);
@@ -84,66 +84,51 @@ export function Rules(): ReactElement {
   }, [load]);
 
   useEffect(() => {
-    if (scope.scope === "connection" && !connections.some((item) => item.id === scope.scopeId)) setScope(GLOBAL);
-    if (scope.scope === "repository" && !repositories.some((item) => item.id === scope.scopeId)) setScope(GLOBAL);
-  }, [connections, repositories, scope]);
+    if (repositories.some((item) => item.id === selected)) return;
+    setSelected(repositories[0]?.id);
+  }, [repositories, selected]);
 
-  const sourceName = useCallback(
-    (source: Scope | null): string => {
-      if (source === null) return t("sourceDefault");
-      if (source.scope === "global") return t("scopeGlobal");
-      if (source.scope === "connection") {
-        return connections.find((item) => item.id === source.scopeId)?.label ?? t("connections");
-      }
-      return repositories.find((item) => item.id === source.scopeId)?.name ?? t("repositories");
-    },
-    [connections, repositories, t],
-  );
+  if (data === null) return <Card loading />;
 
-  const setPolicy = async (spec: PolicySpec, value: PolicyValue | null): Promise<void> => {
+  const repository = repositories.find((item) => item.id === selected);
+  if (repository === undefined) return <Empty description={t("rulesNoRepository")} />;
+
+  const value = (key: PolicyKey): PolicyValue | undefined =>
+    data.policies.find((setting) => setting.key === key && setting.repositoryId === repository.id)?.value;
+
+  const save = async (key: PolicyKey, next: PolicyValue): Promise<void> => {
     try {
-      const saved = await api.setPolicy({ key: spec.key, scope: scope.scope, scopeId: scope.scopeId, value });
+      const saved = await api.setPolicy(repository.id, key, next);
       setData((current) => (current === null ? current : { ...current, policies: saved.policies }));
+      onChanged();
     } catch (cause) {
       fail(cause);
     }
   };
 
-  const scopeOptions = useMemo(
-    () => [
-      { label: t("scopeGlobal"), value: "global" },
-      {
-        label: t("connections"),
-        options: connections.map((item) => ({ label: item.label, value: `connection:${item.id}` })),
-      },
-      {
-        label: t("repositories"),
-        options: repositories.map((item) => ({ label: item.name, value: `repository:${item.id}` })),
-      },
-    ],
-    [connections, repositories, t],
+  const choice = (key: PolicyKey, options: { value: string; label: MessageKey }[], disabled = false): ReactNode => (
+    <Select
+      style={{ width: 240 }}
+      value={value(key) as string | undefined}
+      disabled={disabled}
+      onChange={(next: string) => void save(key, next)}
+      options={options.map((option) => ({ value: option.value, label: t(option.label) }))}
+    />
   );
 
-  if (data === null) return <Card loading />;
+  const count = (key: PolicyKey, from: number, to: number, extra: { value: number; label: string }[] = []): ReactNode => (
+    <Select
+      style={{ width: 240 }}
+      value={value(key) as number | undefined}
+      onChange={(next: number) => void save(key, next)}
+      options={[
+        ...Array.from({ length: to - from + 1 }, (_, index) => ({ value: from + index, label: String(from + index) })),
+        ...extra,
+      ]}
+    />
+  );
 
-  const filters = data.catalog.filter((spec) => spec.type === "filter");
-  const gates = data.catalog.filter((spec) => spec.type === "gate");
-
-  const policyRows = (specs: PolicySpec[]): ReactNode =>
-    specs.map((spec) => {
-      const own = overrideAt(data.policies, spec.key, scope);
-      const inherited = inheritedValue(data.policies, spec, scope, repositories);
-      return (
-        <PolicyRow
-          key={spec.key}
-          spec={spec}
-          own={own?.value ?? null}
-          inherited={inherited.value}
-          inheritedFrom={sourceName(inherited.from)}
-          onChange={(value) => void setPolicy(spec, value)}
-        />
-      );
-    });
+  const limited = value("max_reviewers") !== NO_LIMIT;
 
   return (
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
@@ -151,31 +136,61 @@ export function Rules(): ReactElement {
         <Flex align="center" gap={12} wrap>
           <Typography.Text strong>{t("rulesScope")}</Typography.Text>
           <Select
-            style={{ minWidth: 280 }}
-            value={scopeKey(scope)}
-            onChange={(value: string) => setScope(parseScope(value))}
-            options={scopeOptions}
+            style={{ minWidth: 260 }}
+            value={repository.id}
+            onChange={(id: number) => setSelected(id)}
+            options={repositories.map((item) => ({ value: item.id, label: item.name }))}
           />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {t("rulesIntro")}
+          </Typography.Text>
         </Flex>
       </Card>
 
-      <Alert type="info" showIcon message={t("rulesIntro")} />
-
       <Card size="small" title={<CardTitle icon={<FilterOutlined />} text={t("rulesQueue")} tag={t("rulesAppliedByApp")} />}>
         <Typography.Paragraph type="secondary">{t("rulesQueueHint")}</Typography.Paragraph>
-        {policyRows(filters)}
+        <RuleRow label={t("policyTargetBranch")} hint={t("policyTargetBranchHint")}>
+          <BranchPicker
+            key={repository.id}
+            repository={repository}
+            value={(value("target_branch") as string | undefined) ?? ANY_BRANCH}
+            onChange={(next) => void save("target_branch", next)}
+          />
+        </RuleRow>
+        <RuleRow label={t("policyMaxReviewers")} hint={t("policyMaxReviewersHint")}>
+          {count("max_reviewers", 1, 10, [{ value: NO_LIMIT, label: t("noLimit") }])}
+        </RuleRow>
+        <RuleRow label={t("policyReviewCounts")} hint={t("policyReviewCountsHint")}>
+          {choice("review_counts", COUNTS, !limited)}
+        </RuleRow>
       </Card>
 
       <Card size="small" title={<CardTitle icon={<BranchesOutlined />} text={t("rulesMerge")} tag={t("rulesAppliedByApp")} />}>
         <Typography.Paragraph type="secondary">{t("rulesMergeHint")}</Typography.Paragraph>
-        {policyRows(gates)}
+        <RuleRow label={t("policyMinApprovals")} hint={t("policyMinApprovalsHint")}>
+          {count("min_approvals", 1, 10)}
+        </RuleRow>
+        <RuleRow label={t("policyMergeStrategy")} hint={t("policyMergeStrategyHint")}>
+          {choice("merge_strategy", STRATEGIES)}
+        </RuleRow>
+        <RuleRow label={t("policyMergeAfterApproval")} hint={t("policyMergeAfterApprovalHint")}>
+          <Switch
+            checked={value("merge_after_approval") === true}
+            checkedChildren={t("policyOn")}
+            unCheckedChildren={t("policyOff")}
+            onChange={(checked) => void save("merge_after_approval", checked)}
+          />
+        </RuleRow>
+        <RuleRow label={t("policyBaseSync")} hint={t("policyBaseSyncHint")}>
+          {choice("base_sync", SYNC)}
+        </RuleRow>
       </Card>
 
       <Instructions
-        scope={scope}
-        instructions={data.instructions}
+        repository={repository}
         repositories={repositories}
-        sourceName={sourceName}
+        instructions={data.instructions.filter((item) => item.repositoryId === repository.id)}
+        sources={data.instructions}
         onChanged={() => void load()}
         onError={fail}
       />
@@ -193,68 +208,7 @@ function CardTitle({ icon, text, tag }: { icon: ReactNode; text: string; tag: st
   );
 }
 
-function PolicyRow({
-  spec,
-  own,
-  inherited,
-  inheritedFrom,
-  onChange,
-}: {
-  spec: PolicySpec;
-  own: PolicyValue | null;
-  inherited: PolicyValue;
-  inheritedFrom: string;
-  onChange: (value: PolicyValue | null) => void;
-}): ReactElement {
-  const { t } = useTranslate();
-  const labels = POLICY_LABEL[spec.key];
-  const overridden = own !== null;
-
-  const display = (value: PolicyValue): string => {
-    if (typeof value === "boolean") return t(value ? "policyOn" : "policyOff");
-    if (spec.kind === "choice") {
-      const key = STRATEGY_LABEL[String(value)];
-      return key === undefined ? String(value) : t(key);
-    }
-    return String(value);
-  };
-
-  const control = (): ReactNode => {
-    const value = own ?? inherited;
-    if (spec.kind === "boolean") {
-      return (
-        <Switch
-          checked={value === true}
-          checkedChildren={t("policyOn")}
-          unCheckedChildren={t("policyOff")}
-          onChange={(checked) => onChange(checked)}
-        />
-      );
-    }
-    if (spec.kind === "integer") {
-      return (
-        <InputNumber
-          min={spec.min}
-          max={spec.max}
-          precision={0}
-          value={Number(value)}
-          onChange={(next) => {
-            if (next !== null) onChange(next);
-          }}
-          style={{ width: 100 }}
-        />
-      );
-    }
-    return (
-      <Select
-        style={{ minWidth: 180 }}
-        value={String(value)}
-        onChange={(next: string) => onChange(next)}
-        options={(spec.choices ?? []).map((choice) => ({ value: choice, label: display(choice) }))}
-      />
-    );
-  };
-
+function RuleRow({ label, hint, children }: { label: string; hint: string; children: ReactNode }): ReactElement {
   return (
     <Flex
       justify="space-between"
@@ -264,59 +218,79 @@ function PolicyRow({
       style={{ paddingBlock: 12, borderTop: "1px solid var(--ant-color-border-secondary)" }}
     >
       <Flex vertical style={{ flex: "1 1 280px", minWidth: 0 }}>
-        <Typography.Text strong>{labels === undefined ? spec.key : t(labels.label)}</Typography.Text>
-        {labels === undefined ? null : (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {t(labels.hint)}
-          </Typography.Text>
-        )}
-      </Flex>
-      <Flex align="center" gap={12} wrap>
-        <Switch
-          size="small"
-          checked={overridden}
-          onChange={(checked) => onChange(checked ? inherited : null)}
-        />
+        <Typography.Text strong>{label}</Typography.Text>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {t("overrideHere")}
+          {hint}
         </Typography.Text>
-        {overridden ? (
-          control()
-        ) : (
-          <Typography.Text>
-            <Tag>{display(inherited)}</Tag>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t("inheritedFrom", { source: inheritedFrom })}
-            </Typography.Text>
-          </Typography.Text>
-        )}
       </Flex>
+      {children}
     </Flex>
   );
 }
 
+function BranchPicker({
+  repository,
+  value,
+  onChange,
+}: {
+  repository: Repository;
+  value: string;
+  onChange: (branch: string) => void;
+}): ReactElement {
+  const { t } = useTranslate();
+  const [branches, setBranches] = useState<string[]>([]);
+
+  const search = (query: string): void => {
+    void api
+      .branches(repository.connectionId, repository.name, query)
+      .then((result) => setBranches(result.branches))
+      .catch(() => setBranches([]));
+  };
+
+  const names = value === ANY_BRANCH || branches.includes(value) ? branches : [value, ...branches];
+
+  return (
+    <Select
+      showSearch
+      style={{ width: 240 }}
+      value={value}
+      filterOption={false}
+      onFocus={() => search("")}
+      onSearch={search}
+      onChange={onChange}
+      options={[
+        { value: ANY_BRANCH, label: t("anyBranch") },
+        ...names.map((branch) => ({ value: branch, label: t("onlyBranch", { branch }) })),
+      ]}
+    />
+  );
+}
+
 function Instructions({
-  scope,
-  instructions,
+  repository,
   repositories,
-  sourceName,
+  instructions,
+  sources,
   onChanged,
   onError,
 }: {
-  scope: Scope;
-  instructions: Instruction[];
+  repository: Repository;
   repositories: Repository[];
-  sourceName: (scope: Scope | null) => string;
+  instructions: Instruction[];
+  sources: Instruction[];
   onChanged: () => void;
   onError: (cause: unknown) => void;
 }): ReactElement {
   const { t } = useTranslate();
+  const { message } = AntApp.useApp();
   const [editing, setEditing] = useState<Instruction | "new" | null>(null);
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [copyFrom, setCopyFrom] = useState<number | undefined>();
 
-  const own = instructionsAt(instructions, scope);
-  const inherited = inheritedInstructions(instructions, scope, repositories);
+  const others = repositories.filter(
+    (item) => item.id !== repository.id && sources.some((source) => source.repositoryId === item.id),
+  );
 
   const open = (target: Instruction | "new"): void => {
     setDraft(target === "new" ? "" : target.body);
@@ -337,11 +311,20 @@ function Instructions({
     setSaving(true);
     await run(() =>
       editing === "new"
-        ? api.createInstruction(scope.scope, scope.scopeId, draft)
+        ? api.createInstruction(repository.id, draft)
         : api.updateInstruction(editing.id, { body: draft }),
     );
     setSaving(false);
     setEditing(null);
+  };
+
+  const copy = async (): Promise<void> => {
+    if (copyFrom === undefined) return;
+    await run(async () => {
+      const result = await api.copyInstructions(copyFrom, repository.id);
+      message.success(t("instructionsCopied", { n: result.copied }));
+    });
+    setCopyFrom(undefined);
   };
 
   return (
@@ -356,11 +339,11 @@ function Instructions({
     >
       <Typography.Paragraph type="secondary">{t("rulesInstructionsHint")}</Typography.Paragraph>
 
-      {own.length === 0 ? (
+      {instructions.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("emptyInstructions")} />
       ) : (
         <List
-          dataSource={own}
+          dataSource={instructions}
           renderItem={(item) => (
             <List.Item
               actions={[
@@ -394,26 +377,26 @@ function Instructions({
         />
       )}
 
-      {inherited.length === 0 ? null : (
-        <>
-          <Typography.Text type="secondary" style={{ display: "block", marginTop: 16 }}>
-            {t("alsoAppliesHere")}
-          </Typography.Text>
-          <List
-            size="small"
-            dataSource={inherited}
-            renderItem={(item) => (
-              <List.Item>
-                <Flex gap={8} align="start" style={{ width: "100%" }}>
-                  <Tag>{sourceName({ scope: item.scope, scopeId: item.scopeId })}</Tag>
-                  <Typography.Text type="secondary" style={{ whiteSpace: "pre-wrap" }}>
-                    {item.body}
-                  </Typography.Text>
-                </Flex>
-              </List.Item>
-            )}
+      {others.length === 0 ? null : (
+        <Flex gap={8} align="center" wrap style={{ marginTop: 16 }}>
+          <Typography.Text type="secondary">{t("copyInstructionsFrom")}</Typography.Text>
+          <Select
+            style={{ minWidth: 220 }}
+            value={copyFrom}
+            placeholder={t("pickRepository")}
+            onChange={(id: number) => setCopyFrom(id)}
+            options={others.map((item) => ({ value: item.id, label: item.name }))}
           />
-        </>
+          <Popconfirm
+            title={t("copyInstructionsConfirm")}
+            disabled={copyFrom === undefined}
+            onConfirm={() => void copy()}
+          >
+            <Button icon={<CopyOutlined />} disabled={copyFrom === undefined}>
+              {t("copyInstructions")}
+            </Button>
+          </Popconfirm>
+        </Flex>
       )}
 
       <Modal

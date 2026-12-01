@@ -21,7 +21,6 @@ function item(
     draft: false,
     sourceBranch: "feature",
     targetBranch: "main",
-    baseBranch: "main",
     createdAt: "2026-11-20T00:00:00Z",
     reviewers: [],
     conflict: "clean",
@@ -78,7 +77,12 @@ describe("buildNotices", () => {
   });
 
   it("tells a stacked pull request where it points", () => {
-    const notices = buildNotices([item("stacked", { targetBranch: "qa", baseBranch: "main" })]);
+    const notices = buildNotices([
+      item("stacked", {
+        targetBranch: "qa",
+        classification: { state: "stacked", waitingOn: "base_pull_request", rule: "target_branch", detail: { target: "qa", base: "main" } },
+      }),
+    ]);
 
     expect(notices[0]!.lines[0]!.values).toEqual({ target: "qa", base: "main" });
   });
