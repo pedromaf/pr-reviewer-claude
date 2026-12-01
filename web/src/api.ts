@@ -58,6 +58,7 @@ export type QueueItem = {
 export type PollerStatus = {
   running: boolean;
   busy: boolean;
+  focus: number | null;
   intervalMs: number;
   lastRunAt: string | null;
   lastError: string | null;
@@ -129,6 +130,8 @@ export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
   events: () => request<{ events: ActivityEvent[] }>("/events"),
   refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
+  focus: (repositoryId: number | null) =>
+    request<{ status: PollerStatus }>("/focus", { method: "PUT", body: JSON.stringify({ repositoryId }) }),
   act: (repositoryId: number, number: number, action: ActionName) =>
     request<{ ok: true; detail: string }>(`/pull-requests/${repositoryId}/${number}/${action}`, {
       method: "POST",

@@ -316,6 +316,25 @@ asking the provider, and when the branch tip in the mirror descends from the
 head the API reported, the tip is used. A branch that moved somewhere unrelated,
 or one that is not in the mirror (a fork), keeps what the API said.
 
+**Only the repository in focus is refreshed.** Refreshing every repository on
+every round made the cost grow with the number of repositories, and with the
+screen locked while a round runs that cost is paid in waiting. So the Queue
+screen always has exactly one repository selected — the first one by default,
+no "all" option — and tells the server through `PUT /focus`. The poller
+refreshes that repository and nothing else.
+
+Focus is cleared when the Queue screen is left and when the last browser
+connection closes, so the timer does nothing while nobody is looking at the
+queue, and changes made in Settings (switching repositories on and off) never
+trigger a refresh.
+
+Selecting a repository refreshes it only when its last refresh is older than the
+interval; otherwise switching back and forth would cost a round every time.
+
+Focus is a single value on the server. With one person using the app that is
+the point; two tabs on different repositories would steal it from each other,
+which is accepted.
+
 **The interval is a setting, 5 minutes by default**, stored in the `setting` table and
 changeable from the screen without a restart. It is bounded to 15 s – 1 h: each
 round costs one listing per repository plus one call per pull request that left

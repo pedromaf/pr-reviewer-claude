@@ -10,7 +10,6 @@ import {
   Menu,
   Popconfirm,
   Segmented,
-  Select,
   Space,
   Spin,
   Table,
@@ -24,7 +23,6 @@ import {
   HistoryOutlined,
   MoonOutlined,
   PoweroffOutlined,
-  ReloadOutlined,
   SettingOutlined,
   SunOutlined,
   UnorderedListOutlined,
@@ -47,7 +45,8 @@ import {
   type MessageKey,
 } from "./i18n.ts";
 import { Notices } from "./Notices.tsx";
-import { Queue, QueueSummary } from "./Queue.tsx";
+import { Queue } from "./Queue.tsx";
+import { QueueToolbar } from "./QueueToolbar.tsx";
 import { Settings } from "./Settings.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
@@ -100,7 +99,7 @@ function Shell(): ReactElement {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
-  const [selected, setSelected] = useState<string | undefined>();
+  const [selected, setSelected] = useState<number | undefined>();
   const [status, setStatus] = useState<PollerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,6 +133,24 @@ function Shell(): ReactElement {
     });
     return () => source.close();
   }, [load]);
+
+  const activeRepositories = useMemo(
+    () => repositories.filter((repository) => repository.active),
+    [repositories],
+  );
+
+  useEffect(() => {
+    if (activeRepositories.some((repository) => repository.id === selected)) return;
+    setSelected(activeRepositories[0]?.id);
+  }, [activeRepositories, selected]);
+
+  useEffect(() => {
+    if (stopped) return;
+    const focus = view === "queue" && selected !== undefined ? selected : null;
+    api.focus(focus).catch((cause: unknown) => {
+      message.error(cause instanceof Error ? cause.message : String(cause));
+    });
+  }, [view, selected, stopped, message]);
 
   const refresh = async (): Promise<void> => {
     setBusy(true);
@@ -170,10 +187,7 @@ function Shell(): ReactElement {
     message.success(t("quitDone"));
   };
 
-  const visibleItems =
-    selected === undefined ? items : items.filter((item) => item.repository === selected);
-  const visibleEvents =
-    selected === undefined ? events : events.filter((event) => event.repository === selected);
+  const visibleItems = items.filter((item) => item.repositoryId === selected);
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -217,30 +231,8 @@ function Shell(): ReactElement {
             zIndex: 10,
           }}
         >
-          <Flex justify="space-between" align="center" style={{ height: "100%" }} gap={12}>
-            <Space size="middle">
-              <QueueSummary items={visibleItems} />
-              <Select
-                allowClear
-                size="small"
-                style={{ minWidth: 210 }}
-                placeholder={t("allRepositories")}
-                value={selected}
-                onChange={(value?: string) => setSelected(value)}
-                options={repositories.filter((repository) => repository.active).map((repository) => ({
-                  value: repository.name,
-                  label: repository.name,
-                }))}
-              />
-            </Space>
-
+          <Flex justify="flex-end" align="center" style={{ height: "100%" }} gap={12}>
             <Space size={6}>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t("lastRun")}:{" "}
-                {status === null || status.lastRunAt === null
-                  ? t("never")
-                  : new Date(status.lastRunAt).toLocaleTimeString()}
-              </Typography.Text>
               <Segmented
                 size="small"
                 value={locale}
@@ -256,15 +248,6 @@ function Shell(): ReactElement {
                   type="text"
                   icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
                   onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
-                />
-              </Tooltip>
-              <Tooltip title={t("refresh")}>
-                <Button
-                  size="small"
-                  type="text"
-                  icon={<ReloadOutlined />}
-                  loading={busy}
-                  onClick={() => void refresh()}
                 />
               </Tooltip>
               <Popconfirm
@@ -284,13 +267,28 @@ function Shell(): ReactElement {
           {stopped ? (
             <Empty description={t("quitDone")} />
           ) : view === "queue" ? (
-            <Queue items={visibleItems} error={error} onAction={act} />
+            <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+              <QueueToolbar
+                repositories={activeRepositories}
+                selected={selected}
+                onSelect={setSelected}
+                items={visibleItems}
+                lastRunAt={status?.lastRunAt ?? null}
+                refreshing={busy || status?.busy === true}
+                onRefresh={() => void refresh()}
+              />
+              {activeRepositories.length === 0 ? (
+                <Empty description={t("emptyRepositories")} />
+              ) : (
+                <Queue items={visibleItems} error={error} onAction={act} />
+              )}
+            </Space>
           ) : view === "notices" ? (
-            <Notices items={visibleItems} />
+            <Notices items={items} />
           ) : view === "activity" ? (
-            <Activity events={visibleEvents} />
+            <Activity events={events} />
           ) : (
-            <Settings onChanged={() => void refresh()} />
+            <Settings onChanged={() => void load()} />
           )}
         </Layout.Content>
       </Layout>
