@@ -30,6 +30,7 @@ import {
 } from "./api.ts";
 import { useTranslate, type Translate } from "./i18n.ts";
 import { DeleteRepositoryModal } from "./DeleteRepositoryModal.tsx";
+import { AgentSettings } from "./AgentSettings.tsx";
 import { RefreshSettings } from "./RefreshSettings.tsx";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
@@ -291,6 +292,8 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
       </Card>
 
       <RefreshSettings />
+
+      <AgentSettings />
 
       <DeleteRepositoryModal
         repository={deleting}

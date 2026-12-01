@@ -226,6 +226,36 @@ export type PullRequestPage = {
   events: ActivityEvent[];
 };
 
+export type AgentSettings = {
+  binary: string;
+  model: string;
+  effort: string;
+  timeoutMinutes: number;
+  rehearsal: boolean;
+};
+
+export type AgentOptions = {
+  models: string[];
+  efforts: string[];
+  timeoutMinutes: { min: number; max: number };
+};
+
+export type AgentProblem = "binary_missing" | "binary_unusable" | "not_logged_in" | "not_subscription" | "login_expiring";
+
+export type AgentCheck = {
+  binary: { path: string; source: "setting" | "path" | "vscode" } | null;
+  version: string | null;
+  auth: {
+    loggedIn: boolean;
+    method: string | null;
+    subscription: boolean;
+    organization: string | null;
+    plan: string | null;
+    expiresAt: string | null;
+  } | null;
+  problems: AgentProblem[];
+};
+
 export type SyncResult = { number: number; ok: boolean; detail: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -289,6 +319,10 @@ export const api = {
   deleteRepository: (id: number, confirm: string) =>
     request<unknown>(`/repositories/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
   rules: () => request<Rules>("/rules"),
+  agent: () => request<{ settings: AgentSettings; options: AgentOptions }>("/agent"),
+  saveAgent: (changes: Partial<AgentSettings>) =>
+    request<AgentSettings>("/agent", { method: "PUT", body: JSON.stringify(changes) }),
+  checkAgent: () => request<AgentCheck>("/agent/check"),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {
       method: "PUT",

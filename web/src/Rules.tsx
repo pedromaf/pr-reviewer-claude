@@ -35,6 +35,7 @@ import {
   type Rules as RulesData,
 } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
+import { NumberField } from "./NumberField.tsx";
 
 const ANY_BRANCH = "";
 const NO_LIMIT = 0;
@@ -226,47 +227,6 @@ function RuleRow({ label, hint, children }: { label: string; hint: string; child
       </Flex>
       {children}
     </Flex>
-  );
-}
-
-function NumberField({
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  value: number | undefined;
-  min: number;
-  max: number;
-  onCommit: (value: number) => void;
-}): ReactElement {
-  const { t } = useTranslate();
-  const { message } = AntApp.useApp();
-  const [text, setText] = useState(value === undefined ? "" : String(value));
-
-  useEffect(() => {
-    setText(value === undefined ? "" : String(value));
-  }, [value]);
-
-  const commit = (): void => {
-    const next = Number.parseInt(text, 10);
-    if (text === "" || Number.isNaN(next) || next < min || next > max) {
-      if (text !== "") message.warning(t("numberOutOfRange", { min, max }));
-      setText(value === undefined ? "" : String(value));
-      return;
-    }
-    if (next !== value) onCommit(next);
-  };
-
-  return (
-    <Input
-      style={{ width: 240 }}
-      inputMode="numeric"
-      value={text}
-      onChange={(event) => setText(event.target.value.replace(/\D/g, ""))}
-      onBlur={commit}
-      onPressEnter={commit}
-    />
   );
 }
 
