@@ -136,6 +136,7 @@ export function Queue({
                 columns={columns(t, token.colorTextTertiary, onAction)}
                 pagination={false}
                 size="small"
+                scroll={{ x: 1290 }}
               />
             ),
           }))}
@@ -160,7 +161,11 @@ function columns(
           <Typography.Link href={item.url} target="_blank" rel="noreferrer" strong>
             {item.repository} #{item.number}
           </Typography.Link>
-          <Typography.Text style={{ fontSize: 12, color: muted }}>
+          <Typography.Text style={{ fontSize: 12 }}>{item.author}</Typography.Text>
+          <Typography.Text
+            style={{ fontSize: 12, color: muted }}
+            ellipsis={{ tooltip: `${item.sourceBranch} → ${item.targetBranch}` }}
+          >
             {item.sourceBranch} → {item.targetBranch}
           </Typography.Text>
         </Flex>
@@ -169,17 +174,13 @@ function columns(
     {
       title: t("columnTitle"),
       dataIndex: "title",
-      render: (_value, item) => (
-        <Flex vertical gap={2}>
-          <Typography.Text>{item.title}</Typography.Text>
-          <Typography.Text style={{ fontSize: 12, color: muted }}>{item.author}</Typography.Text>
-        </Flex>
-      ),
+      minWidth: 320,
+      render: (_value, item) => <Typography.Text>{item.title}</Typography.Text>,
     },
     {
       title: t("columnWaitingOn"),
       dataIndex: ["classification", "waitingOn"],
-      width: 240,
+      width: 210,
       render: (_value, item) => (
         <Flex vertical gap={2}>
           <Typography.Text>{t(WAITING_LABEL[item.classification.waitingOn])}</Typography.Text>
@@ -192,19 +193,19 @@ function columns(
     {
       title: t("columnGit"),
       dataIndex: "conflict",
-      width: 190,
+      width: 150,
       render: (_value, item) => <GitState item={item} t={t} muted={muted} />,
     },
     {
       title: t("reviewers"),
       dataIndex: "reviewers",
-      width: 190,
+      width: 120,
       render: (_value, item) => <Reviewers item={item} t={t} />,
     },
     {
       title: "",
       key: "actions",
-      width: 300,
+      width: 260,
       render: (_value, item) => <Actions item={item} t={t} onAction={onAction} />,
     },
   ];
