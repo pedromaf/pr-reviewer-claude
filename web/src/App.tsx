@@ -14,7 +14,6 @@ import {
   Spin,
   Table,
   Tag,
-  Tooltip,
   Typography,
   theme,
 } from "antd";
@@ -232,9 +231,8 @@ function Shell(): ReactElement {
           }}
         >
           <Flex justify="flex-end" align="center" style={{ height: "100%" }} gap={12}>
-            <Space size={6}>
+            <Space size={10}>
               <Segmented
-                size="small"
                 value={locale}
                 onChange={(value) => setLocale(value as Locale)}
                 options={[
@@ -242,22 +240,20 @@ function Shell(): ReactElement {
                   { label: "EN", value: "en" },
                 ]}
               />
-              <Tooltip title={t("theme")}>
-                <Button
-                  size="small"
-                  type="text"
-                  icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
-                  onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
-                />
-              </Tooltip>
+              <Button
+                icon={themeName === "dark" ? <MoonOutlined /> : <SunOutlined />}
+                onClick={() => setTheme(themeName === "dark" ? "light" : "dark")}
+              >
+                {t("theme")}
+              </Button>
               <Popconfirm
                 title={t("quitConfirm")}
                 onConfirm={() => void quit()}
                 okButtonProps={{ danger: true }}
               >
-                <Tooltip title={t("quit")}>
-                  <Button size="small" type="text" danger icon={<PoweroffOutlined />} />
-                </Tooltip>
+                <Button danger icon={<PoweroffOutlined />}>
+                  {t("quit")}
+                </Button>
               </Popconfirm>
             </Space>
           </Flex>
