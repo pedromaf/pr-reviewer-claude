@@ -43,9 +43,10 @@ import {
   storedLocale,
   useTranslate,
   type Locale,
-  type MessageKey,
 } from "./i18n.ts";
+import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Notices } from "./Notices.tsx";
+import { PullRequestPage } from "./PullRequestPage.tsx";
 import { Queue } from "./Queue.tsx";
 import { QueueToolbar } from "./QueueToolbar.tsx";
 import { Rules } from "./Rules.tsx";
@@ -99,6 +100,7 @@ function Shell(): ReactElement {
   const { message } = AntApp.useApp();
 
   const [view, setView] = useState<View>("reviews");
+  const [opened, setOpened] = useState<{ repositoryId: number; number: number } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [events, setEvents] = useState<ActivityEvent[]>([]);
@@ -150,11 +152,12 @@ function Shell(): ReactElement {
 
   useEffect(() => {
     if (stopped) return;
-    const focus = QUEUE_VIEWS.includes(view) && selected !== undefined ? selected : null;
+    const focus =
+      opened !== null ? opened.repositoryId : QUEUE_VIEWS.includes(view) && selected !== undefined ? selected : null;
     api.focus(focus).catch((cause: unknown) => {
       message.error(cause instanceof Error ? cause.message : String(cause));
     });
-  }, [view, selected, stopped, message]);
+  }, [view, selected, opened, stopped, message]);
 
   const refresh = async (): Promise<void> => {
     setBusy(true);
@@ -166,13 +169,15 @@ function Shell(): ReactElement {
     }
   };
 
-  const act = async (item: QueueItem, action: ActionName): Promise<void> => {
+  const act = async (repositoryId: number, number: number, action: ActionName): Promise<boolean> => {
     setActing(true);
     try {
-      await api.act(item.repositoryId, item.number, action);
+      await api.act(repositoryId, number, action);
       await load();
+      return true;
     } catch (cause) {
       message.error(cause instanceof Error ? cause.message : String(cause));
+      return false;
     } finally {
       setActing(false);
     }
@@ -231,7 +236,10 @@ function Shell(): ReactElement {
           mode="inline"
           theme={themeName === "dark" ? "dark" : "light"}
           selectedKeys={[view]}
-          onClick={(event) => setView(event.key as View)}
+          onClick={(event) => {
+            setOpened(null);
+            setView(event.key as View);
+          }}
           items={[
             { key: "reviews", icon: <AuditOutlined />, label: t("tabReviews") },
             { key: "mine", icon: <PullRequestOutlined />, label: t("tabMine") },
@@ -286,6 +294,15 @@ function Shell(): ReactElement {
         <Layout.Content style={{ padding: 20 }}>
           {stopped ? (
             <Empty description={t("quitDone")} />
+          ) : opened !== null ? (
+            <PullRequestPage
+              key={`${opened.repositoryId}#${opened.number}`}
+              repositoryId={opened.repositoryId}
+              number={opened.number}
+              version={status?.lastRunAt ?? null}
+              onBack={() => setOpened(null)}
+              onAct={act}
+            />
           ) : QUEUE_VIEWS.includes(view) ? (
             <Space direction="vertical" size="middle" style={{ width: "100%" }}>
               <QueueToolbar
@@ -307,7 +324,7 @@ function Shell(): ReactElement {
                   items={visibleItems.filter((item) => (item.classification.state === "mine") === (view === "mine"))}
                   error={error}
                   emptyText={t(view === "mine" ? "emptyMine" : "emptyReviews")}
-                  onAction={act}
+                  onOpen={(item) => setOpened({ repositoryId: item.repositoryId, number: item.number })}
                 />
               )}
             </Space>
@@ -325,27 +342,6 @@ function Shell(): ReactElement {
     </Layout>
   );
 }
-
-const EVENT_LABEL: Record<string, MessageKey> = {
-  discovered: "eventDiscovered",
-  head_changed: "eventHeadChanged",
-  departed: "eventDeparted",
-  approve: "eventApproved",
-  request_changes: "eventChangesRequested",
-  clear_verdict: "eventVerdictCleared",
-  merged: "eventMerged",
-  synced: "eventSynced",
-};
-
-const EVENT_COLOR: Record<string, string> = {
-  approve: "green",
-  merged: "green",
-  request_changes: "orange",
-  departed: "default",
-  synced: "blue",
-  head_changed: "purple",
-  discovered: "cyan",
-};
 
 function Activity({ events }: { events: ActivityEvent[] }): ReactElement {
   const { t } = useTranslate();

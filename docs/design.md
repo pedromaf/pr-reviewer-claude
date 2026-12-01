@@ -269,6 +269,40 @@ Deleting a repository or a connection deletes its rules in the same
 transaction; `scope_id` has no foreign key because the table once pointed at
 more than one kind of scope.
 
+## The pull request page
+
+The queue is an index, not a control panel: a row has no action buttons, and
+clicking it opens the pull request's own page. Approve and request changes are
+gone from the screen on purpose — verdicts belong to the reviewer agent and to
+the decisions it hands back; the endpoints stay for that. The page keeps only
+**Sync** and **Merge**, each disabled with the gate's reason when it may not
+run, and asks for confirmation before acting.
+
+The page reads the provider live when it opens (description, participants with
+their role, comments in threads, tasks, commits, builds, changed files), joins
+it with what the app knows (classification, gates, merge check, approvals
+against the repository's minimum, our own events), and refetches after each
+refresh or action. Nothing of it is stored: it lives on the provider.
+
+**Only the code a comment points at.** There is no diff view. An inline comment
+carries a few lines ending on the line it is about, taken from the local mirror
+with no network call: from the pull request's diff (merge base to head) when
+the line is in a changed hunk, otherwise from the file itself, because Bitbucket
+lets a reviewer comment on any line of an expanded diff and most real comments
+turned out to sit outside the hunks. A line the file no longer has is marked
+outdated instead of guessed.
+
+**What the token cannot read is hidden, not broken.** Everything beyond the
+pull request itself is optional. Each optional section is fetched on its own;
+a 401 or 403 drops that section from the page and records which scopes the
+provider said were missing (Bitbucket names them in the error body), so the
+connection screen can tell what to add. Only the scopes the app needs to work —
+reading repositories and pull requests, writing pull requests — are mandatory.
+
+Markdown from descriptions and comments is rendered with `react-markdown`,
+which escapes embedded HTML: the text is written by whoever opened the pull
+request.
+
 ## Agent work
 
 Tasks that need judgement — reviewing a diff, addressing requested changes,

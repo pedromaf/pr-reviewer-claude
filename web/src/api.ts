@@ -50,6 +50,8 @@ export type QueueItem = {
   commitsBehind: number | null;
   checkedAt: string | null;
   openComments: number;
+  approvals: number;
+  policies: Policies;
   classification: Classification;
   actions: Record<ActionName, Gate>;
 };
@@ -161,6 +163,53 @@ export type Rules = {
   instructions: Instruction[];
 };
 
+export type Identity = { ref: string; name: string | null };
+
+export type SnippetLine = {
+  kind: "context" | "added" | "removed";
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+};
+
+export type PageComment = {
+  id: string;
+  parentId: string | null;
+  author: Identity;
+  body: string;
+  createdAt: string;
+  updatedAt: string | null;
+  inline: { path: string; from: number | null; to: number | null; outdated: boolean } | null;
+  resolved: boolean;
+  snippet: SnippetLine[] | null;
+};
+
+export type PullRequestPage = {
+  item: QueueItem;
+  detail: {
+    description: string;
+    participants: {
+      user: Identity;
+      role: "reviewer" | "participant";
+      verdict: "approved" | "changes_requested" | null;
+      participatedAt: string | null;
+    }[];
+    comments: PageComment[];
+    tasks: { id: string; body: string; resolved: boolean; author: Identity }[];
+    commits: { hash: string; message: string; author: string; date: string }[];
+    builds: { name: string; state: "successful" | "failed" | "in_progress" | "stopped"; url: string | null; updatedAt: string | null }[];
+    files: {
+      path: string;
+      oldPath: string | null;
+      status: "added" | "removed" | "modified" | "renamed";
+      linesAdded: number;
+      linesRemoved: number;
+    }[];
+    unavailable: { section: "comments" | "tasks" | "commits" | "builds" | "files"; scopes: string[] }[];
+  };
+  events: ActivityEvent[];
+};
+
 export type SyncResult = { number: number; ok: boolean; detail: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -182,6 +231,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
+  pullRequest: (repositoryId: number, number: number) =>
+    request<PullRequestPage>(`/pull-requests/${repositoryId}/${number}`),
   events: () => request<{ events: ActivityEvent[] }>("/events"),
   refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
   focus: (repositoryId: number | null) =>

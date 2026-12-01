@@ -1,7 +1,13 @@
 import {
   ProviderError,
+  type BuildState,
+  type ChangedFile,
   type Credentials,
+  type DetailComment,
+  type DetailSection,
   type Identity,
+  type PullRequestDetail,
+  type UnavailableSection,
   type MergeOptions,
   type Provider,
   type ProviderOptions,
@@ -174,6 +180,71 @@ export class BitbucketProvider implements Provider {
     return values.filter((value) => value.deleted !== true).map((value) => toComment(value));
   }
 
+  async pullRequestDetail(repository: string, number: number): Promise<PullRequestDetail | null> {
+    const base = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}`;
+
+    let raw: RawPullRequestDetail;
+    try {
+      raw = await this.#get<RawPullRequestDetail>(base);
+    } catch (error) {
+      if (error instanceof ProviderError && error.isNotFound) return null;
+      throw error;
+    }
+
+    const unavailable: UnavailableSection[] = [];
+    const optional = async <T>(section: DetailSection, path: string): Promise<T[]> => {
+      try {
+        return await this.#paginate<T>(path);
+      } catch (error) {
+        if (error instanceof ProviderError && (error.isForbidden || error.isUnauthorized)) {
+          unavailable.push({ section, scopes: error.requiredScopes });
+          return [];
+        }
+        throw error;
+      }
+    };
+
+    const [comments, tasks, commits, builds, files] = await Promise.all([
+      optional<RawDetailComment>("comments", `${base}/comments?pagelen=100`),
+      optional<RawTask>("tasks", `${base}/tasks?pagelen=100`),
+      optional<RawCommit>("commits", `${base}/commits?pagelen=100`),
+      optional<RawStatus>("builds", `${base}/statuses?pagelen=100`),
+      optional<RawDiffStat>("files", `${base}/diffstat?pagelen=500`),
+    ]);
+
+    return {
+      pullRequest: toPullRequest(raw),
+      description: raw.description ?? raw.summary?.raw ?? "",
+      participants: (raw.participants ?? []).map((participant) => ({
+        user: toIdentity(participant.user),
+        role: participant.role === "REVIEWER" ? "reviewer" : "participant",
+        verdict: toVerdict(participant.state),
+        participatedAt: participant.participated_on ?? null,
+      })),
+      comments: comments.filter((comment) => comment.deleted !== true).map((comment) => toDetailComment(comment)),
+      tasks: tasks.map((task) => ({
+        id: String(task.id ?? ""),
+        body: task.content?.raw ?? "",
+        resolved: task.state === "RESOLVED",
+        author: toIdentity(task.creator),
+      })),
+      commits: commits.map((commit) => ({
+        hash: commit.hash ?? "",
+        message: commit.message ?? "",
+        author: commit.author?.user?.display_name ?? authorName(commit.author?.raw),
+        date: commit.date ?? "",
+      })),
+      builds: builds.map((status) => ({
+        name: status.name ?? status.key ?? "",
+        state: toBuildState(status.state),
+        url: status.url ?? null,
+        updatedAt: status.updated_on ?? null,
+      })),
+      files: files.map((file) => toChangedFile(file)),
+      unavailable,
+    };
+  }
+
   async setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void> {
     const base = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}`;
 
@@ -259,6 +330,7 @@ export class BitbucketProvider implements Provider {
         `${response.status} ${response.statusText} for ${redact(url)}`,
         response.status,
         redact(url),
+        await requiredScopes(response),
       );
     }
 
@@ -290,6 +362,54 @@ type RawPullRequest = {
   destination?: { branch?: { name?: string } };
   links?: { html?: { href?: string } };
   participants?: RawParticipant[];
+};
+
+type RawPullRequestDetail = Omit<RawPullRequest, "participants"> & {
+  description?: string;
+  summary?: { raw?: string };
+  participants?: (RawParticipant & { role?: string })[];
+};
+
+type RawDetailComment = {
+  id?: number;
+  deleted?: boolean;
+  content?: { raw?: string };
+  created_on?: string;
+  updated_on?: string | null;
+  user?: RawUser;
+  parent?: { id?: number };
+  inline?: { path?: string; from?: number | null; to?: number | null; outdated?: boolean };
+  resolution?: unknown;
+};
+
+type RawTask = {
+  id?: number;
+  content?: { raw?: string };
+  state?: string;
+  creator?: RawUser;
+};
+
+type RawCommit = {
+  hash?: string;
+  message?: string;
+  date?: string;
+  author?: { raw?: string; user?: RawUser };
+};
+
+type RawStatus = {
+  key?: string;
+  name?: string;
+  state?: string;
+  url?: string;
+  updated_on?: string;
+};
+
+type RawDiffStat = {
+  status?: string;
+  lines_added?: number;
+  lines_removed?: number;
+  old?: { path?: string } | null;
+  new?: { path?: string } | null;
 };
 
 type RawComment = {
@@ -338,6 +458,61 @@ function toComment(raw: RawComment): ReviewComment {
   };
 }
 
+function toDetailComment(raw: RawDetailComment): DetailComment {
+  const inline = raw.inline;
+  return {
+    id: String(raw.id ?? ""),
+    parentId: raw.parent?.id === undefined ? null : String(raw.parent.id),
+    author: toIdentity(raw.user),
+    body: raw.content?.raw ?? "",
+    createdAt: raw.created_on ?? "",
+    updatedAt: raw.updated_on ?? null,
+    inline:
+      inline?.path === undefined
+        ? null
+        : {
+            path: inline.path,
+            from: typeof inline.from === "number" ? inline.from : null,
+            to: typeof inline.to === "number" ? inline.to : null,
+            outdated: inline.outdated === true,
+          },
+    resolved: raw.resolution !== undefined && raw.resolution !== null,
+  };
+}
+
+function toBuildState(raw: string | undefined): BuildState {
+  switch (raw) {
+    case "SUCCESSFUL":
+      return "successful";
+    case "FAILED":
+      return "failed";
+    case "STOPPED":
+      return "stopped";
+    default:
+      return "in_progress";
+  }
+}
+
+function toChangedFile(raw: RawDiffStat): ChangedFile {
+  const status =
+    raw.status === "added" || raw.status === "removed" || raw.status === "renamed" ? raw.status : "modified";
+  const path = raw.new?.path ?? raw.old?.path ?? "";
+  const oldPath = raw.old?.path ?? null;
+  return {
+    path,
+    oldPath: status === "renamed" && oldPath !== path ? oldPath : null,
+    status,
+    linesAdded: raw.lines_added ?? 0,
+    linesRemoved: raw.lines_removed ?? 0,
+  };
+}
+
+function authorName(raw: string | undefined): string {
+  if (raw === undefined) return "";
+  const bracket = raw.indexOf("<");
+  return (bracket < 0 ? raw : raw.slice(0, bracket)).trim();
+}
+
 function toIdentity(raw: RawUser | undefined): Identity {
   return { ref: raw?.account_id ?? "", name: raw?.display_name ?? null };
 }
@@ -362,6 +537,17 @@ function toVerdict(raw: string | null | undefined): Verdict | null {
       return "changes_requested";
     default:
       return null;
+  }
+}
+
+async function requiredScopes(response: Response): Promise<string[]> {
+  if (response.status !== 401 && response.status !== 403) return [];
+  try {
+    const body = (await response.json()) as { error?: { detail?: { required?: unknown } } };
+    const required = body.error?.detail?.required;
+    return Array.isArray(required) ? required.filter((scope): scope is string => typeof scope === "string") : [];
+  } catch {
+    return [];
   }
 }
 

@@ -27,6 +27,7 @@ function fakeProvider(overrides: Partial<Provider> = {}): Provider {
     listOpenPullRequests: async () => [],
     getPullRequest: async () => null,
     listComments: async () => [],
+    pullRequestDetail: async () => null,
     setVerdict: async () => {},
     merge: async () => {},
     ...overrides,
@@ -539,5 +540,89 @@ describe("POST /repositories/:id/sync-all", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ results: [] });
+  });
+});
+
+describe("GET /pull-requests/:repositoryId/:number", () => {
+  function seedPullRequest(db: Database): number {
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch,
+                                 head, url, draft, state, created_at, seen_at)
+       VALUES (?, 7, 'Title', 'someone', 'feature', 'main', 'aaaa', 'http://x', 0, 'open', 'now', 'now')`,
+    ).run(repositoryId);
+    db.prepare("INSERT INTO event (repository_id, number, type, at, detail) VALUES (?, 7, 'synced', 'now', NULL)").run(
+      repositoryId,
+    );
+    return repositoryId;
+  }
+
+  const detail = (pullRequest: PullRequest) => ({
+    pullRequest,
+    description: "Body",
+    participants: [],
+    comments: [
+      {
+        id: "1",
+        parentId: null,
+        author: { ref: "r", name: "R" },
+        body: "Here",
+        createdAt: "now",
+        updatedAt: null,
+        inline: { path: "a.ts", from: null, to: 3, outdated: false },
+        resolved: false,
+      },
+    ],
+    tasks: [],
+    commits: [],
+    builds: [],
+    files: [],
+    unavailable: [],
+  });
+
+  it("joins what the app knows with what the provider says", async () => {
+    const pullRequest = { number: 7 } as PullRequest;
+    const { app, db } = build(fakeProvider({ pullRequestDetail: async () => detail(pullRequest) }));
+    const repositoryId = seedPullRequest(db);
+
+    const response = await app.request(`/pull-requests/${repositoryId}/7`);
+    const body = (await response.json()) as {
+      item: { number: number; classification: { state: string } };
+      detail: { description: string; comments: { snippet: unknown }[] };
+      events: { type: string }[];
+    };
+
+    expect(response.status).toBe(200);
+    expect(body.item).toMatchObject({ number: 7, classification: { state: "awaiting_review" } });
+    expect(body.detail.description).toBe("Body");
+    expect(body.detail.comments[0]!.snippet).toBeNull();
+    expect(body.events.map((event) => event.type)).toEqual(["synced"]);
+  });
+
+  it("says so when the app does not know the pull request", async () => {
+    const { app } = build();
+
+    expect((await app.request("/pull-requests/1/7")).status).toBe(404);
+  });
+
+  it("says so when the provider no longer has it", async () => {
+    const { app, db } = build(fakeProvider({ pullRequestDetail: async () => null }));
+    const repositoryId = seedPullRequest(db);
+
+    expect((await app.request(`/pull-requests/${repositoryId}/7`)).status).toBe(404);
+  });
+
+  it("reports a provider failure as such", async () => {
+    const { app, db } = build(
+      fakeProvider({
+        pullRequestDetail: async () => {
+          throw new ProviderError("boom", 500, "u");
+        },
+      }),
+    );
+    const repositoryId = seedPullRequest(db);
+
+    expect((await app.request(`/pull-requests/${repositoryId}/7`)).status).toBe(502);
   });
 });

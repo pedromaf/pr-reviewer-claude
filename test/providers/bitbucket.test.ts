@@ -15,7 +15,8 @@ function providerWith(routes: Record<string, Route>, seen: string[] = []) {
     }
     const status = route.status ?? 200;
     if (status >= 400) {
-      return new Response("error", { status, statusText: "Error" });
+      const body = route.body === undefined ? "error" : JSON.stringify(route.body);
+      return new Response(body, { status, statusText: "Error" });
     }
     return new Response(JSON.stringify(route.body ?? {}), {
       status,
@@ -298,5 +299,107 @@ describe("listComments", () => {
     });
 
     expect((await provider.listComments("app", 42))[0]!.line).toBeNull();
+  });
+});
+
+describe("pullRequestDetail", () => {
+  const pr = `${BASE}/repositories/acme/app/pullrequests/42`;
+
+  function full(): Record<string, Route> {
+    return {
+      [pr]: {
+        body: {
+          id: 42,
+          title: "Add search",
+          state: "OPEN",
+          description: "Adds **search**.",
+          source: { branch: { name: "feature/search" }, commit: { hash: "abc123" } },
+          destination: { branch: { name: "main" } },
+          author: { account_id: "u:author", display_name: "Author" },
+          participants: [
+            { user: { account_id: "u:r", display_name: "Reviewer" }, role: "REVIEWER", state: "approved", participated_on: "2026-12-01T10:00:00Z" },
+            { user: { account_id: "u:p", display_name: "Passer-by" }, role: "PARTICIPANT", state: null, participated_on: "2026-12-01T09:00:00Z" },
+          ],
+        },
+      },
+      [`${pr}/comments?pagelen=100`]: {
+        body: {
+          values: [
+            { id: 1, content: { raw: "Why?" }, user: { account_id: "u:r" }, created_on: "c1", inline: { path: "src/a.ts", to: 7, from: null }, resolution: { type: "resolved" } },
+            { id: 2, content: { raw: "Because." }, user: { account_id: "u:author" }, created_on: "c2", parent: { id: 1 } },
+            { id: 3, deleted: true, content: { raw: "" }, created_on: "c3" },
+          ],
+        },
+      },
+      [`${pr}/tasks?pagelen=100`]: {
+        body: { values: [{ id: 9, content: { raw: "Rename it" }, state: "RESOLVED", creator: { account_id: "u:r" } }] },
+      },
+      [`${pr}/commits?pagelen=100`]: {
+        body: { values: [{ hash: "abc123", message: "Add search\n\nDetails", date: "d1", author: { raw: "Author <a@example.test>" } }] },
+      },
+      [`${pr}/statuses?pagelen=100`]: {
+        body: { values: [{ key: "ci", name: "Pipeline", state: "FAILED", url: "https://ci.example.test/1" }] },
+      },
+      [`${pr}/diffstat?pagelen=500`]: {
+        body: {
+          values: [
+            { status: "modified", lines_added: 3, lines_removed: 1, old: { path: "src/a.ts" }, new: { path: "src/a.ts" } },
+            { status: "renamed", lines_added: 0, lines_removed: 0, old: { path: "src/b.ts" }, new: { path: "src/c.ts" } },
+            { status: "removed", lines_added: 0, lines_removed: 9, old: { path: "src/d.ts" }, new: null },
+          ],
+        },
+      },
+    };
+  }
+
+  it("gathers what the pull request page shows", async () => {
+    const detail = (await providerWith(full()).pullRequestDetail("app", 42))!;
+
+    expect(detail.description).toBe("Adds **search**.");
+    expect(detail.participants.map((p) => [p.user.name, p.role, p.verdict])).toEqual([
+      ["Reviewer", "reviewer", "approved"],
+      ["Passer-by", "participant", null],
+    ]);
+    expect(detail.comments).toHaveLength(2);
+    expect(detail.comments[0]).toMatchObject({
+      id: "1",
+      parentId: null,
+      resolved: true,
+      inline: { path: "src/a.ts", to: 7, from: null, outdated: false },
+    });
+    expect(detail.comments[1]).toMatchObject({ id: "2", parentId: "1", inline: null, resolved: false });
+    expect(detail.tasks).toEqual([{ id: "9", body: "Rename it", resolved: true, author: { ref: "u:r", name: null } }]);
+    expect(detail.commits[0]).toMatchObject({ hash: "abc123", author: "Author" });
+    expect(detail.builds).toEqual([{ name: "Pipeline", state: "failed", url: "https://ci.example.test/1", updatedAt: null }]);
+    expect(detail.files).toEqual([
+      { path: "src/a.ts", oldPath: null, status: "modified", linesAdded: 3, linesRemoved: 1 },
+      { path: "src/c.ts", oldPath: "src/b.ts", status: "renamed", linesAdded: 0, linesRemoved: 0 },
+      { path: "src/d.ts", oldPath: null, status: "removed", linesAdded: 0, linesRemoved: 9 },
+    ]);
+  });
+
+  it("reports a pull request the provider no longer has", async () => {
+    expect(await providerWith({}).pullRequestDetail("app", 42)).toBeNull();
+  });
+
+  it("leaves out what the token may not read, and says which scopes it would need", async () => {
+    const routes = full();
+    routes[`${pr}/statuses?pagelen=100`] = {
+      status: 403,
+      body: { type: "error", error: { message: "lacks scopes", detail: { required: ["read:pipeline:bitbucket"] } } },
+    };
+
+    const detail = (await providerWith(routes).pullRequestDetail("app", 42))!;
+
+    expect(detail.builds).toEqual([]);
+    expect(detail.unavailable).toEqual([{ section: "builds", scopes: ["read:pipeline:bitbucket"] }]);
+    expect(detail.comments).toHaveLength(2);
+  });
+
+  it("still fails on an error that is not about scopes", async () => {
+    const routes = full();
+    routes[`${pr}/commits?pagelen=100`] = { status: 500 };
+
+    await expect(providerWith(routes).pullRequestDetail("app", 42)).rejects.toBeInstanceOf(ProviderError);
   });
 });

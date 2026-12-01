@@ -10,6 +10,7 @@ import {
   getConnectionToken,
   listConnections,
   listEvents,
+  listPullRequestEvents,
   listQueue,
   listRepositories,
   deleteRepository,
@@ -18,7 +19,8 @@ import {
   setConnectionToken,
   setRepositoryActive,
 } from "../db/store.ts";
-import { pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
+import { exists as mirrorExists, mirrorPath, pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
+import { anchorKey, loadSnippets, type Anchor, type SnippetLine } from "../git/snippet.ts";
 import { createProvider } from "../providers/factory.ts";
 import { ProviderError, type ProviderKind } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
@@ -156,6 +158,48 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       }
     }),
   );
+
+  api.get("/pull-requests/:repositoryId/:number", async (c) => {
+    const repositoryId = Number(c.req.param("repositoryId"));
+    const number = Number(c.req.param("number"));
+    const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
+    if (item === undefined) return c.json({ error: "Unknown pull request." }, 404);
+
+    const found = connectionWithToken(db, item.connectionId);
+    if (found === null) return c.json({ error: "Unknown connection." }, 404);
+
+    let detail;
+    try {
+      detail = await makeProvider(found.connection, found.token).pullRequestDetail(item.repository, number);
+    } catch (error) {
+      return c.json({ error: describe(error) }, 502);
+    }
+    if (detail === null) return c.json({ error: "The provider no longer has this pull request." }, 404);
+
+    const anchors = new Map<string, Anchor>();
+    for (const comment of detail.comments) {
+      const anchor = commentAnchor(comment.inline);
+      if (anchor !== null) anchors.set(comment.id, anchor);
+    }
+
+    const mirror = mirrorPath(config.dataDir, { connectionId: item.connectionId, repository: item.repository });
+    let snippets = new Map<string, SnippetLine[] | null>();
+    if (mirrorExists(mirror)) {
+      snippets = await loadSnippets(mirror, item.targetBranch, item.head, [...anchors.values()]).catch(() => snippets);
+    }
+
+    return c.json({
+      item,
+      detail: {
+        ...detail,
+        comments: detail.comments.map((comment) => {
+          const anchor = anchors.get(comment.id);
+          return { ...comment, snippet: anchor === undefined ? null : (snippets.get(anchorKey(anchor)) ?? null) };
+        }),
+      },
+      events: listPullRequestEvents(db, repositoryId, number),
+    });
+  });
 
   api.post("/pull-requests/:repositoryId/:number/:action", async (c) => {
     const repositoryId = Number(c.req.param("repositoryId"));
@@ -536,6 +580,13 @@ function connectionWithToken(
   const token = connection === undefined ? null : getConnectionToken(db, id);
   if (connection === undefined || token === null) return null;
   return { connection, token };
+}
+
+function commentAnchor(inline: { path: string; from: number | null; to: number | null } | null): Anchor | null {
+  if (inline === null) return null;
+  if (inline.to !== null) return { path: inline.path, line: inline.to, side: "new" };
+  if (inline.from !== null) return { path: inline.path, line: inline.from, side: "old" };
+  return null;
 }
 
 function repositoryById(db: Database, id: unknown): ReturnType<typeof listRepositories>[number] | null {

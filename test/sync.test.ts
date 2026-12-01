@@ -42,6 +42,10 @@ class FakeProvider implements Provider {
   }
   async setVerdict(): Promise<void> {}
   async merge(): Promise<void> {}
+
+  async pullRequestDetail(): Promise<null> {
+    return null;
+  }
   async listRepositories(): Promise<{ name: string; fullName: string }[]> {
     return [];
   }
