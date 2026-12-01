@@ -305,19 +305,63 @@ request.
 
 ## Agent work
 
-Tasks that need judgement — reviewing a diff, addressing requested changes,
-resolving a conflict — are delegated to the Claude Code CLI as a child process.
+Tasks that need judgement are delegated to the Claude Code CLI (`claude -p`) as
+a child process. The first and only one so far is reviewing someone else's
+pull request; working on my own pull requests is a different agent, with
+different risks, and will be designed on its own.
 
-**The agent gets no shell.** It reads and edits files; the application runs
-`git`, the test suite and API calls, and feeds results back. That is what keeps
-the agent inside its working directory, since file tools honour that boundary
-and shell commands do not.
+**Why the CLI and not the SDK.** The CLI logs in with the Claude subscription,
+the way it is used in the editor; the SDK documents only API keys. The app
+therefore never sees a credential: it finds the executable (a configured path,
+then the PATH, then the newest VS Code extension, compared by version number,
+not by spelling) and asks it `auth status --json`. Anything but a first-party
+`claude.ai` login — an API key in particular — refuses to run, so a review is
+never billed somewhere else. The child's environment is stripped of every
+variable that would switch billing (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_PROFILE`, `CLAUDE_CODE_USE_*`);
+`CLAUDE_CONFIG_DIR` is kept, or the login would not be found.
 
-Confinement therefore rests on: the data directory as the working directory,
-blocking reads and writes outside working directories, denying anything that
-would otherwise prompt, and disabling the shell and network tools outright.
-Repository mirrors are reachable as additional directories, which do not load
-hooks from the repositories themselves.
+**The reviewer reads, and that is all.** It gets `Read`, `Glob` and `Grep`, no
+shell, no editing, no network and no MCP server — the app already hands it the
+pull request, and it is the app that posts, approves and merges, through the
+rules. Giving it a provider's MCP would let a malicious pull request ask it to
+approve or merge around the gates; a tracker's MCP was considered and left out
+for now. The invocation (`src/agent/invocation.ts`):
+
+- `--restricted`: no code-running tools or WebFetch, user/project/local settings
+  ignored, file tools confined to the working directories.
+- `--safe-mode`: no CLAUDE.md, memory, skills, plugins' customisations, hooks or
+  MCP. The reviewer's conduct comes only from the repository's review
+  instructions, which is predictable and what the rules screen promises.
+- `--tools Read,Glob,Grep`, `--permission-mode dontAsk`,
+  `--permission-prompts none`: nothing can be approved at run time.
+- `--strict-mcp-config` with no config, `--disable-slash-commands`,
+  `--no-session-persistence`, an explicit `--session-id`.
+- `--json-schema`: the answer arrives as `structured_output` on the result.
+
+Arguments are passed as an array, never through a shell: PowerShell 5.1 mangles
+the quotes of a JSON argument.
+
+**The working directory is the pull request's checkout, never the data
+directory**, which holds the database and therefore the tokens. Context the
+review needs (the diff, the previous review) goes in a per-run folder added
+with `--add-dir`.
+
+**Trust, but check the session.** The first event of every run (`system/init`)
+lists the tools, the MCP servers and the credential source the session really
+got. The runner kills the run if there is any tool beyond the read-only set
+and `StructuredOutput`, any MCP server, or an API key source. A first live run
+confirmed exactly `Glob, Grep, Read, StructuredOutput`, no MCP server and
+`apiKeySource: none`.
+
+A run ends `done`, `failed` (an error result, or an exit with no result — the
+last stderr line, such as "Not logged in", is kept), `stopped` (on request),
+`timed_out` (the per-review limit) or `refused` (the init check). Stopping kills
+the whole process tree (`taskkill /T` on Windows).
+
+**Rehearsal** is on until switched off: a review runs in full and shows what it
+would post, approve or merge, without touching the provider. A comment posted
+under my name on a client's repository cannot be taken back.
 
 ## Schema notes
 

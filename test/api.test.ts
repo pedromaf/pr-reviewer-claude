@@ -626,3 +626,51 @@ describe("GET /pull-requests/:repositoryId/:number", () => {
     expect((await app.request(`/pull-requests/${repositoryId}/7`)).status).toBe(502);
   });
 });
+
+describe("agent settings", () => {
+  function put(app: Hono, body: unknown): Promise<Response> {
+    return Promise.resolve(
+      app.request("/agent", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    );
+  }
+
+  it("starts in rehearsal, with a strong model and a time limit", async () => {
+    const { app } = build();
+
+    const body = (await (await app.request("/agent")).json()) as { settings: Record<string, unknown> };
+
+    expect(body.settings).toEqual({ binary: "", model: "opus", effort: "high", timeoutMinutes: 15, rehearsal: true });
+  });
+
+  it("stores valid changes and refuses the rest whole", async () => {
+    const { app } = build();
+
+    expect((await put(app, { model: "sonnet", rehearsal: false, binary: "  C:/tools/claude.exe " })).status).toBe(200);
+    expect((await put(app, { model: "sonnet", effort: "extreme" })).status).toBe(400);
+    expect((await put(app, { timeoutMinutes: 0 })).status).toBe(400);
+    expect((await put(app, { surprise: true })).status).toBe(400);
+
+    const body = (await (await app.request("/agent")).json()) as { settings: Record<string, unknown> };
+    expect(body.settings).toMatchObject({ model: "sonnet", effort: "high", rehearsal: false, binary: "C:/tools/claude.exe" });
+  });
+
+  it("checks the agent with the configured binary", async () => {
+    const db = openDatabase(":memory:");
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh: async () => [] });
+    const seen: string[] = [];
+    const app = createApi({
+      db,
+      config: CONFIG,
+      poller,
+      agentCheck: async (binary) => {
+        seen.push(binary);
+        return { binary: null, version: null, auth: null, problems: ["binary_missing"] };
+      },
+    });
+
+    const body = (await (await app.request("/agent/check")).json()) as { problems: string[] };
+
+    expect(body.problems).toEqual(["binary_missing"]);
+    expect(seen).toEqual([""]);
+  });
+});
