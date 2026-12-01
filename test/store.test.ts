@@ -8,10 +8,12 @@ import {
   findRepository,
   getConnectionToken,
   listConnections,
+  listEvents,
   listQueue,
   listRepositories,
   recordMergeCheck,
   setConnectionToken,
+  setRepositoryActive,
 } from "../src/db/store.ts";
 
 const NOW = "2026-11-26T12:00:00.000Z";
@@ -258,6 +260,22 @@ describe("listQueue", () => {
     ).run(repositoryId, NOW, repositoryId, NOW);
 
     expect(listQueue(db)[0]!.openComments).toBe(1);
+  });
+
+  it("leaves out a repository that was switched off, and brings it back when switched on", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    db.prepare("INSERT INTO event (repository_id, number, type, at) VALUES (?, 1, 'discovered', ?)").run(
+      repositoryId,
+      NOW,
+    );
+
+    setRepositoryActive(db, repositoryId, false);
+    expect(listQueue(db)).toHaveLength(0);
+    expect(listEvents(db)).toHaveLength(0);
+
+    setRepositoryActive(db, repositoryId, true);
+    expect(listQueue(db)).toHaveLength(1);
+    expect(listEvents(db)).toHaveLength(1);
   });
 
   it("leaves out anything that is no longer open", () => {
