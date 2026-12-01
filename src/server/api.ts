@@ -175,12 +175,32 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     agentQueue?.cancel(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Nothing to cancel." }, 404),
   );
 
-  api.get("/pull-requests/:repositoryId/:number/agent", (c) => {
-    const run = latestRun(db, Number(c.req.param("repositoryId")), Number(c.req.param("number")));
+  api.get("/pull-requests/:repositoryId/:number/agent", async (c) => {
+    const repositoryId = Number(c.req.param("repositoryId"));
+    const number = Number(c.req.param("number"));
+    const run = latestRun(db, repositoryId, number);
+    const comments = run === null ? [] : runComments(db, run.id);
+
+    const anchors = new Map<number, Anchor>();
+    for (const comment of comments) {
+      if (comment.path !== null && comment.line !== null) anchors.set(comment.id, { path: comment.path, line: comment.line, side: "new" });
+    }
+    let snippets = new Map<string, SnippetLine[] | null>();
+    const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
+    if (run?.head != null && item !== undefined && anchors.size > 0) {
+      const mirror = mirrorPath(config.dataDir, { connectionId: item.connectionId, repository: item.repository });
+      if (mirrorExists(mirror)) {
+        snippets = await loadSnippets(mirror, item.targetBranch, run.head, [...anchors.values()]).catch(() => snippets);
+      }
+    }
+
     return c.json({
       run,
       events: run === null ? [] : runEvents(db, run.id),
-      comments: run === null ? [] : runComments(db, run.id),
+      comments: comments.map((comment) => {
+        const anchor = anchors.get(comment.id);
+        return { ...comment, snippet: anchor === undefined ? null : (snippets.get(anchorKey(anchor)) ?? null) };
+      }),
       queue: agentQueue?.snapshot() ?? { running: null, queued: [] },
     });
   });

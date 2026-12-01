@@ -300,6 +300,7 @@ export type AgentComment = {
   evidence: string;
   status: "kept" | "dropped" | "fixed" | "posted" | "failed";
   note: string | null;
+  snippet: SnippetLine[] | null;
 };
 
 export type PullRequestAgent = {

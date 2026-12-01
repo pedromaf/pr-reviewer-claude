@@ -4,6 +4,7 @@ import { CaretRightOutlined, StopOutlined } from "@ant-design/icons";
 
 import type { AgentComment, AgentRun, PullRequestAgent } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
+import { Snippet } from "./Snippet.tsx";
 
 const STATUS: Record<AgentRun["status"], { label: MessageKey; color: string }> = {
   queued: { label: "runQueued", color: "default" },
@@ -151,6 +152,11 @@ function CommentList({ title, comments, muted = false }: { title: string; commen
                   {t(COMMENT[comment.status].label)}
                 </Tag>
               </Flex>
+              {comment.snippet === null ? null : (
+                <div style={{ border: "1px solid var(--ant-color-border-secondary)", borderRadius: 6, overflow: "hidden" }}>
+                  <Snippet lines={comment.snippet} />
+                </div>
+              )}
               <Typography.Text style={{ whiteSpace: "pre-wrap" }}>{comment.body}</Typography.Text>
               {comment.note === null ? null : (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>

@@ -38,10 +38,10 @@ import {
   type PageComment,
   type PullRequestAgent,
   type PullRequestPage as PageData,
-  type SnippetLine,
 } from "./api.ts";
 import { AgentPanel, ReviewButton, agentPosition } from "./AgentPanel.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
+import { Snippet } from "./Snippet.tsx";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { GitState, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
 
@@ -630,30 +630,5 @@ function CommentBody({ comment, showResolved }: { comment: PageComment; showReso
       </Flex>
       <MarkdownText text={comment.body} />
     </Flex>
-  );
-}
-
-function Snippet({ lines }: { lines: SnippetLine[] }): ReactElement {
-  const { token } = theme.useToken();
-  const background = (kind: SnippetLine["kind"]): string | undefined =>
-    kind === "added" ? token.colorSuccessBg : kind === "removed" ? token.colorErrorBg : undefined;
-
-  return (
-    <div style={{ overflowX: "auto", fontFamily: "monospace", fontSize: 12, lineHeight: "18px" }}>
-      {lines.map((line, index) => (
-        <div key={index} style={{ display: "flex", background: background(line.kind), minWidth: "fit-content" }}>
-          <span style={{ width: 40, textAlign: "right", paddingInlineEnd: 6, color: token.colorTextQuaternary, flex: "none" }}>
-            {line.oldLine ?? ""}
-          </span>
-          <span style={{ width: 40, textAlign: "right", paddingInlineEnd: 6, color: token.colorTextQuaternary, flex: "none" }}>
-            {line.newLine ?? ""}
-          </span>
-          <span style={{ width: 14, flex: "none", color: token.colorTextTertiary }}>
-            {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}
-          </span>
-          <span style={{ whiteSpace: "pre", paddingInlineEnd: 10 }}>{line.text}</span>
-        </div>
-      ))}
-    </div>
   );
 }
