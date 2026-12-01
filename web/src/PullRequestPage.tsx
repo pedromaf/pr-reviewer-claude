@@ -18,7 +18,15 @@ import {
   Typography,
   theme,
 } from "antd";
-import { ArrowLeftOutlined, CheckCircleOutlined, ExportOutlined, MergeCellsOutlined, SyncOutlined } from "@ant-design/icons";
+import {
+  ArrowLeftOutlined,
+  CheckCircleOutlined,
+  DownOutlined,
+  ExportOutlined,
+  MergeCellsOutlined,
+  RightOutlined,
+  SyncOutlined,
+} from "@ant-design/icons";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -93,7 +101,7 @@ export function PullRequestPage({
     <Space direction="vertical" size="middle" style={{ width: "100%" }}>
       {error === null ? null : <Alert type="warning" showIcon message={error} />}
 
-      <Card size="small">
+      <Card size="small" style={{ position: "sticky", insetBlockStart: 64, zIndex: 9 }}>
         <Flex justify="space-between" align="start" gap={12} wrap>
           <Flex gap={12} align="start" style={{ minWidth: 0, flex: "1 1 420px" }}>
             {back}
@@ -146,22 +154,22 @@ export function PullRequestPage({
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Card size="small" title={t("prDescription")}>
+            <Section id="description" title={t("prDescription")}>
               {detail.description.trim() === "" ? (
                 <Typography.Text type="secondary">{t("noDescription")}</Typography.Text>
               ) : (
                 <MarkdownText text={detail.description} />
               )}
-            </Card>
+            </Section>
 
             {shown("comments") ? (
-              <Card size="small" title={`${t("prComments")} (${detail.comments.length})`}>
+              <Section id="comments" title={`${t("prComments")} (${detail.comments.length})`}>
                 <Comments comments={detail.comments} />
-              </Card>
+              </Section>
             ) : null}
 
             {shown("files") ? (
-            <Card size="small" title={`${t("prFiles")} (${detail.files.length})`}>
+            <Section id="files" title={`${t("prFiles")} (${detail.files.length})`}>
               <List
                 size="small"
                 dataSource={detail.files}
@@ -186,11 +194,11 @@ export function PullRequestPage({
                   </List.Item>
                 )}
               />
-            </Card>
+            </Section>
             ) : null}
 
             {shown("commits") ? (
-            <Card size="small" title={`${t("prCommits")} (${detail.commits.length})`}>
+            <Section id="commits" title={`${t("prCommits")} (${detail.commits.length})`}>
               <List
                 size="small"
                 dataSource={detail.commits}
@@ -208,14 +216,14 @@ export function PullRequestPage({
                   </List.Item>
                 )}
               />
-            </Card>
+            </Section>
             ) : null}
           </Space>
         </Col>
 
         <Col xs={24} xl={8}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Card size="small" title={t("prSituation")}>
+            <Section id="situation" title={t("prSituation")}>
               <Flex vertical gap={10}>
                 <Flex vertical gap={2}>
                   <Typography.Text>{t(WAITING_LABEL[item.classification.waitingOn])}</Typography.Text>
@@ -228,9 +236,9 @@ export function PullRequestPage({
                   {t("approvalsOf", { n: item.approvals, min: item.policies.minApprovals })}
                 </Typography.Text>
               </Flex>
-            </Card>
+            </Section>
 
-            <Card size="small" title={t("prParticipants")}>
+            <Section id="participants" title={t("prParticipants")}>
               <List
                 size="small"
                 dataSource={detail.participants}
@@ -256,10 +264,10 @@ export function PullRequestPage({
                   </List.Item>
                 )}
               />
-            </Card>
+            </Section>
 
             {shown("builds") ? (
-            <Card size="small" title={t("prBuilds")}>
+            <Section id="builds" title={t("prBuilds")}>
               {detail.builds.length === 0 ? (
                 <Typography.Text type="secondary">{t("noBuilds")}</Typography.Text>
               ) : (
@@ -280,11 +288,11 @@ export function PullRequestPage({
                   ))}
                 </Flex>
               )}
-            </Card>
+            </Section>
             ) : null}
 
             {shown("tasks") ? (
-            <Card size="small" title={t("prTasks")}>
+            <Section id="tasks" title={t("prTasks")}>
               {detail.tasks.length === 0 ? (
                 <Typography.Text type="secondary">{t("noTasks")}</Typography.Text>
               ) : (
@@ -301,10 +309,10 @@ export function PullRequestPage({
                   ))}
                 </Flex>
               )}
-            </Card>
+            </Section>
             ) : null}
 
-            <Card size="small" title={t("prTimeline")}>
+            <Section id="timeline" title={t("prTimeline")}>
               {page.events.length === 0 ? (
                 <Typography.Text type="secondary">{t("emptyActivity")}</Typography.Text>
               ) : (
@@ -327,11 +335,72 @@ export function PullRequestPage({
                   })}
                 />
               )}
-            </Card>
+            </Section>
           </Space>
         </Col>
       </Row>
     </Space>
+  );
+}
+
+const COLLAPSED_KEY = "pull-request-collapsed";
+
+function readCollapsed(): Set<string> {
+  try {
+    const stored = window.localStorage.getItem(COLLAPSED_KEY);
+    const parsed: unknown = stored === null ? [] : JSON.parse(stored);
+    return new Set(Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCollapsed(collapsed: Set<string>): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...collapsed]));
+  } catch {
+    return;
+  }
+}
+
+function Section({ id, title, children }: { id: string; title: ReactNode; children: ReactNode }): ReactElement {
+  const [open, setOpen] = useState(() => !readCollapsed().has(id));
+
+  const toggle = (): void => {
+    const collapsed = readCollapsed();
+    if (open) collapsed.add(id);
+    else collapsed.delete(id);
+    writeCollapsed(collapsed);
+    setOpen(!open);
+  };
+
+  return (
+    <Card
+      size="small"
+      title={
+        <Flex
+          gap={8}
+          align="center"
+          role="button"
+          tabIndex={0}
+          aria-expanded={open}
+          onClick={toggle}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              toggle();
+            }
+          }}
+          style={{ cursor: "pointer", userSelect: "none" }}
+        >
+          {open ? <DownOutlined style={{ fontSize: 11 }} /> : <RightOutlined style={{ fontSize: 11 }} />}
+          {title}
+        </Flex>
+      }
+      styles={open ? undefined : { body: { display: "none" } }}
+    >
+      {children}
+    </Card>
   );
 }
 
