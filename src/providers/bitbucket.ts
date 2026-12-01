@@ -212,19 +212,40 @@ export class BitbucketProvider implements Provider {
       optional<RawDiffStat>("files", `${base}/diffstat?pagelen=500`),
     ]);
 
+    const known = new Map<string, string>();
+    for (const user of [
+      raw.author,
+      ...(raw.participants ?? []).map((participant) => participant.user),
+      ...comments.map((comment) => comment.user),
+      ...tasks.map((task) => task.creator),
+    ]) {
+      if (user?.account_id !== undefined && user.display_name !== undefined) {
+        known.set(user.account_id, user.display_name);
+      }
+    }
+
+    const description = raw.description ?? raw.summary?.raw ?? "";
+    const visible = comments.filter((comment) => comment.deleted !== true);
+    const texts = [description, ...visible.map((comment) => comment.content?.raw ?? ""), ...tasks.map((task) => task.content?.raw ?? "")];
+    await this.#resolveMentions(texts, known);
+    const named = (text: string): string => replaceMentions(text, known);
+
     return {
       pullRequest: toPullRequest(raw),
-      description: raw.description ?? raw.summary?.raw ?? "",
+      description: named(description),
       participants: (raw.participants ?? []).map((participant) => ({
         user: toIdentity(participant.user),
         role: participant.role === "REVIEWER" ? "reviewer" : "participant",
         verdict: toVerdict(participant.state),
         participatedAt: participant.participated_on ?? null,
       })),
-      comments: comments.filter((comment) => comment.deleted !== true).map((comment) => toDetailComment(comment)),
+      comments: visible.map((comment) => {
+        const mapped = toDetailComment(comment);
+        return { ...mapped, body: named(mapped.body) };
+      }),
       tasks: tasks.map((task) => ({
         id: String(task.id ?? ""),
-        body: task.content?.raw ?? "",
+        body: named(task.content?.raw ?? ""),
         resolved: task.state === "RESOLVED",
         author: toIdentity(task.creator),
       })),
@@ -243,6 +264,26 @@ export class BitbucketProvider implements Provider {
       files: files.map((file) => toChangedFile(file)),
       unavailable,
     };
+  }
+
+  async #resolveMentions(texts: readonly string[], known: Map<string, string>): Promise<void> {
+    const unknown = new Set<string>();
+    for (const text of texts) {
+      for (const match of text.matchAll(MENTION)) {
+        if (!known.has(match[1]!)) unknown.add(match[1]!);
+      }
+    }
+
+    await Promise.all(
+      [...unknown].map(async (accountId) => {
+        try {
+          const user = await this.#get<RawUser>(`/users/${encodeURIComponent(accountId)}`);
+          if (user.display_name !== undefined) known.set(accountId, user.display_name);
+        } catch {
+          return;
+        }
+      }),
+    );
   }
 
   async setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void> {
@@ -538,6 +579,12 @@ function toVerdict(raw: string | null | undefined): Verdict | null {
     default:
       return null;
   }
+}
+
+const MENTION = /@\{([^{}\s]+)\}/g;
+
+export function replaceMentions(text: string, known: ReadonlyMap<string, string>, unknown = "…"): string {
+  return text.replace(MENTION, (_match, accountId: string) => `@${known.get(accountId) ?? unknown}`);
 }
 
 async function requiredScopes(response: Response): Promise<string[]> {

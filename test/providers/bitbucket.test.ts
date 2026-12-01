@@ -403,3 +403,39 @@ describe("pullRequestDetail", () => {
     await expect(providerWith(routes).pullRequestDetail("app", 42)).rejects.toBeInstanceOf(ProviderError);
   });
 });
+
+describe("mentions", () => {
+  const pr = `${BASE}/repositories/acme/app/pullrequests/42`;
+
+  it("names the people a pull request mentions, asking the provider only for strangers", async () => {
+    const seen: string[] = [];
+    const provider = providerWith(
+      {
+        [pr]: {
+          body: {
+            id: 42,
+            description: "Thanks @{u:reviewer} and @{u:stranger}.",
+            author: { account_id: "u:author", display_name: "Author" },
+            participants: [{ user: { account_id: "u:reviewer", display_name: "Reviewer" }, role: "REVIEWER" }],
+          },
+        },
+        [`${pr}/comments?pagelen=100`]: {
+          body: { values: [{ id: 1, content: { raw: "@{u:author} done, ask @{u:ghost}" }, user: { account_id: "u:reviewer" } }] },
+        },
+        [`${pr}/tasks?pagelen=100`]: { body: { values: [] } },
+        [`${pr}/commits?pagelen=100`]: { body: { values: [] } },
+        [`${pr}/statuses?pagelen=100`]: { body: { values: [] } },
+        [`${pr}/diffstat?pagelen=500`]: { body: { values: [] } },
+        [`${BASE}/users/u%3Astranger`]: { body: { account_id: "u:stranger", display_name: "Stranger" } },
+        [`${BASE}/users/u%3Aghost`]: { status: 403 },
+      },
+      seen,
+    );
+
+    const detail = (await provider.pullRequestDetail("app", 42))!;
+
+    expect(detail.description).toBe("Thanks @Reviewer and @Stranger.");
+    expect(detail.comments[0]!.body).toBe("@Author done, ask @…");
+    expect(seen.filter((url) => url.includes("/users/"))).toHaveLength(2);
+  });
+});
