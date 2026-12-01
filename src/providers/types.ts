@@ -159,7 +159,27 @@ export interface Provider {
   pullRequestDetail(repository: string, number: number): Promise<PullRequestDetail | null>;
   setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void>;
   merge(repository: string, number: number, options?: MergeOptions): Promise<void>;
+  readonly features: ProviderFeatures;
+  submitReview(repository: string, number: number, submission: ReviewSubmission): Promise<SubmissionResult>;
 }
+
+export type ProviderFeatures = {
+  inlineOutsideDiff: boolean;
+  reviewBody: boolean;
+  mergeStrategies: readonly MergeStrategy[];
+};
+
+export type ReviewSubmission = {
+  head: string;
+  comments: { path: string | null; line: number | null; body: string }[];
+  verdict: Verdict | null;
+  body: string | null;
+};
+
+export type SubmissionResult = {
+  comments: { externalId: string | null; error: string | null }[];
+  verdictError: string | null;
+};
 
 export class ProviderError extends Error {
   readonly status: number;

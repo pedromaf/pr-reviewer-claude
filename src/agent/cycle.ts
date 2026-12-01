@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import type { Database } from "../db/database.ts";
-import { getConnectionToken, listConnections, listQueue } from "../db/store.ts";
+import { getConnectionToken, listConnections, listQueue, type QueueItem } from "../db/store.ts";
+import { sameCommit } from "../git/commit.ts";
+import { ProviderError, type Provider } from "../providers/types.ts";
+import { countApprovals } from "../queue/gates.ts";
+import { recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
 import { ensureMirror, resolveRef } from "../git/mirror.ts";
@@ -23,7 +27,7 @@ import {
   type Mode,
 } from "./review.ts";
 import { runAgent, type RunOptions, type RunOutcome } from "./runner.ts";
-import { addRunEvent, getRun, saveComments, updateRun, type Pass, type RunStatus } from "./runs.ts";
+import { addRunEvent, getRun, markComment, runComments, saveComments, updateRun, type Pass, type RunStatus } from "./runs.ts";
 import { readAgentSettings } from "./settings.ts";
 import type { AgentEvent } from "./stream.ts";
 import { prepareWorkspace, type PreviousReview, type Workspace } from "./workspace.ts";
@@ -71,7 +75,6 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     }
 
     const settings = readAgentSettings(db);
-    if (!settings.rehearsal) throw new Stop("failed", "posting is not built yet; switch Rehearsal back on");
 
     const catalog = readCatalog(db);
     const unready = readiness(settings, catalog);
@@ -178,7 +181,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     );
     if (answer === null) throw new Stop("failed", "the review answer could not be read");
 
-    const anchors = answer.comments.map((comment) => anchorProblem(comment, space));
+    const anchors = answer.comments.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
     let checks = null;
     if (answer.comments.some((_comment, index) => anchors[index] === null)) {
       checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(answer.comments)));
@@ -189,6 +192,22 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     const decision = decide(answer, judged);
     saveComments(db, runId, judged);
     note("decide", decision, `${judged.filter((comment) => comment.status !== "dropped").length} of ${judged.length} comments stand`);
+
+    if (!run.rehearsal && decision !== "needs_you") {
+      await act({
+        db,
+        runId,
+        provider,
+        dependencies,
+        note,
+        item,
+        identityRef: connection.identityRef,
+        mirror: { path: mirror, refresh: () => (dependencies.mirror ?? ensureMirror)(dependencies.dataDir, { connectionId: connection.id, repository: item.repository }, provider.cloneUrl(item.repository), { env: basicAuthEnv(credentials.username, credentials.token) }) },
+        head,
+        decision,
+        summary: answer.summary,
+      });
+    }
 
     updateRun(db, runId, {
       status: decision === "needs_you" ? "needs_you" : "done",
@@ -205,6 +224,91 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     await workspace?.dispose().catch(() => undefined);
     dependencies.onChange?.();
   }
+}
+
+type Action = {
+  db: Database;
+  runId: number;
+  provider: Provider;
+  dependencies: CycleDependencies;
+  note: (pass: Pass, kind: string, detail?: string | null) => void;
+  item: QueueItem;
+  identityRef: string;
+  mirror: { path: string; refresh: () => Promise<string> };
+  head: string;
+  decision: "request_changes" | "approve";
+  summary: string;
+};
+
+async function act(action: Action): Promise<void> {
+  const { db, runId, provider, note, item, head, decision } = action;
+  const at = (): string => new Date().toISOString();
+
+  const fresh = await provider.getPullRequest(item.repository, item.number);
+  if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "the pull request closed during the review; nothing was posted");
+  if (!sameCommit(fresh.head, head)) throw new Stop("stale", "new commits arrived during the review; nothing was posted");
+
+  const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
+  const toPost = decision === "approve" ? [] : standing;
+  const verdict = decision === "approve" ? "approved" : "changes_requested";
+  const result = await provider.submitReview(item.repository, item.number, {
+    head,
+    comments: toPost.map((comment) => ({ path: comment.path, line: comment.line, body: comment.body })),
+    verdict,
+    body: provider.features.reviewBody && action.summary !== "" ? action.summary : null,
+  });
+
+  let posted = 0;
+  toPost.forEach((comment, index) => {
+    const outcome = result.comments[index];
+    if (outcome?.externalId != null) {
+      posted++;
+      markComment(db, comment.id, "posted", outcome.externalId, null);
+      recordPostedComment(db, item.repositoryId, item.number, { ...comment, externalId: outcome.externalId }, at());
+    } else {
+      markComment(db, comment.id, "failed", null, outcome?.error ?? "not posted");
+    }
+  });
+  if (toPost.length > 0) {
+    writeEvent(db, item.repositoryId, item.number, "commented", at(), `${posted} by the agent`);
+    note("decide", "posted", `${posted} of ${toPost.length} comments`);
+  }
+
+  if (result.verdictError !== null) throw new Stop("failed", `the verdict was not applied: ${result.verdictError}`);
+  recordReview(db, item.repositoryId, item.number, head, verdict, at());
+  writeEvent(db, item.repositoryId, item.number, decision, at(), "by the agent");
+  note("decide", verdict);
+  if (posted < toPost.length) throw new Stop("failed", `${toPost.length - posted} comments could not be posted`);
+
+  if (decision === "approve" && item.policies.mergeAfterApproval) await mergeIfAllowed(action);
+}
+
+async function mergeIfAllowed(action: Action): Promise<void> {
+  const { db, provider, note, item, head } = action;
+  const held = (why: string): void => note("decide", "merge_held", why);
+
+  const mirror = await action.mirror.refresh();
+  const recheck = await (action.dependencies.merge ?? checkMerge)(mirror, `refs/heads/${item.targetBranch}`, head);
+  if (recheck.conflict !== "clean") return held("the target branch moved and the merge check is not clean");
+
+  const current = await provider.getPullRequest(item.repository, item.number);
+  if (current === null || !sameCommit(current.head, head)) return held("the pull request changed before merging");
+  const approvals = countApprovals(
+    current.reviewers.map((reviewer) => ({ userRef: reviewer.user.ref, verdict: reviewer.verdict })),
+    current.author.ref,
+    action.identityRef,
+    "approved",
+  );
+  if (approvals < item.policies.minApprovals) return held(`it needs ${item.policies.minApprovals} approvals and has ${approvals}`);
+
+  try {
+    await provider.merge(item.repository, item.number, { strategy: item.policies.mergeStrategy });
+  } catch (error) {
+    if (error instanceof ProviderError && error.status < 500) return held(`the provider refused: ${error.message}`);
+    throw error;
+  }
+  writeEvent(db, item.repositoryId, item.number, "merged", new Date().toISOString(), "by the agent");
+  note("decide", "merged");
 }
 
 function relative(target: string, root: string): string {

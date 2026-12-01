@@ -46,6 +46,12 @@ class FakeProvider implements Provider {
   async pullRequestDetail(): Promise<null> {
     return null;
   }
+
+  readonly features = { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit" as const] };
+
+  async submitReview(): Promise<{ comments: never[]; verdictError: null }> {
+    return { comments: [], verdictError: null };
+  }
   async listRepositories(): Promise<{ name: string; fullName: string }[]> {
     return [];
   }

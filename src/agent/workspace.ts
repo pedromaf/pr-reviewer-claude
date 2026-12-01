@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { git, runGit } from "../git/git.ts";
 import { resolveRef } from "../git/mirror.ts";
+import { parseDiff } from "../git/snippet.ts";
 import { CONTEXT_FILES } from "./prompts.ts";
 
 export type PreviousReview = {
@@ -28,6 +29,7 @@ export type Workspace = {
   context: string;
   changedFiles: Set<string>;
   lineAt: (path: string, line: number) => string | null;
+  inDiff: (path: string, line: number) => boolean;
   dispose: () => Promise<void>;
 };
 
@@ -82,13 +84,30 @@ export async function prepareWorkspace(input: WorkspaceInput): Promise<Workspace
     return lines === null || lines === undefined || line < 1 || line > lines.length ? null : lines[line - 1]!;
   };
 
+  const diffLines = newSideLines(diff);
+
   return {
     checkout,
     context,
     changedFiles: new Set(names.split(/\r?\n/).filter((name) => name !== "")),
     lineAt,
+    inDiff: (path, line) => diffLines.get(path)?.has(line) === true,
     dispose: () => rm(context, { recursive: true, force: true, maxRetries: 3 }),
   };
+}
+
+export function newSideLines(diff: string): Map<string, Set<number>> {
+  const byFile = new Map<string, Set<number>>();
+  for (const block of diff.replace(/\r\n/g, "\n").split(/^diff --git /m).slice(1)) {
+    const target = /^\+\+\+ b\/(.+)$/m.exec(block)?.[1];
+    if (target === undefined) continue;
+    const lines = new Set<number>();
+    for (const hunk of parseDiff(block)) {
+      for (const line of hunk) if (line.newLine !== null) lines.add(line.newLine);
+    }
+    byFile.set(target, lines);
+  }
+  return byFile;
 }
 
 function capped(text: string): string {

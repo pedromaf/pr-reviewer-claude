@@ -6,6 +6,7 @@ import { ensureMirror } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Verdict } from "../providers/types.ts";
 import { explain, type ActionName } from "../queue/gates.ts";
+import { markHeadFromSync, recordReview, writeEvent } from "./records.ts";
 
 export type ActionContext = {
   dataDir: string;
@@ -83,56 +84,4 @@ export async function runAction(
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error), status: 502 };
   }
-}
-
-function recordReview(
-  db: Database,
-  repositoryId: number,
-  number: number,
-  head: string,
-  verdict: Verdict | null,
-  now: string,
-): void {
-  db.prepare(
-    `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict)
-     VALUES (?, ?, ?, ?, 'author', ?)
-     ON CONFLICT (repository_id, number) DO UPDATE SET
-       reviewed_at = excluded.reviewed_at,
-       reviewed_head = excluded.reviewed_head,
-       head_source = 'author',
-       my_verdict = excluded.my_verdict`,
-  ).run(repositoryId, number, now, head, verdict);
-}
-
-function markHeadFromSync(db: Database, repositoryId: number, number: number, commit: string): void {
-  db.prepare(
-    `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict)
-     VALUES (?, ?, ?, ?, 'sync', NULL)
-     ON CONFLICT (repository_id, number) DO UPDATE SET
-       reviewed_head = excluded.reviewed_head,
-       head_source = 'sync'`,
-  ).run(repositoryId, number, new Date().toISOString(), commit);
-
-  db.prepare("UPDATE pull_request SET head = ? WHERE repository_id = ? AND number = ?").run(
-    commit,
-    repositoryId,
-    number,
-  );
-}
-
-function writeEvent(
-  db: Database,
-  repositoryId: number,
-  number: number,
-  type: string,
-  at: string,
-  detail: string | null,
-): void {
-  db.prepare("INSERT INTO event (repository_id, number, type, at, detail) VALUES (?, ?, ?, ?, ?)").run(
-    repositoryId,
-    number,
-    type,
-    at,
-    detail,
-  );
 }

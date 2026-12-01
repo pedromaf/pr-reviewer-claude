@@ -392,7 +392,9 @@ The head is checked out of the mirror into a worktree that is reused per reposit
 
 A fixed table decides: a blocking point that stands asks for changes; nothing at all approves; only non-blocking points, an unclear answer, or blocking points that were all dropped hand the pull request back. Approving after the check removed every blocking point would trust the agent's second thoughts too much.
 
-Runs, every step the agent took and every comment with its fate are stored per pull request and cascade with it. Posting is the next step; until it exists, the cycle refuses to run outside rehearsal.
+Runs, every step the agent took and every comment with its fate are stored per pull request and cascade with it. **Acting.** Outside rehearsal, and only for request changes or approve, the app reads the pull request again: if it closed or got new commits during the review, nothing is posted (stale). Otherwise it calls one provider-neutral operation, `submitReview(head, comments, verdict, body)`. Bitbucket has no review object, so its adapter posts each comment and then sets the verdict; GitHub will send a single review. What differs between providers is declared, not assumed: `features.inlineOutsideDiff` (Bitbucket takes comments on any line of the file, GitHub only on lines the diff shows, so the anchor check asks), `features.reviewBody` and `features.mergeStrategies`. Posted comments are recorded in `review_comment` with their provider ids, the verdict in `review` with the head it was about, and both as events, through the same `src/service/records.ts` the buttons use.
+
+After an approval, if the repository lets the reviewer merge, the app fetches again, re-checks the conflict, counts approvals from the provider's current answer (not the stored one) against the repository's minimum, and merges. A provider refusing the merge — a branch rule asking for more approvals, for example — leaves the run done with the merge held and the reason logged; it is not a failure.
 
 ## Schema notes
 

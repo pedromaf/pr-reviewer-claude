@@ -103,6 +103,10 @@ export function saveComments(db: Database, runId: number, comments: JudgedCommen
   }
 }
 
+export function markComment(db: Database, id: number, status: "posted" | "failed", externalId: string | null, note: string | null): void {
+  db.prepare("UPDATE agent_comment SET status = ?, external_id = ?, note = COALESCE(?, note) WHERE id = ?").run(status, externalId, note, id);
+}
+
 export function getRun(db: Database, id: number): RunRow | null {
   const row = db.prepare("SELECT * FROM agent_run WHERE id = ?").get(id) as RawRun | undefined;
   return row === undefined ? null : toRun(row);
