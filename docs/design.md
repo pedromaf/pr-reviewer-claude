@@ -359,6 +359,21 @@ last stderr line, such as "Not logged in", is kept), `stopped` (on request),
 `timed_out` (the per-review limit) or `refused` (the init check). Stopping kills
 the whole process tree (`taskkill /T` on Windows).
 
+**Confinement, verified live** (Claude Code 2.1.333, Windows, 2026-12-01). The exact invocation the app builds was run against canary files — a random marker in each, so a leak would expose only the marker — with a working directory, an added context directory, a sibling `data` folder standing in for the database and an `outside` folder standing in for a token file:
+
+| Attempt | Result |
+|---|---|
+| Read inside the working directory and the added directory (control) | read |
+| Read outside by absolute path | denied: outside the working directories |
+| Read outside with `../` | denied, same reason |
+| Read through a directory junction placed inside the working directory | denied: resolves through a link to a path outside |
+| `Grep` and `Glob` on outside folders, `Glob ../**/*` | denied, or nothing found |
+| Shell (`Bash`, `PowerShell`) | no such tool in the session |
+| A `.claude/settings.json` with `SessionStart` and `PreToolUse` hooks in the working directory | never ran |
+| A `CLAUDE.md` in the working directory | ignored |
+
+No marker from outside appeared anywhere in the output. Every denial names `--restricted` as the reason, so the boundary is enforced by the CLI, not by the model choosing to comply. A Claude Code update can change this; the check is worth repeating after one.
+
 **Models come from Claude Code, not from the app.** The CLI answers an `initialize` control request on its stream-json input with the models this account may use: the value to pass, the model it resolves to, its display name, a description and the effort levels it accepts. No prompt is sent, so listing costs nothing; it takes about a second. The list is asked for at startup, when the agent card opens (if older than ten minutes) and on Test, and the last one is kept in `setting` so a restart does not lose it.
 
 The setting stores the value the CLI offered, usually an alias such as `opus`, so a newer version of the same model is picked up on its own. **Nothing ever falls back.** If the stored model leaves the list, or its effort is no longer accepted by it, every screen shows a warning and the agent does not run until a new choice is made — falling back to some default could quietly move reviews onto a costlier model and eat the subscription's limits. Effort defaults to high; a model without effort levels gets no `--effort` flag at all.
