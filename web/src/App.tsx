@@ -12,6 +12,7 @@ import {
   Segmented,
   Select,
   Space,
+  Spin,
   Table,
   Tag,
   Tooltip,
@@ -103,6 +104,7 @@ function Shell(): ReactElement {
   const [status, setStatus] = useState<PollerStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [acting, setActing] = useState(false);
   const [stopped, setStopped] = useState(false);
 
   const load = useCallback(async (): Promise<void> => {
@@ -125,7 +127,11 @@ function Shell(): ReactElement {
   useEffect(() => {
     void load();
     const source = new EventSource("/api/stream");
-    source.addEventListener("queue", () => void load());
+    source.addEventListener("queue", (event) => {
+      const next = (JSON.parse(event.data) as { status: PollerStatus }).status;
+      setStatus(next);
+      if (!next.busy) void load();
+    });
     return () => source.close();
   }, [load]);
 
@@ -140,13 +146,18 @@ function Shell(): ReactElement {
   };
 
   const act = async (item: QueueItem, action: ActionName): Promise<void> => {
+    setActing(true);
     try {
       await api.act(item.repositoryId, item.number, action);
       await load();
     } catch (cause) {
       message.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setActing(false);
     }
   };
+
+  const updating = !stopped && (busy || acting || status?.busy === true);
 
   const quit = async (): Promise<void> => {
     try {
@@ -155,6 +166,7 @@ function Shell(): ReactElement {
       void 0;
     }
     setStopped(true);
+    window.close();
     message.success(t("quitDone"));
   };
 
@@ -165,6 +177,7 @@ function Shell(): ReactElement {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
+      <Spin fullscreen spinning={updating} delay={150} tip={t(acting ? "acting" : "updating")} />
       <Layout.Sider
         theme={themeName === "dark" ? "dark" : "light"}
         width={190}

@@ -105,17 +105,29 @@ describe("Poller", () => {
     expect(poller.status.lastOutcomes).toEqual([OUTCOME]);
   });
 
-  it("tells listeners when a run finishes, and stops telling them once they leave", async () => {
+  it("tells listeners when a run starts and when it finishes, and stops once they leave", async () => {
     const listener = vi.fn();
     const poller = build(async () => [OUTCOME]);
 
     const unsubscribe = poller.onChange(listener);
     await poller.refreshNow();
-    expect(listener).toHaveBeenCalledOnce();
+    expect(listener.mock.calls.map(([status]) => status.busy)).toEqual([true, false]);
 
     unsubscribe();
     await poller.refreshNow();
-    expect(listener).toHaveBeenCalledOnce();
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays busy between a run and the follow-up queued behind it", async () => {
+    const seen: boolean[] = [];
+    const poller = build(async () => [OUTCOME]);
+    poller.onChange((status) => seen.push(status.busy));
+
+    const first = poller.refreshNow();
+    const second = poller.refreshNow();
+    await Promise.all([first, second]);
+
+    expect(seen).toEqual([true, true, true, false]);
   });
 
   it("starts and stops without leaving a timer behind", () => {

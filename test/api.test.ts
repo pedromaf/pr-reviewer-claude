@@ -315,12 +315,12 @@ async function post(app: Hono, path: string, body: unknown): Promise<Response> {
 }
 
 describe("settings", () => {
-  it("starts with a refresh every thirty seconds", async () => {
+  it("starts with a refresh every five minutes", async () => {
     const { app } = build();
 
     const body = (await (await app.request("/settings")).json()) as { pollIntervalSeconds: number };
 
-    expect(body.pollIntervalSeconds).toBe(30);
+    expect(body.pollIntervalSeconds).toBe(300);
   });
 
   it("stores a new interval and hands it to the poller", async () => {
@@ -348,6 +348,6 @@ describe("settings", () => {
     });
 
     expect(response.status).toBe(400);
-    expect(poller.status.intervalMs).toBe(30_000);
+    expect(poller.status.intervalMs).toBe(300_000);
   });
 });

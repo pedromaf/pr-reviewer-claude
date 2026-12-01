@@ -316,11 +316,21 @@ asking the provider, and when the branch tip in the mirror descends from the
 head the API reported, the tip is used. A branch that moved somewhere unrelated,
 or one that is not in the mirror (a fork), keeps what the API said.
 
-**The interval is a setting, 30 s by default**, stored in the `setting` table and
+**The interval is a setting, 5 minutes by default**, stored in the `setting` table and
 changeable from the screen without a restart. It is bounded to 15 s – 1 h: each
 round costs one listing per repository plus one call per pull request that left
 the open set, and providers limit requests per hour. Each round also runs a
 network `git fetch` per mirror.
+
+30 s was tried and rejected: a round takes 4–7 s, and with the screen locked
+while it runs (below) that would freeze the app a fifth of the time. A slower
+poll plus the refresh button is the better trade.
+
+**The screen is locked while a round or an action runs.** Acting on a pull
+request while its state is being rewritten means acting on what is about to be
+stale. The poller announces both the start and the end of a round over SSE, and
+it stays busy across a follow-up run so the overlay does not flicker between
+the two. The client reloads only when a round ends.
 
 ## Platform notes
 
@@ -329,6 +339,11 @@ network `git fetch` per mirror.
 a package and fails to resolve it, which makes tests importing the database
 layer fail to load. Vite 6 and newer handle it; that is why the dev dependencies
 sit where they do.
+
+**Quitting closes the tab when the browser allows it.** Browsers only let a page
+close a tab that script opened, or one whose history holds a single page — which
+is what the shortcut opens. A tab that navigated elsewhere first stays open and
+shows the stopped screen instead.
 
 ## Starting it
 
