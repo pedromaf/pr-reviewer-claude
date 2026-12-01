@@ -71,6 +71,12 @@ export class Poller {
     return this.#followUp;
   }
 
+  async whenIdle(): Promise<void> {
+    while (this.#inFlight !== null || this.#followUp !== null) {
+      await (this.#followUp ?? this.#inFlight);
+    }
+  }
+
   #tick(): void {
     if (this.#inFlight === null) void this.#begin();
   }

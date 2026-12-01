@@ -247,15 +247,48 @@ describe("repositories", () => {
     });
   });
 
-  it("hides a removed repository without losing it", async () => {
+  it("refuses to add a repository that is already followed", async () => {
     const { app, db } = build();
     const connectionId = seedConnection(db);
-    const id = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
 
-    await app.request(`/repositories/${id}`, { method: "DELETE" });
-    const body = (await (await app.request("/repositories")).json()) as { repositories: unknown[] };
+    const response = await post(app, "/repositories", { connectionId, name: "app", baseBranch: "main" });
 
-    expect(body.repositories).toHaveLength(0);
+    expect(response.status).toBe(409);
+  });
+
+  it("deletes only when the name is typed exactly, case included", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const id = createRepository(db, { connectionId, name: "App", baseBranch: "main" }, "now");
+    const remove = (confirm?: string) =>
+      app.request(`/repositories/${id}`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(confirm === undefined ? {} : { confirm }),
+      });
+    const count = async () =>
+      ((await (await app.request("/repositories")).json()) as { repositories: unknown[] }).repositories.length;
+
+    expect((await remove()).status).toBe(400);
+    expect((await remove("app")).status).toBe(400);
+    expect((await remove(" App")).status).toBe(400);
+    expect(await count()).toBe(1);
+
+    expect((await remove("App")).status).toBe(200);
+    expect(await count()).toBe(0);
+  });
+
+  it("answers 404 for a repository that is not there", async () => {
+    const { app } = build();
+
+    const response = await app.request("/repositories/999", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ confirm: "x" }),
+    });
+
+    expect(response.status).toBe(404);
   });
 });
 

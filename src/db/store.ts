@@ -130,28 +130,22 @@ export function deleteConnection(db: Database, id: number): void {
 
 export function createRepository(db: Database, input: RepositoryInput, now: string): number {
   db.prepare(
-    `INSERT INTO repository (connection_id, name, base_branch, created_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT (connection_id, name) DO UPDATE SET
-       base_branch = excluded.base_branch,
-       removed_at = NULL,
-       active = 1`,
+    "INSERT INTO repository (connection_id, name, base_branch, created_at) VALUES (?, ?, ?, ?)",
   ).run(input.connectionId, input.name, input.baseBranch, now);
 
-  const row = db
-    .prepare("SELECT id FROM repository WHERE connection_id = ? AND name = ?")
-    .get(input.connectionId, input.name) as { id: number };
-
-  return Number(row.id);
+  return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 }
 
-export function listRepositories(db: Database, options: { includeRemoved?: boolean } = {}): RepositoryRow[] {
-  const sql =
-    "SELECT id, connection_id, name, base_branch, active FROM repository" +
-    (options.includeRemoved === true ? "" : " WHERE removed_at IS NULL") +
-    " ORDER BY name";
+export function findRepository(db: Database, connectionId: number, name: string): RepositoryRow | null {
+  return (
+    listRepositories(db).find((item) => item.connectionId === connectionId && item.name === name) ?? null
+  );
+}
 
-  const rows = db.prepare(sql).all() as {
+export function listRepositories(db: Database): RepositoryRow[] {
+  const rows = db
+    .prepare("SELECT id, connection_id, name, base_branch, active FROM repository ORDER BY name")
+    .all() as {
     id: number;
     connection_id: number;
     name: string;
@@ -176,8 +170,16 @@ export function setRepositoryBaseBranch(db: Database, id: number, baseBranch: st
   db.prepare("UPDATE repository SET base_branch = ? WHERE id = ?").run(baseBranch, id);
 }
 
-export function removeRepository(db: Database, id: number, now: string): void {
-  db.prepare("UPDATE repository SET removed_at = ?, active = 0 WHERE id = ?").run(now, id);
+export function deleteRepository(db: Database, id: number): void {
+  db.exec("BEGIN");
+  try {
+    db.prepare("DELETE FROM rule WHERE scope = 'repository' AND scope_id = ?").run(id);
+    db.prepare("DELETE FROM repository WHERE id = ?").run(id);
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function getSetting(db: Database, key: string): string | null {
@@ -237,7 +239,7 @@ export function listQueue(db: Database): QueueItem[] {
        JOIN connection c ON c.id = r.connection_id
        LEFT JOIN review v ON v.repository_id = p.repository_id AND v.number = p.number
        LEFT JOIN merge_check m ON m.repository_id = p.repository_id AND m.number = p.number
-       WHERE p.state = 'open' AND r.removed_at IS NULL
+       WHERE p.state = 'open'
        ORDER BY p.created_at, p.number`,
     )
     .all() as RawQueueRow[];

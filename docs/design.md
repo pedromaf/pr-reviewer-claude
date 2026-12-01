@@ -93,6 +93,21 @@ Consequences worth stating, because they are deliberate rather than missing:
 repository, not at a pull request, so that a sweep over a repository is one
 statement and so an event can outlive the row it describes within a round.
 
+**Deleting a repository is physical.** It used to be a soft delete, kept so that
+history survived a cleanup — a reason that died once history stopped being kept
+at all. Hiding left rows nobody could reach and a unique name that broke adding
+the repository back. Now deleting removes the repository, everything that hangs
+from it (pull requests, reviewers, reviews, comments, merge checks, events,
+repository-scoped rules) and its mirror on disk. Migration 0004 purged the rows
+that had been hidden before this changed; `removed_at` stays in the schema only
+because migrations are append-only.
+
+Because it cannot be undone, the request has to carry the repository name typed
+exactly, case included, and the server checks it — not only the screen. To stop
+following a repository without losing anything, it is switched off instead. The
+delete waits for any refresh in progress so the poller does not recreate the
+mirror it is about to remove.
+
 ## Providers
 
 Every provider sits behind an adapter; the rest of the application never sees

@@ -162,5 +162,6 @@ export const api = {
     request<{ id: number }>("/repositories", { method: "POST", body: JSON.stringify(body) }),
   updateRepository: (id: number, body: Record<string, unknown>) =>
     request<unknown>(`/repositories/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  deleteRepository: (id: number) => request<unknown>(`/repositories/${id}`, { method: "DELETE" }),
+  deleteRepository: (id: number, confirm: string) =>
+    request<unknown>(`/repositories/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
 };
