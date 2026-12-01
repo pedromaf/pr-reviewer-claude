@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 
 import { checkAgent } from "../agent/check.ts";
-import { EFFORTS, MODELS } from "../agent/invocation.ts";
+import { EFFORTS, modelOptions } from "../agent/invocation.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
@@ -106,7 +106,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, onQ
   api.get("/agent", (c) =>
     c.json({
       settings: readAgentSettings(db),
-      options: { models: MODELS, efforts: EFFORTS, timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
+      options: { models: modelOptions(), efforts: EFFORTS, timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
     }),
   );
 

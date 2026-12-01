@@ -235,7 +235,7 @@ export type AgentSettings = {
 };
 
 export type AgentOptions = {
-  models: string[];
+  models: { value: string; id: string; label: string }[];
   efforts: string[];
   timeoutMinutes: { min: number; max: number };
 };

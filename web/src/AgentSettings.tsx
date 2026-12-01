@@ -15,6 +15,14 @@ const PROBLEM: Record<AgentProblem, MessageKey> = {
   login_expiring: "agentProblemLoginExpiring",
 };
 
+const EFFORT: Record<string, MessageKey> = {
+  low: "effortLow",
+  medium: "effortMedium",
+  high: "effortHigh",
+  xhigh: "effortExtraHigh",
+  max: "effortMax",
+};
+
 const SOURCE: Record<NonNullable<AgentCheck["binary"]>["source"], MessageKey> = {
   setting: "agentSourceSetting",
   path: "agentSourcePath",
@@ -96,7 +104,7 @@ export function AgentSettings(): ReactElement {
               style={{ width: 240 }}
               value={settings.model}
               onChange={(model: string) => void save({ model })}
-              options={options.models.map((model) => ({ value: model, label: model }))}
+              options={options.models.map((model) => ({ value: model.value, label: model.label }))}
             />
           </Row>
           <Row label={t("agentEffort")} hint={t("agentEffortHint")}>
@@ -104,7 +112,7 @@ export function AgentSettings(): ReactElement {
               style={{ width: 240 }}
               value={settings.effort}
               onChange={(effort: string) => void save({ effort })}
-              options={options.efforts.map((effort) => ({ value: effort, label: effort }))}
+              options={options.efforts.map((effort) => ({ value: effort, label: EFFORT[effort] === undefined ? effort : t(EFFORT[effort]) }))}
             />
           </Row>
           <Row label={t("agentTimeout")} hint={t("agentTimeoutHint")}>

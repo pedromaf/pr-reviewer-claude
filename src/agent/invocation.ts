@@ -1,6 +1,24 @@
 export const MODELS = ["opus", "sonnet", "haiku", "fable"] as const;
 export type Model = (typeof MODELS)[number];
 
+export const MODEL_IDS: Record<Model, string> = {
+  opus: "claude-opus-5-5",
+  sonnet: "claude-sonnet-5-5",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-2",
+};
+
+export function modelLabel(id: string): string {
+  const match = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id);
+  if (match === null) return id;
+  const family = match[1]!;
+  return `${family[0]!.toUpperCase()}${family.slice(1)} ${match[2]}.${match[3]}`;
+}
+
+export function modelOptions(): { value: Model; id: string; label: string }[] {
+  return MODELS.map((model) => ({ value: model, id: MODEL_IDS[model], label: modelLabel(MODEL_IDS[model]) }));
+}
+
 export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type Effort = (typeof EFFORTS)[number];
 
