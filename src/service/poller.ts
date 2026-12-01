@@ -18,7 +18,7 @@ export type PollerOptions = {
   refresh?: typeof refreshAll;
 };
 
-export const DEFAULT_INTERVAL_MS = 30 * 1000;
+export const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 
 export class Poller {
   readonly #db: Database;
@@ -84,7 +84,9 @@ export class Poller {
   #begin(): Promise<RefreshOutcome[]> {
     this.#inFlight = this.#run().finally(() => {
       this.#inFlight = null;
+      this.#emitter.emit("change", this.status);
     });
+    this.#emitter.emit("change", this.status);
     return this.#inFlight;
   }
 
@@ -96,7 +98,7 @@ export class Poller {
   get status(): PollerStatus {
     return {
       running: this.#timer !== null,
-      busy: this.#inFlight !== null,
+      busy: this.#inFlight !== null || this.#followUp !== null,
       intervalMs: this.#intervalMs,
       lastRunAt: this.#lastRunAt,
       lastError: this.#lastError,
@@ -116,7 +118,6 @@ export class Poller {
       return [];
     } finally {
       this.#lastRunAt = new Date().toISOString();
-      this.#emitter.emit("change", this.status);
     }
   }
 }
