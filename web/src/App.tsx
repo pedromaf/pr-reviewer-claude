@@ -114,6 +114,7 @@ function Shell(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [acting, setActing] = useState(false);
   const [stopped, setStopped] = useState(false);
+  const [agentTick, setAgentTick] = useState(0);
   const [agent, setAgent] = useState<{ model: string; effort: string; readiness: AgentReadiness[] } | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -137,6 +138,7 @@ function Shell(): ReactElement {
   useEffect(() => {
     void load();
     const source = new EventSource("/api/stream");
+    source.addEventListener("agent", () => setAgentTick((tick) => tick + 1));
     source.addEventListener("queue", (event) => {
       const next = (JSON.parse(event.data) as { status: PollerStatus }).status;
       setStatus(next);
@@ -328,6 +330,7 @@ function Shell(): ReactElement {
               repositoryId={opened.repositoryId}
               number={opened.number}
               version={status?.lastRunAt ?? null}
+              agentTick={agentTick}
               onBack={() => setOpened(null)}
               onAct={act}
             />
