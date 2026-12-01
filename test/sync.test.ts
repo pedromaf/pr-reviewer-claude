@@ -275,3 +275,33 @@ function types(db: Database): string[] {
   const rows = db.prepare("SELECT type FROM event ORDER BY id").all() as { type: string }[];
   return rows.map((r) => r.type);
 }
+
+describe("syncRepository with a head resolver", () => {
+  const full = "3f9c2a7b1d4e5f60718293a4b5c6d7e8f9012345";
+
+  it("stores the head the resolver settles on instead of the one the provider reported", async () => {
+    const db = openDatabase(":memory:");
+    db.prepare("INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at) VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n')").run();
+    db.prepare("INSERT INTO repository (id, connection_id, name, base_branch, created_at) VALUES (1, 1, 'app', 'main', 'n')").run();
+    const provider = new FakeProvider();
+    provider.open = [pullRequest({ number: 1, head: "aaaa1111bbbb" })];
+
+    await syncRepository(db, provider, REPO, "t1", { resolveHead: async () => full });
+
+    expect(db.prepare("SELECT head FROM pull_request WHERE number = 1").get()).toEqual({ head: full });
+  });
+
+  it("does not report a push when only the length of the hash changed", async () => {
+    const db = openDatabase(":memory:");
+    db.prepare("INSERT INTO connection (id, provider, host, workspace, label, identity_ref, token, token_set_at, created_at) VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 't', 'n', 'n')").run();
+    db.prepare("INSERT INTO repository (id, connection_id, name, base_branch, created_at) VALUES (1, 1, 'app', 'main', 'n')").run();
+    const provider = new FakeProvider();
+
+    provider.open = [pullRequest({ number: 1, head: full })];
+    await syncRepository(db, provider, REPO, "t1");
+    provider.open = [pullRequest({ number: 1, head: full.slice(0, 12) })];
+    const second = await syncRepository(db, provider, REPO, "t2");
+
+    expect(second.pushed).toEqual([]);
+  });
+});

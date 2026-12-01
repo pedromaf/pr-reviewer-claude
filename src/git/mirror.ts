@@ -54,3 +54,12 @@ export async function resolveRef(path: string, ref: string): Promise<string | nu
   const hash = result.stdout.trim();
   return hash === "" ? null : hash;
 }
+
+export async function newestHead(path: string, reported: string, branch: string): Promise<string> {
+  const known = await resolveRef(path, reported);
+  const tip = await resolveRef(path, `refs/heads/${branch}`);
+  if (known === null || tip === null || known === tip) return reported;
+
+  const ancestor = await runGit(["merge-base", "--is-ancestor", known, tip], { cwd: path });
+  return ancestor.code === 0 ? tip : reported;
+}

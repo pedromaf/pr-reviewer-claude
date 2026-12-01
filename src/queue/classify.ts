@@ -1,3 +1,4 @@
+import { sameCommit } from "../git/commit.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { Verdict } from "../providers/types.ts";
 
@@ -88,12 +89,12 @@ export function classify(input: ClassifyInput): Classification {
 }
 
 export function pushedAfterReview(input: ClassifyInput): boolean {
-  if (input.headSource === "sync" && input.reviewedHead === input.head) {
+  if (input.headSource === "sync" && sameCommit(input.reviewedHead, input.head)) {
     return false;
   }
 
   if (input.reviewedHead !== null) {
-    return input.reviewedHead !== input.head;
+    return !sameCommit(input.reviewedHead, input.head);
   }
 
   return isAfter(input.headCommittedAt, input.myVerdictAt);
