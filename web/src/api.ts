@@ -103,6 +103,11 @@ export type Capabilities = {
   identityReason: string | null;
 };
 
+export type AppSettings = {
+  pollIntervalSeconds: number;
+  limits: { pollIntervalSeconds: { min: number; max: number } };
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -136,6 +141,9 @@ export const api = {
     }),
   deleteConnection: (id: number) => request<unknown>(`/connections/${id}`, { method: "DELETE" }),
   quit: () => request<{ ok: true }>("/quit", { method: "POST" }),
+  settings: () => request<AppSettings>("/settings"),
+  saveSettings: (body: { pollIntervalSeconds: number }) =>
+    request<{ pollIntervalSeconds: number }>("/settings", { method: "PUT", body: JSON.stringify(body) }),
   capabilities: (id: number) => request<Capabilities>(`/connections/${id}/capabilities`),
   remoteRepositories: (id: number) =>
     request<{ repositories: RemoteRepository[] }>(`/connections/${id}/repositories`),

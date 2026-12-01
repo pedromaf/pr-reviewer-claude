@@ -22,6 +22,13 @@ import { createProvider } from "../providers/factory.ts";
 import { ProviderError, type ProviderKind } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
 import { runAction } from "../service/actions.ts";
+import {
+  POLL_INTERVAL_MAX_SECONDS,
+  POLL_INTERVAL_MIN_SECONDS,
+  isPollInterval,
+  readSettings,
+  writePollInterval,
+} from "../service/settings.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
 
 const ACTIONS = new Set<ActionName>(ACTION_NAMES);
@@ -52,6 +59,31 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
   api.post("/quit", (c) => {
     if (onQuit !== undefined) setTimeout(onQuit, 100);
     return c.json({ ok: true, stopping: onQuit !== undefined });
+  });
+
+  api.get("/settings", (c) =>
+    c.json({
+      ...readSettings(db),
+      limits: { pollIntervalSeconds: { min: POLL_INTERVAL_MIN_SECONDS, max: POLL_INTERVAL_MAX_SECONDS } },
+    }),
+  );
+
+  api.put("/settings", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const seconds = body["pollIntervalSeconds"];
+
+    if (!isPollInterval(seconds)) {
+      return c.json(
+        {
+          error: `pollIntervalSeconds must be a whole number between ${POLL_INTERVAL_MIN_SECONDS} and ${POLL_INTERVAL_MAX_SECONDS}.`,
+        },
+        400,
+      );
+    }
+
+    writePollInterval(db, seconds, new Date().toISOString());
+    poller.changeInterval(seconds * 1000);
+    return c.json(readSettings(db));
   });
 
   api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));

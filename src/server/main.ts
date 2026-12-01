@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { databasePath, ensureDataDir, loadConfig } from "../config.ts";
 import { openDatabase } from "../db/database.ts";
 import { Poller } from "../service/poller.ts";
+import { readSettings } from "../service/settings.ts";
 import { createApi } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
@@ -16,7 +17,10 @@ const config = loadConfig();
 ensureDataDir(config);
 
 const db = openDatabase(databasePath(config));
-const poller = new Poller(db, { dataDir: config.dataDir });
+const poller = new Poller(db, {
+  dataDir: config.dataDir,
+  intervalMs: readSettings(db).pollIntervalSeconds * 1000,
+});
 
 const app = new Hono();
 const server = { close: () => process.exit(0) };
