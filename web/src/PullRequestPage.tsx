@@ -248,32 +248,6 @@ export function PullRequestPage({
 
         <Col xs={24} xl={8}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Section id="timeline" title={t("prTimeline")}>
-              <Timeline
-                items={[
-                  ...page.events.map((event) => {
-                    const label = EVENT_LABEL[event.type];
-                    return {
-                      key: event.id,
-                      color: EVENT_COLOR[event.type] ?? "gray",
-                      children: (
-                        <TimelineEntry
-                          label={label === undefined ? event.type : t(label)}
-                          at={event.at}
-                          detail={event.detail}
-                        />
-                      ),
-                    };
-                  }),
-                  {
-                    key: "created",
-                    color: "gray",
-                    children: <TimelineEntry label={t("eventCreated")} at={item.createdAt} detail={null} />,
-                  },
-                ]}
-              />
-            </Section>
-
             <Section id="situation" title={t("prSituation")}>
               <Flex vertical gap={10}>
                 <Flex vertical gap={2}>
@@ -314,6 +288,32 @@ export function PullRequestPage({
                     </Flex>
                   </List.Item>
                 )}
+              />
+            </Section>
+
+            <Section id="timeline" title={t("prTimeline")}>
+              <Timeline
+                items={[
+                  ...page.events.map((event) => {
+                    const label = EVENT_LABEL[event.type];
+                    return {
+                      key: event.id,
+                      color: EVENT_COLOR[event.type] ?? "gray",
+                      children: (
+                        <TimelineEntry
+                          label={label === undefined ? event.type : t(label)}
+                          at={event.at}
+                          detail={event.detail}
+                        />
+                      ),
+                    };
+                  }),
+                  {
+                    key: "created",
+                    color: "gray",
+                    children: <TimelineEntry label={t("eventCreated")} at={item.createdAt} detail={null} />,
+                  },
+                ]}
               />
             </Section>
 
