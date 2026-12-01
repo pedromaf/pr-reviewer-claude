@@ -309,12 +309,12 @@ function Actions({
 
 export function QueueSummary({ items }: { items: QueueItem[] }): ReactElement {
   const { t } = useTranslate();
-  const mine = items.filter((item) => item.classification.waitingOn === "me").length;
+  const untouched = items.filter((item) => item.classification.rule === "unreviewed").length;
 
   return (
     <Flex gap={8} align="center">
-      <Badge count={mine} showZero color={mine > 0 ? "#1677ff" : "#555"} />
-      <Typography.Text type="secondary">{t("waitingOnMe")}</Typography.Text>
+      <Badge count={untouched} showZero color={untouched > 0 ? "#1677ff" : "#555"} />
+      <Typography.Text type="secondary">{t("awaitingReview")}</Typography.Text>
     </Flex>
   );
 }
