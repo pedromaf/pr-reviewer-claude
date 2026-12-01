@@ -6,6 +6,7 @@ import { refreshAll, type RefreshOutcome } from "./refresh.ts";
 export type PollerStatus = {
   running: boolean;
   busy: boolean;
+  focus: number | null;
   intervalMs: number;
   lastRunAt: string | null;
   lastError: string | null;
@@ -16,6 +17,7 @@ export type PollerOptions = {
   dataDir: string;
   intervalMs?: number;
   refresh?: typeof refreshAll;
+  now?: () => number;
 };
 
 export const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
@@ -25,12 +27,14 @@ export class Poller {
   readonly #dataDir: string;
   #intervalMs: number;
   readonly #refresh: typeof refreshAll;
+  readonly #now: () => number;
   readonly #emitter = new EventEmitter();
 
   #timer: NodeJS.Timeout | null = null;
   #inFlight: Promise<RefreshOutcome[]> | null = null;
   #followUp: Promise<RefreshOutcome[]> | null = null;
-  #lastRunAt: string | null = null;
+  #focus: number | null = null;
+  readonly #lastRunAt = new Map<number, number>();
   #lastError: string | null = null;
   #lastOutcomes: RefreshOutcome[] = [];
 
@@ -39,6 +43,7 @@ export class Poller {
     this.#dataDir = options.dataDir;
     this.#intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.#refresh = options.refresh ?? refreshAll;
+    this.#now = options.now ?? Date.now;
     this.#emitter.setMaxListeners(0);
   }
 
@@ -61,7 +66,30 @@ export class Poller {
     this.start();
   }
 
+  get focus(): number | null {
+    return this.#focus;
+  }
+
+  setFocus(repositoryId: number | null): void {
+    if (this.#focus === repositoryId) return;
+    this.#focus = repositoryId;
+    this.#lastError = null;
+    this.#lastOutcomes = [];
+    this.#emitter.emit("change", this.status);
+  }
+
+  isStale(repositoryId: number): boolean {
+    const last = this.#lastRunAt.get(repositoryId);
+    return last === undefined || this.#now() - last >= this.#intervalMs;
+  }
+
+  forget(repositoryId: number): void {
+    this.#lastRunAt.delete(repositoryId);
+    if (this.#focus === repositoryId) this.setFocus(null);
+  }
+
   refreshNow(): Promise<RefreshOutcome[]> {
+    if (this.#focus === null && this.#inFlight === null) return Promise.resolve([]);
     if (this.#inFlight === null) return this.#begin();
 
     this.#followUp ??= this.#inFlight.then(() => {
@@ -77,12 +105,30 @@ export class Poller {
     }
   }
 
+  onChange(listener: (status: PollerStatus) => void): () => void {
+    this.#emitter.on("change", listener);
+    return () => this.#emitter.off("change", listener);
+  }
+
+  get status(): PollerStatus {
+    const last = this.#focus === null ? undefined : this.#lastRunAt.get(this.#focus);
+    return {
+      running: this.#timer !== null,
+      busy: this.#inFlight !== null || this.#followUp !== null,
+      focus: this.#focus,
+      intervalMs: this.#intervalMs,
+      lastRunAt: last === undefined ? null : new Date(last).toISOString(),
+      lastError: this.#lastError,
+      lastOutcomes: this.#lastOutcomes,
+    };
+  }
+
   #tick(): void {
-    if (this.#inFlight === null) void this.#begin();
+    if (this.#inFlight === null && this.#focus !== null) void this.#begin();
   }
 
   #begin(): Promise<RefreshOutcome[]> {
-    this.#inFlight = this.#run().finally(() => {
+    this.#inFlight = this.#run(this.#focus).finally(() => {
       this.#inFlight = null;
       this.#emitter.emit("change", this.status);
     });
@@ -90,34 +136,24 @@ export class Poller {
     return this.#inFlight;
   }
 
-  onChange(listener: (status: PollerStatus) => void): () => void {
-    this.#emitter.on("change", listener);
-    return () => this.#emitter.off("change", listener);
-  }
+  async #run(repositoryId: number | null): Promise<RefreshOutcome[]> {
+    if (repositoryId === null) return [];
 
-  get status(): PollerStatus {
-    return {
-      running: this.#timer !== null,
-      busy: this.#inFlight !== null || this.#followUp !== null,
-      intervalMs: this.#intervalMs,
-      lastRunAt: this.#lastRunAt,
-      lastError: this.#lastError,
-      lastOutcomes: this.#lastOutcomes,
-    };
-  }
-
-  async #run(): Promise<RefreshOutcome[]> {
     try {
-      const outcomes = await this.#refresh(this.#db, { dataDir: this.#dataDir });
+      const outcomes = await this.#refresh(this.#db, {
+        dataDir: this.#dataDir,
+        repositoryIds: [repositoryId],
+      });
+      const failed = outcomes.find((outcome) => outcome.error !== null);
       this.#lastOutcomes = outcomes;
-      this.#lastError = null;
+      this.#lastError = failed?.error ?? null;
       return outcomes;
     } catch (error) {
       this.#lastError = error instanceof Error ? error.message : String(error);
       this.#lastOutcomes = [];
       return [];
     } finally {
-      this.#lastRunAt = new Date().toISOString();
+      this.#lastRunAt.set(repositoryId, this.#now());
     }
   }
 }

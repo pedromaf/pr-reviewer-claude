@@ -95,14 +95,38 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     return c.json({ events: listEvents(db, Number.isNaN(limit) ? 100 : limit) });
   });
 
+  api.put("/focus", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const repositoryId = body["repositoryId"];
+
+    if (repositoryId === null) {
+      poller.setFocus(null);
+      return c.json({ status: poller.status });
+    }
+
+    const repository = listRepositories(db).find((item) => item.id === repositoryId);
+    if (repository === undefined || !repository.active) {
+      return c.json({ error: "Pick an active repository." }, 400);
+    }
+
+    poller.setFocus(repository.id);
+    if (poller.isStale(repository.id)) void poller.refreshNow();
+    return c.json({ status: poller.status });
+  });
+
   api.post("/refresh", async (c) => {
+    if (poller.focus === null) return c.json({ error: "Pick a repository first." }, 400);
+
     const outcomes = await poller.refreshNow();
     return c.json({ outcomes, status: poller.status });
   });
 
+  let openStreams = 0;
+
   api.get("/stream", (c) =>
     streamSSE(c, async (stream) => {
       let open = true;
+      openStreams++;
       const send = async (): Promise<void> => {
         if (!open) return;
         await stream.writeSSE({ event: "queue", data: JSON.stringify({ status: poller.status }) });
@@ -112,6 +136,8 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
       stream.onAbort(() => {
         open = false;
         unsubscribe();
+        openStreams--;
+        if (openStreams === 0) poller.setFocus(null);
       });
 
       await send();
@@ -136,6 +162,7 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
 
     if (!result.ok) return c.json({ error: result.error }, result.status as 400);
 
+    poller.setFocus(repositoryId);
     await poller.refreshNow();
     return c.json({ ok: true, detail: result.detail });
   });
@@ -273,7 +300,9 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
 
   api.delete("/connections/:id", async (c) => {
     await poller.whenIdle();
+    const removing = listRepositories(db).filter((item) => item.connectionId === Number(c.req.param("id")));
     deleteConnection(db, Number(c.req.param("id")));
+    for (const item of removing) poller.forget(item.id);
     await pruneMirrors(config.dataDir, mirrorsInUse(db));
     return c.json({ ok: true });
   });
@@ -318,7 +347,10 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     const id = Number(c.req.param("id"));
     const body = (await c.req.json()) as Record<string, unknown>;
 
-    if (typeof body["active"] === "boolean") setRepositoryActive(db, id, body["active"]);
+    if (typeof body["active"] === "boolean") {
+      setRepositoryActive(db, id, body["active"]);
+      if (!body["active"]) poller.forget(id);
+    }
     if (isText(body["baseBranch"])) setRepositoryBaseBranch(db, id, body["baseBranch"]);
 
     return c.json({ ok: true });
@@ -336,6 +368,7 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
 
     await poller.whenIdle();
     deleteRepository(db, id);
+    poller.forget(id);
     await removeMirror(config.dataDir, { connectionId: repository.connectionId, repository: repository.name });
     return c.json({ ok: true });
   });

@@ -299,10 +299,87 @@ describe("POST /refresh", () => {
     const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
     const app = createApi({ db, config: CONFIG, poller });
 
+    poller.setFocus(1);
     const response = await app.request("/refresh", { method: "POST" });
 
     expect(response.status).toBe(200);
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("refuses without a repository in focus", async () => {
+    const db = openDatabase(":memory:");
+    const refresh = vi.fn(async () => []);
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
+    const app = createApi({ db, config: CONFIG, poller });
+
+    const response = await app.request("/refresh", { method: "POST" });
+
+    expect(response.status).toBe(400);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("PUT /focus", () => {
+  async function focus(app: Hono, repositoryId: number | null): Promise<Response> {
+    return app.request("/focus", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ repositoryId }),
+    });
+  }
+
+  it("focuses an active repository and refreshes it when it is stale", async () => {
+    const db = openDatabase(":memory:");
+    const refresh = vi.fn(async () => []);
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
+    const app = createApi({ db, config: CONFIG, poller });
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app", baseBranch: "main" }, "now");
+
+    expect((await focus(app, id)).status).toBe(200);
+    await poller.whenIdle();
+
+    expect(poller.focus).toBe(id);
+    expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("does not refresh again when the repository was refreshed recently", async () => {
+    const db = openDatabase(":memory:");
+    const refresh = vi.fn(async () => []);
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh });
+    const app = createApi({ db, config: CONFIG, poller });
+    const connectionId = seedConnection(db);
+    const first = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, "now");
+    const second = createRepository(db, { connectionId, name: "other", baseBranch: "main" }, "now");
+
+    await focus(app, first);
+    await poller.whenIdle();
+    await focus(app, second);
+    await poller.whenIdle();
+    await focus(app, first);
+    await poller.whenIdle();
+
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses a repository that is switched off", async () => {
+    const { app, db } = build();
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app", baseBranch: "main" }, "now");
+    await app.request(`/repositories/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ active: false }),
+    });
+
+    expect((await focus(app, id)).status).toBe(400);
+  });
+
+  it("clears the focus", async () => {
+    const { app, poller } = build();
+    poller.setFocus(9);
+
+    await focus(app, null);
+
+    expect(poller.focus).toBeNull();
   });
 });
 

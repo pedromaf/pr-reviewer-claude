@@ -19,6 +19,7 @@ export type RefreshOutcome = {
 export type RefreshOptions = {
   dataDir: string;
   now?: () => string;
+  repositoryIds?: number[];
 };
 
 export async function refreshAll(db: Database, options: RefreshOptions): Promise<RefreshOutcome[]> {
@@ -28,6 +29,7 @@ export async function refreshAll(db: Database, options: RefreshOptions): Promise
 
   for (const repository of listRepositories(db)) {
     if (!repository.active) continue;
+    if (options.repositoryIds !== undefined && !options.repositoryIds.includes(repository.id)) continue;
 
     const connection = connections.get(repository.connectionId);
     if (connection === undefined) continue;

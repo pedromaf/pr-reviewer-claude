@@ -42,7 +42,6 @@ const pruned = await pruneMirrors(config.dataDir, mirrorsInUse(db));
 if (pruned.length > 0) console.log(`removed ${pruned.length} mirror(s) no repository uses`);
 
 poller.start();
-void poller.refreshNow();
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`pr-reviewer listening on http://127.0.0.1:${info.port}`);

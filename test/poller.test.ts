@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { openDatabase } from "../src/db/database.ts";
 import { Poller } from "../src/service/poller.ts";
-import type { RefreshOutcome } from "../src/service/refresh.ts";
+import type { RefreshOutcome, refreshAll } from "../src/service/refresh.ts";
 
 const OUTCOME: RefreshOutcome = {
   repository: "app",
@@ -12,8 +12,10 @@ const OUTCOME: RefreshOutcome = {
   error: null,
 };
 
-function build(refresh: () => Promise<RefreshOutcome[]>): Poller {
-  return new Poller(openDatabase(":memory:"), { dataDir: "C:/tmp", refresh, intervalMs: 50 });
+function build(refresh: typeof refreshAll, focus: number | null = 1): Poller {
+  const poller = new Poller(openDatabase(":memory:"), { dataDir: "C:/tmp", refresh, intervalMs: 50 });
+  poller.setFocus(focus);
+  return poller;
 }
 
 describe("Poller", () => {
@@ -139,5 +141,80 @@ describe("Poller", () => {
     poller.start();
     poller.stop();
     expect(poller.status.running).toBe(false);
+  });
+
+  it("refreshes only the repository in focus", async () => {
+    const asked: (number[] | undefined)[] = [];
+    const poller = build(async (_db, options) => {
+      asked.push(options.repositoryIds);
+      return [OUTCOME];
+    }, 7);
+
+    await poller.refreshNow();
+
+    expect(asked).toEqual([[7]]);
+  });
+
+  it("does nothing without a repository in focus, not even on the timer", async () => {
+    vi.useFakeTimers();
+    try {
+      const refresh = vi.fn(async () => [OUTCOME]);
+      const poller = build(refresh, null);
+
+      poller.start();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await poller.refreshNow()).toEqual([]);
+
+      expect(refresh).not.toHaveBeenCalled();
+      poller.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("knows a repository is stale until it was refreshed within the interval", async () => {
+    let clock = 1_000_000;
+    const poller = new Poller(openDatabase(":memory:"), {
+      dataDir: "C:/tmp",
+      refresh: async () => [OUTCOME],
+      intervalMs: 60_000,
+      now: () => clock,
+    });
+    poller.setFocus(3);
+
+    expect(poller.isStale(3)).toBe(true);
+    await poller.refreshNow();
+    expect(poller.isStale(3)).toBe(false);
+    expect(poller.isStale(4)).toBe(true);
+
+    clock += 60_000;
+    expect(poller.isStale(3)).toBe(true);
+  });
+
+  it("reports when the repository in focus was last refreshed, not some other one", async () => {
+    const poller = build(async () => [OUTCOME], 1);
+    await poller.refreshNow();
+    expect(poller.status.lastRunAt).not.toBeNull();
+
+    poller.setFocus(2);
+    expect(poller.status.lastRunAt).toBeNull();
+  });
+
+  it("surfaces the error of a repository that failed to refresh", async () => {
+    const poller = build(async () => [{ ...OUTCOME, error: "token rejected" }]);
+
+    await poller.refreshNow();
+
+    expect(poller.status.lastError).toBe("token rejected");
+  });
+
+  it("forgets a repository that was switched off or deleted", async () => {
+    const poller = build(async () => [OUTCOME], 5);
+    await poller.refreshNow();
+
+    poller.forget(5);
+
+    expect(poller.focus).toBeNull();
+    expect(poller.isStale(5)).toBe(true);
   });
 });
