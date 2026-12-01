@@ -18,17 +18,18 @@ export type PollerOptions = {
   refresh?: typeof refreshAll;
 };
 
-const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
+export const DEFAULT_INTERVAL_MS = 30 * 1000;
 
 export class Poller {
   readonly #db: Database;
   readonly #dataDir: string;
-  readonly #intervalMs: number;
+  #intervalMs: number;
   readonly #refresh: typeof refreshAll;
   readonly #emitter = new EventEmitter();
 
   #timer: NodeJS.Timeout | null = null;
   #inFlight: Promise<RefreshOutcome[]> | null = null;
+  #followUp: Promise<RefreshOutcome[]> | null = null;
   #lastRunAt: string | null = null;
   #lastError: string | null = null;
   #lastOutcomes: RefreshOutcome[] = [];
@@ -43,7 +44,7 @@ export class Poller {
 
   start(): void {
     if (this.#timer !== null) return;
-    this.#timer = setInterval(() => void this.refreshNow(), this.#intervalMs);
+    this.#timer = setInterval(() => this.#tick(), this.#intervalMs);
     this.#timer.unref?.();
   }
 
@@ -53,9 +54,28 @@ export class Poller {
     this.#timer = null;
   }
 
-  refreshNow(): Promise<RefreshOutcome[]> {
-    if (this.#inFlight !== null) return this.#inFlight;
+  changeInterval(intervalMs: number): void {
+    this.#intervalMs = intervalMs;
+    if (this.#timer === null) return;
+    this.stop();
+    this.start();
+  }
 
+  refreshNow(): Promise<RefreshOutcome[]> {
+    if (this.#inFlight === null) return this.#begin();
+
+    this.#followUp ??= this.#inFlight.then(() => {
+      this.#followUp = null;
+      return this.#begin();
+    });
+    return this.#followUp;
+  }
+
+  #tick(): void {
+    if (this.#inFlight === null) void this.#begin();
+  }
+
+  #begin(): Promise<RefreshOutcome[]> {
     this.#inFlight = this.#run().finally(() => {
       this.#inFlight = null;
     });
