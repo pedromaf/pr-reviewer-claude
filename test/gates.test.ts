@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { gateFor, gatesFor, type GateInput } from "../src/queue/gates.ts";
+import { countApprovals, gateFor, gatesFor, type GateInput } from "../src/queue/gates.ts";
 
 function input(overrides: Partial<GateInput> = {}): GateInput {
   return {
@@ -11,6 +11,8 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
     myVerdict: null,
     targetBranch: "main",
     baseBranch: "main",
+    approvals: 1,
+    minApprovals: 1,
     ...overrides,
   };
 }
@@ -42,6 +44,38 @@ describe("merge", () => {
 
   it("is allowed on my own pull request without my approval, which I cannot give", () => {
     expect(gateFor("merge", input({ state: "mine" })).allowed).toBe(true);
+  });
+
+  it("waits for as many approvals as the team asks, even when mine is in", () => {
+    const gate = gateFor("merge", input({ myVerdict: "approved", approvals: 1, minApprovals: 2 }));
+
+    expect(gate).toEqual({ allowed: false, reason: "it needs 2 approvals and has 1" });
+    expect(gateFor("merge", input({ myVerdict: "approved", approvals: 2, minApprovals: 2 })).allowed).toBe(true);
+  });
+
+  it("does not merge my own pull request that nobody approved", () => {
+    expect(gateFor("merge", input({ state: "mine", approvals: 0 })).allowed).toBe(false);
+  });
+});
+
+describe("countApprovals", () => {
+  it("counts distinct approvers, mine included, and never the author", () => {
+    const reviewers = [
+      { userRef: "me", verdict: "approved" as const },
+      { userRef: "r1", verdict: "approved" as const },
+      { userRef: "r2", verdict: "changes_requested" as const },
+      { userRef: "author", verdict: "approved" as const },
+    ];
+
+    expect(countApprovals(reviewers, "author", "me", "approved")).toBe(2);
+  });
+
+  it("counts my approval before the provider lists it", () => {
+    expect(countApprovals([], "author", "me", "approved")).toBe(1);
+  });
+
+  it("does not count me on my own pull request", () => {
+    expect(countApprovals([{ userRef: "r1", verdict: "approved" }], "me", "me", "approved")).toBe(1);
   });
 });
 

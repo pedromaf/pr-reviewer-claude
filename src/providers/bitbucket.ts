@@ -2,6 +2,7 @@ import {
   ProviderError,
   type Credentials,
   type Identity,
+  type MergeOptions,
   type Provider,
   type ProviderOptions,
   type PullRequest,
@@ -186,10 +187,10 @@ export class BitbucketProvider implements Provider {
     }
   }
 
-  async merge(repository: string, number: number, message?: string): Promise<void> {
+  async merge(repository: string, number: number, options: MergeOptions = {}): Promise<void> {
     const path = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/merge`;
-    const body: Record<string, unknown> = { merge_strategy: "merge_commit" };
-    if (message !== undefined) body["message"] = message;
+    const body: Record<string, unknown> = { merge_strategy: options.strategy ?? "merge_commit" };
+    if (options.message !== undefined) body["message"] = options.message;
 
     await this.#send("POST", path, false, body);
   }

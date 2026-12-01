@@ -32,6 +32,16 @@ import {
   writePollInterval,
 } from "../service/settings.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
+import { POLICY_CATALOG, acceptsValue, isRuleScope, policySpec, type RuleScope } from "../rules/catalog.ts";
+import {
+  createInstruction,
+  deleteInstruction,
+  listInstructions,
+  listPolicyOverrides,
+  scopeExists,
+  setPolicy,
+  updateInstruction,
+} from "../rules/store.ts";
 
 const ACTIONS = new Set<ActionName>(ACTION_NAMES);
 
@@ -166,6 +176,65 @@ export function createApi({ db, config, poller, providerFactory, onQuit }: ApiDe
     await poller.refreshNow();
     return c.json({ ok: true, detail: result.detail });
   });
+
+  api.get("/rules", (c) =>
+    c.json({
+      catalog: POLICY_CATALOG,
+      policies: listPolicyOverrides(db),
+      instructions: listInstructions(db),
+    }),
+  );
+
+  api.put("/rules/policies", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const spec = policySpec(body["key"]);
+    const target = readScope(db, body);
+    const value = body["value"] ?? null;
+
+    if (spec === null) return c.json({ error: "Unknown policy." }, 400);
+    if (target === null) return c.json({ error: UNKNOWN_SCOPE }, 400);
+    if (value !== null && !acceptsValue(spec, value)) {
+      return c.json({ error: `That value is not valid for ${spec.key}.` }, 400);
+    }
+
+    setPolicy(db, spec.key, target.scope, target.scopeId, value, new Date().toISOString());
+    return c.json({ policies: listPolicyOverrides(db) });
+  });
+
+  api.post("/rules/instructions", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const target = readScope(db, body);
+    const text = body["body"];
+
+    if (target === null) return c.json({ error: UNKNOWN_SCOPE }, 400);
+    if (!isText(text)) return c.json({ error: "body is required." }, 400);
+
+    const id = createInstruction(db, target.scope, target.scopeId, text.trim(), new Date().toISOString());
+    return c.json({ id }, 201);
+  });
+
+  api.patch("/rules/instructions/:id", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const changes: { body?: string; enabled?: boolean } = {};
+
+    if (body["body"] !== undefined) {
+      if (!isText(body["body"])) return c.json({ error: "body cannot be empty." }, 400);
+      changes.body = body["body"].trim();
+    }
+    if (body["enabled"] !== undefined) {
+      if (typeof body["enabled"] !== "boolean") return c.json({ error: "enabled must be true or false." }, 400);
+      changes.enabled = body["enabled"];
+    }
+
+    const found = updateInstruction(db, Number(c.req.param("id")), changes, new Date().toISOString());
+    return found ? c.json({ ok: true }) : c.json({ error: "Unknown instruction." }, 404);
+  });
+
+  api.delete("/rules/instructions/:id", (c) =>
+    deleteInstruction(db, Number(c.req.param("id")))
+      ? c.json({ ok: true })
+      : c.json({ error: "Unknown instruction." }, 404),
+  );
 
   api.get("/connections", (c) => c.json({ connections: listConnections(db) }));
 
@@ -428,6 +497,16 @@ function connectionWithToken(
   const token = connection === undefined ? null : getConnectionToken(db, id);
   if (connection === undefined || token === null) return null;
   return { connection, token };
+}
+
+const UNKNOWN_SCOPE = "scope and scopeId do not name a known scope.";
+
+function readScope(db: Database, body: Record<string, unknown>): { scope: RuleScope; scopeId: number | null } | null {
+  const scope = body["scope"];
+  const scopeId = body["scopeId"] ?? null;
+  if (!isRuleScope(scope)) return null;
+  if (scopeId !== null && typeof scopeId !== "number") return null;
+  return scopeExists(db, scope, scopeId) ? { scope, scopeId } : null;
 }
 
 function isText(value: unknown): value is string {

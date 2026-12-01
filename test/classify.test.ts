@@ -19,6 +19,7 @@ function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
     headSource: null,
     headCommittedAt: null,
     conflict: "clean",
+    policies: { targetIsBase: true, oneReviewer: true },
     ...overrides,
   };
 }
@@ -66,6 +67,12 @@ describe("classify", () => {
     const result = classify(input({ targetBranch: "qa", draft: true, conflict: "conflict" }));
 
     expect(result.state).toBe("stacked");
+  });
+
+  it("reviews a pull request to any branch when the base-only filter is off", () => {
+    const result = classify(input({ targetBranch: "qa", policies: { targetIsBase: false, oneReviewer: true } }));
+
+    expect(result).toMatchObject({ state: "awaiting_review", rule: "unreviewed" });
   });
 
   it("holds a draft for its author", () => {
@@ -200,6 +207,24 @@ describe("classify", () => {
 
     expect(result).toMatchObject({ state: "other_reviewer", waitingOn: "other_reviewer" });
     expect(result.detail).toEqual({ reviewer: "Other" });
+  });
+
+  it("does not step aside for another reviewer when the one-reviewer filter is off", () => {
+    const result = classify(
+      input({
+        reviewers: [{ userRef: "r1", name: "Other", verdict: "changes_requested" }],
+        policies: { targetIsBase: true, oneReviewer: false },
+      }),
+    );
+
+    expect(result.state).toBe("awaiting_review");
+  });
+
+  it("never reviews a draft or a conflict, whatever the filters say", () => {
+    const open = { targetIsBase: false, oneReviewer: false };
+
+    expect(classify(input({ draft: true, policies: open })).state).toBe("blocked_draft");
+    expect(classify(input({ conflict: "conflict", policies: open })).state).toBe("blocked_conflict");
   });
 
   it("does not step aside for a reviewer who has not decided", () => {

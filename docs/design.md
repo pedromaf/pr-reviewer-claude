@@ -204,18 +204,51 @@ because dependency installation dominates its cost.
 ## Rules as data
 
 Review policy is a table, not code, because it differs per repository. Three
-kinds:
+kinds, all in the `rule` table:
 
-- `filter` — decides whether a pull request belongs in the queue (target branch,
-  authorship, draft, another reviewer, conflict, reserved title patterns). These
-  are parameterised predicates from a closed set, not free text.
-- `conduct` — text injected into an agent prompt.
-- `gate` — a precondition for an action, such as refusing to merge a conflicted
-  branch. Gates are enforced in code, which is why they disable the button
-  rather than appearing as a sentence in a prompt.
+| Type | Shown as | Acts on | Costs tokens |
+|---|---|---|---|
+| `filter` | Queue | classification: the tab a pull request lands in, and whether the agent may review it | no |
+| `gate` | Merge and actions | the merge button, and the step after the agent approves | no |
+| `conduct` | Review instructions | the agent's review prompt | yes |
 
-Each rule carries a scope, a rationale and the date it was set. The rationale is
-load-bearing: it is what keeps settled decisions from being reopened.
+**Only what needs judgement goes into a prompt.** Anything the application can
+decide by itself is a *policy*: a closed catalogue of keys with typed
+parameters (`src/rules/catalog.ts`), enforced in code. A team rule such as "merge
+only with two approvals" never becomes a sentence the agent reads: it would cost
+tokens on every review and the agent could still get it wrong. The catalogue
+grows in code when a concrete need appears, never as free text.
+
+The catalogue today:
+
+- `target_is_base` (filter) — a pull request to another branch is *stacked*.
+- `one_reviewer` (filter) — once another reviewer gave a verdict, the pull
+  request is theirs.
+- `min_approvals` (gate) — the team's minimum, even when the provider would
+  merge with fewer. Approvals are counted per person, the author never counts,
+  and my own counts as soon as I give it, before the provider lists it. It also
+  applies to my own pull requests: nobody merges their own unapproved work.
+- `merge_strategy` (gate) — was hard-coded as a merge commit; a repository that
+  only accepts squash would refuse every merge.
+
+**Not rules, on purpose:** my own pull request, a draft and a conflict are never
+reviewed, and a conflicted branch is never merged or synced. Those are
+invariants of the product, not preferences, so there is nothing to switch.
+
+**Resolution.** A policy takes its value from the narrowest scope that sets it:
+repository, then its connection, then global, then the catalogue default. The
+defaults reproduce the behaviour from before rules existed, so an empty table
+changes nothing. One row per key and scope; clearing it means inheriting again.
+Review instructions do not override each other: every enabled one from the
+pull request's own scopes is sent, broadest first, and nothing from another
+repository.
+
+Classification runs when the queue is read, not when it is synced, so changing a
+filter moves pull requests between tabs immediately, without a refresh.
+
+Deleting a repository or a connection deletes the rules scoped to it, in the
+same transaction; `scope_id` has no foreign key because it points at two
+different tables.
 
 ## Agent work
 

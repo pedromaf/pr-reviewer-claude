@@ -1,6 +1,7 @@
 import { sameCommit } from "../git/commit.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { Verdict } from "../providers/types.ts";
+import type { Policies } from "../rules/catalog.ts";
 
 export type QueueState =
   | "mine"
@@ -41,6 +42,7 @@ export type ClassifyInput = {
   headSource: "author" | "sync" | null;
   headCommittedAt: string | null;
   conflict: ConflictState | null;
+  policies: Pick<Policies, "targetIsBase" | "oneReviewer">;
 };
 
 export function classify(input: ClassifyInput): Classification {
@@ -48,7 +50,7 @@ export function classify(input: ClassifyInput): Classification {
     return mine(input);
   }
 
-  if (input.targetBranch !== input.baseBranch) {
+  if (input.policies.targetIsBase && input.targetBranch !== input.baseBranch) {
     return {
       state: "stacked",
       waitingOn: "base_pull_request",
@@ -75,7 +77,7 @@ export function classify(input: ClassifyInput): Classification {
     return { state: "ready_to_merge", waitingOn: "me", rule: "approved_and_clean", detail: null };
   }
 
-  const other = otherReviewerWithVerdict(input);
+  const other = input.policies.oneReviewer ? otherReviewerWithVerdict(input) : null;
   if (other !== null) {
     return {
       state: "other_reviewer",
