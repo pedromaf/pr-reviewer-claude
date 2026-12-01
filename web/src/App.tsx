@@ -214,7 +214,7 @@ function Shell(): ReactElement {
                 placeholder={t("allRepositories")}
                 value={selected}
                 onChange={(value?: string) => setSelected(value)}
-                options={repositories.map((repository) => ({
+                options={repositories.filter((repository) => repository.active).map((repository) => ({
                   value: repository.name,
                   label: repository.name,
                 }))}

@@ -239,7 +239,7 @@ export function listQueue(db: Database): QueueItem[] {
        JOIN connection c ON c.id = r.connection_id
        LEFT JOIN review v ON v.repository_id = p.repository_id AND v.number = p.number
        LEFT JOIN merge_check m ON m.repository_id = p.repository_id AND m.number = p.number
-       WHERE p.state = 'open'
+       WHERE p.state = 'open' AND r.active = 1
        ORDER BY p.created_at, p.number`,
     )
     .all() as RawQueueRow[];
@@ -319,6 +319,7 @@ export function listEvents(db: Database, limit = 100): EventRow[] {
     .prepare(
       `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
        FROM event e JOIN repository r ON r.id = e.repository_id
+       WHERE r.active = 1
        ORDER BY e.id DESC LIMIT ?`,
     )
     .all(limit) as EventRow[];
