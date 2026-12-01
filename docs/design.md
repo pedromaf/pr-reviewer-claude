@@ -382,6 +382,18 @@ The setting stores the value the CLI offered, usually an alias such as `opus`, s
 would post, approve or merge, without touching the provider. A comment posted
 under my name on a client's repository cannot be taken back.
 
+### The review cycle
+
+One review at a time, in a queue that never holds the same pull request twice. Before the agent is asked anything, the app checks, in code, that the pull request is still awaiting review, that it does not conflict (a conflicted one is skipped without a word), that the model and effort are still offered and that Claude Code is logged in with the subscription.
+
+The head is checked out of the mirror into a worktree that is reused per repository; a context folder per run holds the pull request, its diff against the merge base and, on a second review, the earlier comments and what changed since. The diff is handed over ready, so the agent reads it once instead of reconstructing it.
+
+**Two passes, then code.** The first pass reviews with the repository's instructions. Every comment must name its file, its line and the exact code it is about; the app drops any whose file is not in the pull request, whose line does not exist or whose quoted code is not on that line. A second, separate session — without the repository's instructions, since style does not change whether a claim is true — checks each remaining comment in the code and keeps, corrects or drops it. A comment the second pass does not mention is dropped: only what was confirmed may be posted under a person's name.
+
+A fixed table decides: a blocking point that stands asks for changes; nothing at all approves; only non-blocking points, an unclear answer, or blocking points that were all dropped hand the pull request back. Approving after the check removed every blocking point would trust the agent's second thoughts too much.
+
+Runs, every step the agent took and every comment with its fate are stored per pull request and cascade with it. Posting is the next step; until it exists, the cycle refuses to run outside rehearsal.
+
 ## Schema notes
 
 Things that are easy to get wrong later, recorded here rather than in the code.
