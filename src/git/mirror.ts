@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { git, runGit, type GitOptions } from "./git.ts";
@@ -33,6 +33,42 @@ export async function ensureMirror(
   await mkdir(join(dataDir, "mirrors", String(ref.connectionId)), { recursive: true });
   await git(["clone", "--mirror", "--quiet", cloneUrl, path], options);
   return path;
+}
+
+export async function removeMirror(dataDir: string, ref: MirrorRef): Promise<void> {
+  await rm(mirrorPath(dataDir, ref), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+export async function pruneMirrors(dataDir: string, keep: MirrorRef[]): Promise<string[]> {
+  const root = join(dataDir, "mirrors");
+  const wanted = new Set(keep.map((ref) => mirrorPath(dataDir, ref)));
+  const connections = new Set(keep.map((ref) => String(ref.connectionId)));
+  const removed: string[] = [];
+
+  for (const connection of await listDirectory(root)) {
+    const folder = join(root, connection);
+    if (!connections.has(connection)) {
+      await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removed.push(folder);
+      continue;
+    }
+    for (const entry of await listDirectory(folder)) {
+      const path = join(folder, entry);
+      if (wanted.has(path)) continue;
+      await rm(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      removed.push(path);
+    }
+  }
+
+  return removed;
+}
+
+async function listDirectory(path: string): Promise<string[]> {
+  try {
+    return (await readdir(path, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchMirror(path: string, options: GitOptions = {}): Promise<void> {
