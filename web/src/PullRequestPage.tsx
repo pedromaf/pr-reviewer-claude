@@ -30,10 +30,35 @@ import {
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { api, type ActionName, type PageComment, type PullRequestPage as PageData, type SnippetLine } from "./api.ts";
+import {
+  api,
+  type ActionName,
+  type Gate,
+  type GateReason,
+  type PageComment,
+  type PullRequestPage as PageData,
+  type SnippetLine,
+} from "./api.ts";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { GitState, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
+
+const GATE_REASON: Record<GateReason, MessageKey> = {
+  draft_not_reviewed: "gateDraftNotReviewed",
+  own_pull_request: "gateOwnPullRequest",
+  draft_not_merged: "gateDraftNotMerged",
+  conflict: "gateConflict",
+  merge_check_pending: "gateMergeCheckPending",
+  approve_first: "gateApproveFirst",
+  needs_approvals: "gateNeedsApprovals",
+  sync_off: "gateSyncOff",
+  draft_left_alone: "gateDraftLeftAlone",
+  own_branch: "gateOwnBranch",
+  conflict_is_authors: "gateConflictIsAuthors",
+  other_target: "gateOtherTarget",
+  up_to_date: "gateUpToDate",
+  unknown_action: "gateUnknownAction",
+};
 
 const BUILD: Record<PageData["detail"]["builds"][number]["state"], { label: MessageKey; color: string }> = {
   successful: { label: "buildSuccessful", color: "green" },
@@ -428,13 +453,14 @@ function GatedAction({
   onConfirm,
 }: {
   action: ActionName;
-  gate: { allowed: boolean; reason: string | null };
+  gate: Gate;
   icon: ReactNode;
   label: string;
   confirm: string;
   primary?: boolean;
   onConfirm: (action: ActionName) => Promise<void>;
 }): ReactElement {
+  const { t } = useTranslate();
   const button = (
     <Button type={primary ? "primary" : "default"} icon={icon} disabled={!gate.allowed}>
       {label}
@@ -443,7 +469,7 @@ function GatedAction({
 
   if (!gate.allowed) {
     return (
-      <Tooltip title={gate.reason}>
+      <Tooltip title={gate.reason === null ? null : t(GATE_REASON[gate.reason], gate.values ?? undefined)}>
         <span>{button}</span>
       </Tooltip>
     );

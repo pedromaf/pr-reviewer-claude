@@ -17,7 +17,23 @@ export type ActionName =
   | "merge"
   | "sync_with_base";
 
-export type Gate = { allowed: boolean; reason: string | null };
+export type GateReason =
+  | "draft_not_reviewed"
+  | "own_pull_request"
+  | "draft_not_merged"
+  | "conflict"
+  | "merge_check_pending"
+  | "approve_first"
+  | "needs_approvals"
+  | "sync_off"
+  | "draft_left_alone"
+  | "own_branch"
+  | "conflict_is_authors"
+  | "other_target"
+  | "up_to_date"
+  | "unknown_action";
+
+export type Gate = { allowed: boolean; reason: GateReason | null; values: Record<string, string | number> | null };
 
 export type Classification = {
   state: QueueState;
