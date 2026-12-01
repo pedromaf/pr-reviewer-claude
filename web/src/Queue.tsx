@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Space, Table, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Space, Table, Tabs, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
 import type { ActionName, Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
@@ -89,6 +89,7 @@ export function Queue({
 }): ReactElement {
   const { t } = useTranslate();
   const { token } = theme.useToken();
+  const [chosen, setChosen] = useState<QueueState | undefined>();
 
   if (items.length === 0) {
     return (
@@ -104,33 +105,42 @@ export function Queue({
     rows: items.filter((item) => item.classification.state === state),
   })).filter((group) => group.rows.length > 0);
 
+  const active = groups.some((group) => group.state === chosen) ? chosen : groups[0]?.state;
+
   return (
     <Space direction="vertical" style={{ width: "100%" }} size="middle">
       {error !== null ? <Alert type="error" message={error} showIcon /> : null}
 
-      {groups.map((group) => (
-        <Card
-          key={group.state}
-          size="small"
-          styles={{ body: { padding: 0 } }}
-          title={
-            <Space size={8}>
-              <Tag color={STATE_COLOR[group.state]} style={{ marginInlineEnd: 0 }}>
-                {t(STATE_LABEL[group.state])}
-              </Tag>
-              <Typography.Text type="secondary">{group.rows.length}</Typography.Text>
-            </Space>
-          }
-        >
-          <Table<QueueItem>
-            rowKey={(item) => `${item.repositoryId}#${item.number}`}
-            dataSource={group.rows}
-            columns={columns(t, token.colorTextTertiary, onAction)}
-            pagination={false}
-            size="small"
-          />
-        </Card>
-      ))}
+      <Card size="small" styles={{ body: { paddingBlockStart: 0 } }}>
+        <Tabs
+          activeKey={active}
+          onChange={(key) => setChosen(key as QueueState)}
+          items={groups.map((group) => ({
+            key: group.state,
+            label: (
+              <Space size={8}>
+                <Tag color={STATE_COLOR[group.state]} style={{ marginInlineEnd: 0 }}>
+                  {t(STATE_LABEL[group.state])}
+                </Tag>
+                <Badge
+                  count={group.rows.length}
+                  showZero
+                  style={{ backgroundColor: token.colorFillSecondary, color: token.colorText, boxShadow: "none" }}
+                />
+              </Space>
+            ),
+            children: (
+              <Table<QueueItem>
+                rowKey={(item) => `${item.repositoryId}#${item.number}`}
+                dataSource={group.rows}
+                columns={columns(t, token.colorTextTertiary, onAction)}
+                pagination={false}
+                size="small"
+              />
+            ),
+          }))}
+        />
+      </Card>
     </Space>
   );
 }
