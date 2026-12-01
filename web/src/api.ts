@@ -109,6 +109,46 @@ export type AppSettings = {
   limits: { pollIntervalSeconds: { min: number; max: number } };
 };
 
+export type RuleScope = "global" | "connection" | "repository";
+
+export type PolicyKey = "target_is_base" | "one_reviewer" | "min_approvals" | "merge_strategy";
+
+export type PolicyValue = boolean | number | string;
+
+export type PolicySpec = {
+  key: PolicyKey;
+  type: "filter" | "gate";
+  kind: "boolean" | "integer" | "choice";
+  default: PolicyValue;
+  min?: number;
+  max?: number;
+  choices?: string[];
+};
+
+export type PolicyOverride = {
+  id: number;
+  key: PolicyKey;
+  scope: RuleScope;
+  scopeId: number | null;
+  value: PolicyValue;
+};
+
+export type Instruction = {
+  id: number;
+  scope: RuleScope;
+  scopeId: number | null;
+  body: string;
+  enabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Rules = {
+  catalog: PolicySpec[];
+  policies: PolicyOverride[];
+  instructions: Instruction[];
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -167,4 +207,15 @@ export const api = {
     request<unknown>(`/repositories/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   deleteRepository: (id: number, confirm: string) =>
     request<unknown>(`/repositories/${id}`, { method: "DELETE", body: JSON.stringify({ confirm }) }),
+  rules: () => request<Rules>("/rules"),
+  setPolicy: (body: { key: PolicyKey; scope: RuleScope; scopeId: number | null; value: PolicyValue | null }) =>
+    request<{ policies: PolicyOverride[] }>("/rules/policies", { method: "PUT", body: JSON.stringify(body) }),
+  createInstruction: (scope: RuleScope, scopeId: number | null, body: string) =>
+    request<{ id: number }>("/rules/instructions", {
+      method: "POST",
+      body: JSON.stringify({ scope, scopeId, body }),
+    }),
+  updateInstruction: (id: number, changes: { body?: string; enabled?: boolean }) =>
+    request<unknown>(`/rules/instructions/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
+  deleteInstruction: (id: number) => request<unknown>(`/rules/instructions/${id}`, { method: "DELETE" }),
 };
