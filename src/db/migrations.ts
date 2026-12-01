@@ -161,4 +161,30 @@ export const migrations: readonly Migration[] = [
       DELETE FROM repository WHERE removed_at IS NOT NULL;
     `,
   },
+  {
+    name: "0005-rules-per-repository",
+    sql: `
+      DELETE FROM rule WHERE scope <> 'repository';
+
+      INSERT INTO rule (type, scope, scope_id, key, params, enabled, created_at, updated_at)
+      SELECT 'filter', 'repository', r.id, 'target_branch',
+             json_object('value', CASE
+               WHEN EXISTS (SELECT 1 FROM rule o
+                             WHERE o.scope = 'repository' AND o.scope_id = r.id
+                               AND o.key = 'target_is_base' AND json_extract(o.params, '$.value') = 0)
+               THEN '' ELSE r.base_branch END),
+             1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        FROM repository r;
+
+      INSERT INTO rule (type, scope, scope_id, key, params, enabled, created_at, updated_at)
+      SELECT 'filter', 'repository', o.scope_id, 'max_reviewers', json_object('value', 0),
+             1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+        FROM rule o
+       WHERE o.scope = 'repository' AND o.key = 'one_reviewer' AND json_extract(o.params, '$.value') = 0;
+
+      DELETE FROM rule WHERE key IN ('target_is_base', 'one_reviewer');
+
+      ALTER TABLE repository DROP COLUMN base_branch;
+    `,
+  },
 ];

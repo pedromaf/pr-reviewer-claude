@@ -178,6 +178,23 @@ function Shell(): ReactElement {
     }
   };
 
+  const syncAll = async (): Promise<void> => {
+    if (selected === undefined) return;
+    setActing(true);
+    try {
+      const { results } = await api.syncAll(selected);
+      const failed = results.filter((result) => !result.ok);
+      if (results.length === 0) message.info(t("syncAllNothing"));
+      else if (failed.length === 0) message.success(t("syncAllDone", { ok: results.length, failed: 0 }));
+      else message.warning(t("syncAllDone", { ok: results.length - failed.length, failed: failed.length }));
+      await load();
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setActing(false);
+    }
+  };
+
   const updating = !stopped && (busy || acting || status?.busy === true);
 
   const quit = async (): Promise<void> => {
@@ -280,6 +297,8 @@ function Shell(): ReactElement {
                 lastRunAt={status?.lastRunAt ?? null}
                 refreshing={busy || status?.busy === true}
                 onRefresh={() => void refresh()}
+                canSyncAll={activeRepositories.find((repository) => repository.id === selected)?.policies.baseSync === "batch"}
+                onSyncAll={() => void syncAll()}
               />
               {activeRepositories.length === 0 ? (
                 <Empty description={t("emptyRepositories")} />
@@ -297,7 +316,7 @@ function Shell(): ReactElement {
           ) : view === "activity" ? (
             <Activity events={events} />
           ) : view === "rules" ? (
-            <Rules />
+            <Rules onChanged={() => void load()} />
           ) : (
             <Settings onChanged={() => void load()} />
           )}

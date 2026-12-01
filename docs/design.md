@@ -49,7 +49,7 @@ Two groups of tables, and the split is the point.
 
 - `connection` — a provider plus an account: kind, host, workspace, credential,
   and the identity that owns the token.
-- `repository` — belongs to a connection; name, base branch, active flag.
+- `repository` — belongs to a connection; name and active flag. Its rules, target branch included, live in `rule`.
 - `pull_request` — title, author, branches, head, draft, state.
 - `pr_reviewer` — who is a reviewer and what verdict they gave.
 
@@ -203,13 +203,20 @@ because dependency installation dominates its cost.
 
 ## Rules as data
 
-Review policy is a table, not code, because it differs per repository. Three
-kinds, all in the `rule` table:
+Review policy is data, not code, because it differs per repository. **Every rule
+belongs to one repository** — there are no global or per-connection rules, no
+inheritance and no hidden default: each value is stored when the repository is
+added and is exactly what the Rules screen shows. A first version had global and
+connection scopes with overrides; a switch to choose between "inherited" and
+"set here", next to the value itself, was confusing, and in practice nothing
+needed to be shared.
+
+Three kinds, all in the `rule` table:
 
 | Type | Shown as | Acts on | Costs tokens |
 |---|---|---|---|
 | `filter` | Queue | classification: the tab a pull request lands in, and whether the agent may review it | no |
-| `gate` | Merge and actions | the merge button, and the step after the agent approves | no |
+| `gate` | Merge and actions | the merge and sync buttons, and the step after the agent approves | no |
 | `conduct` | Review instructions | the agent's review prompt | yes |
 
 **Only what needs judgement goes into a prompt.** Anything the application can
@@ -219,36 +226,48 @@ only with two approvals" never becomes a sentence the agent reads: it would cost
 tokens on every review and the agent could still get it wrong. The catalogue
 grows in code when a concrete need appears, never as free text.
 
-The catalogue today:
+The catalogue:
 
-- `target_is_base` (filter) — a pull request to another branch is *stacked*.
-- `one_reviewer` (filter) — once another reviewer gave a verdict, the pull
-  request is theirs.
+- `target_branch` (filter) — `""` means any branch, so every open pull request
+  is valid; a branch name sends pull requests to other branches to *stacked*.
+  This replaced the repository's `base_branch` column, which existed only for
+  this filter and for the sync gate: conflict checks and syncing always use each
+  pull request's own target. Migration 0005 turned every existing base branch
+  into this rule, so nothing changed tab.
+- `max_reviewers` (filter, `0` = no limit) and `review_counts` (filter,
+  `verdict` or `verdict_or_comment`) — once that many *other* people reviewed a
+  pull request, it is theirs. The author and I never count, and a pull request
+  I already reviewed stays mine. "Commented" comes from the participant's
+  `participated_on` on Bitbucket, which is set by a comment or a verdict, so no
+  extra call per pull request; the GitHub adapter has to provide the same.
 - `min_approvals` (gate) — the team's minimum, even when the provider would
   merge with fewer. Approvals are counted per person, the author never counts,
-  and my own counts as soon as I give it, before the provider lists it. It also
-  applies to my own pull requests: nobody merges their own unapproved work.
+  and mine counts as soon as I give it. It also applies to my own pull requests.
 - `merge_strategy` (gate) — was hard-coded as a merge commit; a repository that
   only accepts squash would refuse every merge.
+- `merge_after_approval` (gate) — off where the team does not let the reviewer
+  merge: the agent approves and stops.
+- `base_sync` (gate) — `off`, `single` (the button on a pull request) or `batch`
+  (also "sync all" for the repository). Syncing is never automatic: it rewrites
+  someone else's branch, so it only ever happens on a click.
 
 **Not rules, on purpose:** my own pull request, a draft and a conflict are never
 reviewed, and a conflicted branch is never merged or synced. Those are
-invariants of the product, not preferences, so there is nothing to switch.
+invariants of the product, not preferences.
 
-**Resolution.** A policy takes its value from the narrowest scope that sets it:
-repository, then its connection, then global, then the catalogue default. The
-defaults reproduce the behaviour from before rules existed, so an empty table
-changes nothing. One row per key and scope; clearing it means inheriting again.
-Review instructions do not override each other: every enabled one from the
-pull request's own scopes is sent, broadest first, and nothing from another
-repository.
+`ensurePolicies` writes the initial value of every catalogue key for every
+repository, when a repository is added and at startup — so a key added to the
+catalogue later reaches existing repositories without a migration, and the
+screen never shows a value that is not stored. Review instructions are only the
+pull request's own repository's, so nothing from elsewhere weighs on the
+prompt; "copy from another repository" avoids retyping shared ones.
 
 Classification runs when the queue is read, not when it is synced, so changing a
 filter moves pull requests between tabs immediately, without a refresh.
 
-Deleting a repository or a connection deletes the rules scoped to it, in the
-same transaction; `scope_id` has no foreign key because it points at two
-different tables.
+Deleting a repository or a connection deletes its rules in the same
+transaction; `scope_id` has no foreign key because the table once pointed at
+more than one kind of scope.
 
 ## Agent work
 

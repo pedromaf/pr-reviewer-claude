@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
-import { Button, Card, Divider, Flex, Select, Typography } from "antd";
-import { ReloadOutlined } from "@ant-design/icons";
+import { Button, Card, Divider, Flex, Popconfirm, Select, Typography } from "antd";
+import { ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 
 import type { QueueItem, Repository } from "./api.ts";
 import { useTranslate } from "./i18n.ts";
@@ -15,6 +15,8 @@ export function QueueToolbar({
   lastRunAt,
   refreshing,
   onRefresh,
+  canSyncAll,
+  onSyncAll,
 }: {
   repositories: Repository[];
   selected: number | undefined;
@@ -24,6 +26,8 @@ export function QueueToolbar({
   lastRunAt: string | null;
   refreshing: boolean;
   onRefresh: () => void;
+  canSyncAll: boolean;
+  onSyncAll: () => void;
 }): ReactElement {
   const { t } = useTranslate();
 
@@ -51,6 +55,13 @@ export function QueueToolbar({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {t("lastRun")}: {lastRunAt === null ? t("never") : new Date(lastRunAt).toLocaleTimeString()}
           </Typography.Text>
+          {canSyncAll ? (
+            <Popconfirm title={t("syncAllConfirm")} onConfirm={onSyncAll} overlayStyle={{ maxWidth: 360 }}>
+              <Button icon={<SyncOutlined />} disabled={refreshing}>
+                {t("syncAll")}
+              </Button>
+            </Popconfirm>
+          ) : null}
           <Button
             icon={<ReloadOutlined />}
             loading={refreshing}

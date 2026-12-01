@@ -1,53 +1,67 @@
-export type RuleScope = "global" | "connection" | "repository";
-
-export const RULE_SCOPES: readonly RuleScope[] = ["global", "connection", "repository"];
-
 export type MergeStrategy = "merge_commit" | "squash" | "fast_forward";
 
 export const MERGE_STRATEGIES: readonly MergeStrategy[] = ["merge_commit", "squash", "fast_forward"];
 
+export type ReviewCounts = "verdict" | "verdict_or_comment";
+
+export const REVIEW_COUNTS: readonly ReviewCounts[] = ["verdict", "verdict_or_comment"];
+
+export type BaseSync = "off" | "single" | "batch";
+
+export const BASE_SYNC: readonly BaseSync[] = ["off", "single", "batch"];
+
 export type Policies = {
-  targetIsBase: boolean;
-  oneReviewer: boolean;
+  targetBranch: string | null;
+  maxReviewers: number;
+  reviewCounts: ReviewCounts;
   minApprovals: number;
   mergeStrategy: MergeStrategy;
+  mergeAfterApproval: boolean;
+  baseSync: BaseSync;
 };
 
-export type PolicyKey = "target_is_base" | "one_reviewer" | "min_approvals" | "merge_strategy";
+export type PolicyKey =
+  | "target_branch"
+  | "max_reviewers"
+  | "review_counts"
+  | "min_approvals"
+  | "merge_strategy"
+  | "merge_after_approval"
+  | "base_sync";
 
 export type PolicyValue = boolean | number | string;
 
+type SpecBase = { key: PolicyKey; type: "filter" | "gate" };
+
 export type PolicySpec =
-  | { key: PolicyKey; type: "filter" | "gate"; kind: "boolean"; default: boolean }
-  | { key: PolicyKey; type: "filter" | "gate"; kind: "integer"; min: number; max: number; default: number }
-  | { key: PolicyKey; type: "filter" | "gate"; kind: "choice"; choices: readonly string[]; default: string };
+  | (SpecBase & { kind: "boolean"; initial: boolean })
+  | (SpecBase & { kind: "integer"; min: number; max: number; initial: number })
+  | (SpecBase & { kind: "choice"; choices: readonly string[]; initial: string })
+  | (SpecBase & { kind: "branch"; initial: string });
+
+export const ANY_BRANCH = "";
+
+export const NO_REVIEWER_LIMIT = 0;
 
 export const POLICY_CATALOG: readonly PolicySpec[] = [
-  { key: "target_is_base", type: "filter", kind: "boolean", default: true },
-  { key: "one_reviewer", type: "filter", kind: "boolean", default: true },
-  { key: "min_approvals", type: "gate", kind: "integer", min: 1, max: 10, default: 1 },
-  { key: "merge_strategy", type: "gate", kind: "choice", choices: MERGE_STRATEGIES, default: "merge_commit" },
+  { key: "target_branch", type: "filter", kind: "branch", initial: ANY_BRANCH },
+  { key: "max_reviewers", type: "filter", kind: "integer", min: NO_REVIEWER_LIMIT, max: 10, initial: 1 },
+  { key: "review_counts", type: "filter", kind: "choice", choices: REVIEW_COUNTS, initial: "verdict_or_comment" },
+  { key: "min_approvals", type: "gate", kind: "integer", min: 1, max: 10, initial: 1 },
+  { key: "merge_strategy", type: "gate", kind: "choice", choices: MERGE_STRATEGIES, initial: "merge_commit" },
+  { key: "merge_after_approval", type: "gate", kind: "boolean", initial: true },
+  { key: "base_sync", type: "gate", kind: "choice", choices: BASE_SYNC, initial: "batch" },
 ];
 
-export type PolicyOverride = {
+export type PolicySetting = {
   id: number;
   key: PolicyKey;
-  scope: RuleScope;
-  scopeId: number | null;
-  value: PolicyValue;
-};
-
-export type ScopeTarget = {
-  connectionId: number;
   repositoryId: number;
+  value: PolicyValue;
 };
 
 export function policySpec(key: unknown): PolicySpec | null {
   return POLICY_CATALOG.find((spec) => spec.key === key) ?? null;
-}
-
-export function isRuleScope(value: unknown): value is RuleScope {
-  return RULE_SCOPES.includes(value as RuleScope);
 }
 
 export function acceptsValue(spec: PolicySpec, value: unknown): value is PolicyValue {
@@ -58,46 +72,30 @@ export function acceptsValue(spec: PolicySpec, value: unknown): value is PolicyV
       return Number.isInteger(value) && (value as number) >= spec.min && (value as number) <= spec.max;
     case "choice":
       return typeof value === "string" && spec.choices.includes(value);
+    case "branch":
+      return typeof value === "string" && value === value.trim() && value.length <= 255;
   }
 }
 
-export function resolvePolicies(overrides: readonly PolicyOverride[], target: ScopeTarget): Policies {
+export function policiesFor(settings: readonly PolicySetting[], repositoryId: number): Policies {
+  const value = (key: PolicyKey): PolicyValue => valueOf(settings, repositoryId, key);
+  const target = value("target_branch") as string;
+
   return {
-    targetIsBase: resolve(overrides, target, "target_is_base") as boolean,
-    oneReviewer: resolve(overrides, target, "one_reviewer") as boolean,
-    minApprovals: resolve(overrides, target, "min_approvals") as number,
-    mergeStrategy: resolve(overrides, target, "merge_strategy") as MergeStrategy,
+    targetBranch: target === ANY_BRANCH ? null : target,
+    maxReviewers: value("max_reviewers") as number,
+    reviewCounts: value("review_counts") as ReviewCounts,
+    minApprovals: value("min_approvals") as number,
+    mergeStrategy: value("merge_strategy") as MergeStrategy,
+    mergeAfterApproval: value("merge_after_approval") as boolean,
+    baseSync: value("base_sync") as BaseSync,
   };
 }
 
-export function resolve(
-  overrides: readonly PolicyOverride[],
-  target: ScopeTarget,
-  key: PolicyKey,
-): PolicyValue {
+function valueOf(settings: readonly PolicySetting[], repositoryId: number, key: PolicyKey): PolicyValue {
   const spec = policySpec(key);
   if (spec === null) throw new Error(`Unknown policy ${key}`);
 
-  for (const [scope, id] of scopesFromNarrowest(target)) {
-    const found = overrides.find(
-      (override) => override.key === key && override.scope === scope && override.scopeId === id,
-    );
-    if (found !== undefined && acceptsValue(spec, found.value)) return found.value;
-  }
-
-  return spec.default;
-}
-
-export function scopesFromNarrowest(target: ScopeTarget): [RuleScope, number | null][] {
-  return [
-    ["repository", target.repositoryId],
-    ["connection", target.connectionId],
-    ["global", null],
-  ];
-}
-
-export function appliesTo(scope: RuleScope, scopeId: number | null, target: ScopeTarget): boolean {
-  if (scope === "global") return true;
-  if (scope === "connection") return scopeId === target.connectionId;
-  return scopeId === target.repositoryId;
+  const found = settings.find((setting) => setting.key === key && setting.repositoryId === repositoryId);
+  return found !== undefined && acceptsValue(spec, found.value) ? found.value : spec.initial;
 }

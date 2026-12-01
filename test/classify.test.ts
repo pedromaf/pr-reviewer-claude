@@ -4,10 +4,12 @@ import { classify, type ClassifyInput } from "../src/queue/classify.ts";
 
 const ME = "me";
 
+const STRICT: ClassifyInput["policies"] = { targetBranch: "main", maxReviewers: 1, reviewCounts: "verdict" };
+const OPEN: ClassifyInput["policies"] = { targetBranch: null, maxReviewers: 0, reviewCounts: "verdict" };
+
 function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
   return {
     identityRef: ME,
-    baseBranch: "main",
     authorRef: "author",
     targetBranch: "main",
     draft: false,
@@ -19,7 +21,7 @@ function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
     headSource: null,
     headCommittedAt: null,
     conflict: "clean",
-    policies: { targetIsBase: true, oneReviewer: true },
+    policies: STRICT,
     ...overrides,
   };
 }
@@ -39,7 +41,7 @@ describe("classify", () => {
     const result = classify(
       input({
         authorRef: ME,
-        reviewers: [{ userRef: "r1", name: "Reviewer", verdict: "changes_requested" }],
+        reviewers: [{ userRef: "r1", name: "Reviewer", verdict: "changes_requested", participatedAt: null }],
       }),
     );
 
@@ -49,7 +51,7 @@ describe("classify", () => {
 
   it("says who my own pull request is waiting on", () => {
     const result = classify(
-      input({ authorRef: ME, reviewers: [{ userRef: "r1", name: "Reviewer", verdict: null }] }),
+      input({ authorRef: ME, reviewers: [{ userRef: "r1", name: "Reviewer", verdict: null, participatedAt: null }] }),
     );
 
     expect(result).toMatchObject({ state: "mine", waitingOn: "other_reviewer" });
@@ -70,7 +72,7 @@ describe("classify", () => {
   });
 
   it("reviews a pull request to any branch when the base-only filter is off", () => {
-    const result = classify(input({ targetBranch: "qa", policies: { targetIsBase: false, oneReviewer: true } }));
+    const result = classify(input({ targetBranch: "qa", policies: { ...STRICT, targetBranch: null } }));
 
     expect(result).toMatchObject({ state: "awaiting_review", rule: "unreviewed" });
   });
@@ -202,7 +204,7 @@ describe("classify", () => {
 
   it("steps aside when another reviewer already gave a verdict", () => {
     const result = classify(
-      input({ reviewers: [{ userRef: "r1", name: "Other", verdict: "changes_requested" }] }),
+      input({ reviewers: [{ userRef: "r1", name: "Other", verdict: "changes_requested", participatedAt: null }] }),
     );
 
     expect(result).toMatchObject({ state: "other_reviewer", waitingOn: "other_reviewer" });
@@ -212,8 +214,8 @@ describe("classify", () => {
   it("does not step aside for another reviewer when the one-reviewer filter is off", () => {
     const result = classify(
       input({
-        reviewers: [{ userRef: "r1", name: "Other", verdict: "changes_requested" }],
-        policies: { targetIsBase: true, oneReviewer: false },
+        reviewers: [{ userRef: "r1", name: "Other", verdict: "changes_requested", participatedAt: null }],
+        policies: { ...STRICT, maxReviewers: 0 },
       }),
     );
 
@@ -221,21 +223,51 @@ describe("classify", () => {
   });
 
   it("never reviews a draft or a conflict, whatever the filters say", () => {
-    const open = { targetIsBase: false, oneReviewer: false };
+    expect(classify(input({ draft: true, policies: OPEN })).state).toBe("blocked_draft");
+    expect(classify(input({ conflict: "conflict", policies: OPEN })).state).toBe("blocked_conflict");
+  });
 
-    expect(classify(input({ draft: true, policies: open })).state).toBe("blocked_draft");
-    expect(classify(input({ conflict: "conflict", policies: open })).state).toBe("blocked_conflict");
+  it("counts a comment as a review when the repository says so", () => {
+    const commented = [{ userRef: "r1", name: "Other", verdict: null, participatedAt: "2026-12-01T10:00:00Z" }];
+
+    expect(classify(input({ reviewers: commented })).state).toBe("awaiting_review");
+    expect(
+      classify(input({ reviewers: commented, policies: { ...STRICT, reviewCounts: "verdict_or_comment" } })),
+    ).toMatchObject({ state: "other_reviewer", rule: "reviewer_limit", detail: { reviewer: "Other" } });
+  });
+
+  it("leaves room for as many reviewers as the repository allows", () => {
+    const one = [{ userRef: "r1", name: "First", verdict: "approved" as const, participatedAt: null }];
+    const two = [...one, { userRef: "r2", name: "Second", verdict: "changes_requested" as const, participatedAt: null }];
+    const pair = { ...STRICT, maxReviewers: 2 };
+
+    expect(classify(input({ reviewers: one, policies: pair })).state).toBe("awaiting_review");
+    expect(classify(input({ reviewers: two, policies: pair }))).toMatchObject({
+      state: "other_reviewer",
+      detail: { reviewer: "First, Second" },
+    });
+  });
+
+  it("never counts the author or me as the other reviewer", () => {
+    const reviewers = [
+      { userRef: "author", name: "Author", verdict: null, participatedAt: "2026-12-01T10:00:00Z" },
+      { userRef: ME, name: "Me", verdict: null, participatedAt: "2026-12-01T10:00:00Z" },
+    ];
+
+    expect(
+      classify(input({ reviewers, policies: { ...STRICT, reviewCounts: "verdict_or_comment" } })).state,
+    ).toBe("awaiting_review");
   });
 
   it("does not step aside for a reviewer who has not decided", () => {
-    const result = classify(input({ reviewers: [{ userRef: "r1", name: "Other", verdict: null }] }));
+    const result = classify(input({ reviewers: [{ userRef: "r1", name: "Other", verdict: null, participatedAt: null }] }));
 
     expect(result.state).toBe("awaiting_review");
   });
 
   it("does not step aside for the author's own verdict", () => {
     const result = classify(
-      input({ reviewers: [{ userRef: "author", name: "Author", verdict: "approved" }] }),
+      input({ reviewers: [{ userRef: "author", name: "Author", verdict: "approved", participatedAt: null }] }),
     );
 
     expect(result.state).toBe("awaiting_review");
@@ -246,8 +278,8 @@ describe("classify", () => {
       input({
         myVerdict: "approved",
         reviewers: [
-          { userRef: ME, name: "Me", verdict: "approved" },
-          { userRef: "r1", name: "Other", verdict: "changes_requested" },
+          { userRef: ME, name: "Me", verdict: "approved", participatedAt: null },
+          { userRef: "r1", name: "Other", verdict: "changes_requested", participatedAt: null },
         ],
       }),
     );

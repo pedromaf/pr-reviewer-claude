@@ -15,6 +15,7 @@ import {
   setConnectionToken,
   setRepositoryActive,
 } from "../src/db/store.ts";
+import { setPolicy } from "../src/rules/store.ts";
 
 const NOW = "2026-11-26T12:00:00.000Z";
 const ME = "account:me";
@@ -33,7 +34,7 @@ function seed(db: Database): { connectionId: number; repositoryId: number } {
     },
     NOW,
   );
-  const repositoryId = createRepository(db, { connectionId, name: "app", baseBranch: "main" }, NOW);
+  const repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
   return { connectionId, repositoryId };
 }
 
@@ -158,7 +159,7 @@ describe("repositories", () => {
 
   it("leaves the other repositories alone", () => {
     const { connectionId, repositoryId } = seed(db);
-    const other = createRepository(db, { connectionId, name: "other", baseBranch: "main" }, NOW);
+    const other = createRepository(db, { connectionId, name: "other" }, NOW);
     addPullRequest(db, other);
 
     deleteRepository(db, repositoryId);
@@ -178,6 +179,7 @@ describe("listQueue", () => {
   });
 
   it("classifies each pull request and says which rule decided", () => {
+    setPolicy(db, "target_branch", repositoryId, "main", NOW);
     addPullRequest(db, repositoryId, { number: 1 });
     addPullRequest(db, repositoryId, { number: 2, targetBranch: "qa" });
     addPullRequest(db, repositoryId, { number: 3, authorRef: ME });
@@ -305,9 +307,9 @@ describe("re-adding a repository", () => {
     addPullRequest(db, repositoryId);
     deleteRepository(db, repositoryId);
 
-    createRepository(db, { connectionId, name: "app", baseBranch: "develop" }, NOW);
+    createRepository(db, { connectionId, name: "app" }, NOW);
 
-    expect(listRepositories(db)).toMatchObject([{ name: "app", baseBranch: "develop", active: true }]);
+    expect(listRepositories(db)).toMatchObject([{ name: "app", active: true, policies: { targetBranch: null } }]);
     expect(listQueue(db)).toHaveLength(0);
   });
 

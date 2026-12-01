@@ -1,7 +1,7 @@
 import { sameCommit } from "../git/commit.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { Verdict } from "../providers/types.ts";
-import type { Policies } from "../rules/catalog.ts";
+import { NO_REVIEWER_LIMIT, type Policies } from "../rules/catalog.ts";
 
 export type QueueState =
   | "mine"
@@ -26,11 +26,11 @@ export type ReviewerState = {
   userRef: string;
   name: string | null;
   verdict: Verdict | null;
+  participatedAt: string | null;
 };
 
 export type ClassifyInput = {
   identityRef: string;
-  baseBranch: string;
   authorRef: string;
   targetBranch: string;
   draft: boolean;
@@ -42,7 +42,7 @@ export type ClassifyInput = {
   headSource: "author" | "sync" | null;
   headCommittedAt: string | null;
   conflict: ConflictState | null;
-  policies: Pick<Policies, "targetIsBase" | "oneReviewer">;
+  policies: Pick<Policies, "targetBranch" | "maxReviewers" | "reviewCounts">;
 };
 
 export function classify(input: ClassifyInput): Classification {
@@ -50,12 +50,13 @@ export function classify(input: ClassifyInput): Classification {
     return mine(input);
   }
 
-  if (input.policies.targetIsBase && input.targetBranch !== input.baseBranch) {
+  const wanted = input.policies.targetBranch;
+  if (wanted !== null && input.targetBranch !== wanted) {
     return {
       state: "stacked",
       waitingOn: "base_pull_request",
       rule: "target_branch",
-      detail: { target: input.targetBranch, base: input.baseBranch },
+      detail: { target: input.targetBranch, base: wanted },
     };
   }
 
@@ -77,13 +78,14 @@ export function classify(input: ClassifyInput): Classification {
     return { state: "ready_to_merge", waitingOn: "me", rule: "approved_and_clean", detail: null };
   }
 
-  const other = input.policies.oneReviewer ? otherReviewerWithVerdict(input) : null;
-  if (other !== null) {
+  const others = otherReviewers(input);
+  const limit = input.policies.maxReviewers;
+  if (limit !== NO_REVIEWER_LIMIT && others.length >= limit) {
     return {
       state: "other_reviewer",
       waitingOn: "other_reviewer",
-      rule: "one_reviewer_per_pull_request",
-      detail: { reviewer: other.name ?? other.userRef },
+      rule: "reviewer_limit",
+      detail: { reviewer: others.map((reviewer) => reviewer.name ?? reviewer.userRef).join(", ") },
     };
   }
 
@@ -145,11 +147,12 @@ function mine(input: ClassifyInput): Classification {
   return { state: "mine", waitingOn: "me", rule: "my_pull_request", detail: null };
 }
 
-function otherReviewerWithVerdict(input: ClassifyInput): ReviewerState | null {
-  for (const reviewer of input.reviewers) {
-    if (reviewer.userRef === input.identityRef) continue;
-    if (reviewer.userRef === input.authorRef) continue;
-    if (reviewer.verdict !== null) return reviewer;
-  }
-  return null;
+function otherReviewers(input: ClassifyInput): ReviewerState[] {
+  const countsComments = input.policies.reviewCounts === "verdict_or_comment";
+  return input.reviewers.filter(
+    (reviewer) =>
+      reviewer.userRef !== input.identityRef &&
+      reviewer.userRef !== input.authorRef &&
+      (reviewer.verdict !== null || (countsComments && reviewer.participatedAt !== null)),
+  );
 }
