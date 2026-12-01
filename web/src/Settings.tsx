@@ -126,7 +126,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           dataSource={connections}
           pagination={false}
           size="small"
-          scroll={{ x: 760 }}
           locale={{ emptyText: t("noConnections") }}
           columns={[
             {
@@ -148,7 +147,8 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
             {
               title: t("identity"),
               dataIndex: "identityRef",
-              width: 280,
+              width: "35%",
+              minWidth: 180,
               render: (_value, connection) =>
                 connection.identityRef !== "" ? (
                   <Typography.Text>{connection.identityName ?? connection.identityRef}</Typography.Text>
@@ -228,7 +228,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           dataSource={repositories}
           pagination={false}
           size="small"
-          scroll={{ x: 560 }}
           locale={{ emptyText: t("noRepositories") }}
           columns={[
             { title: t("repositoryName"), dataIndex: "name" },
