@@ -1,0 +1,506 @@
+import { useCallback, useEffect, useState } from "react";
+import type { ReactElement, ReactNode } from "react";
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  Col,
+  Flex,
+  List,
+  Popconfirm,
+  Result,
+  Row,
+  Space,
+  Tag,
+  Timeline,
+  Tooltip,
+  Typography,
+  theme,
+} from "antd";
+import { ArrowLeftOutlined, CheckCircleOutlined, ExportOutlined, MergeCellsOutlined, SyncOutlined } from "@ant-design/icons";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+import { api, type ActionName, type PageComment, type PullRequestPage as PageData, type SnippetLine } from "./api.ts";
+import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
+import { useTranslate, type MessageKey } from "./i18n.ts";
+import { GitState, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
+
+const BUILD: Record<PageData["detail"]["builds"][number]["state"], { label: MessageKey; color: string }> = {
+  successful: { label: "buildSuccessful", color: "green" },
+  failed: { label: "buildFailed", color: "red" },
+  in_progress: { label: "buildInProgress", color: "blue" },
+  stopped: { label: "buildStopped", color: "default" },
+};
+
+const FILE: Record<PageData["detail"]["files"][number]["status"], { label: MessageKey; color: string }> = {
+  added: { label: "fileAdded", color: "green" },
+  removed: { label: "fileRemoved", color: "red" },
+  modified: { label: "fileModified", color: "blue" },
+  renamed: { label: "fileRenamed", color: "purple" },
+};
+
+export function PullRequestPage({
+  repositoryId,
+  number,
+  version,
+  onBack,
+  onAct,
+}: {
+  repositoryId: number;
+  number: number;
+  version: string | null;
+  onBack: () => void;
+  onAct: (repositoryId: number, number: number, action: ActionName) => Promise<boolean>;
+}): ReactElement {
+  const { t } = useTranslate();
+  const [page, setPage] = useState<PageData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async (): Promise<void> => {
+    try {
+      setPage(await api.pullRequest(repositoryId, number));
+      setError(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  }, [repositoryId, number]);
+
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+
+  const back = (
+    <Button icon={<ArrowLeftOutlined />} onClick={onBack}>
+      {t("back")}
+    </Button>
+  );
+
+  if (page === null && error !== null) {
+    return <Result status="warning" title={t("pullRequestUnavailable")} subTitle={error} extra={back} />;
+  }
+  if (page === null) return <Card loading />;
+
+  const { item, detail } = page;
+  const shown = (section: PageData["detail"]["unavailable"][number]["section"]): boolean =>
+    !detail.unavailable.some((entry) => entry.section === section);
+  const act = async (action: ActionName): Promise<void> => {
+    if (await onAct(repositoryId, number, action)) await load();
+  };
+
+  return (
+    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+      {error === null ? null : <Alert type="warning" showIcon message={error} />}
+
+      <Card size="small">
+        <Flex justify="space-between" align="start" gap={12} wrap>
+          <Flex gap={12} align="start" style={{ minWidth: 0, flex: "1 1 420px" }}>
+            {back}
+            <Flex vertical gap={4} style={{ minWidth: 0 }}>
+              <Typography.Title level={4} style={{ margin: 0 }}>
+                {item.title}
+              </Typography.Title>
+              <Flex gap={8} align="center" wrap>
+                <Typography.Text type="secondary">
+                  {item.repository} #{item.number} · {item.author}
+                </Typography.Text>
+                <Tag color={STATE_COLOR[item.classification.state]} style={{ marginInlineEnd: 0 }}>
+                  {t(STATE_LABEL[item.classification.state])}
+                </Tag>
+                {item.draft ? <Tag style={{ marginInlineEnd: 0 }}>{t("draft")}</Tag> : null}
+              </Flex>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                <Typography.Text code>{item.sourceBranch}</Typography.Text> →{" "}
+                <Typography.Text code>{item.targetBranch}</Typography.Text> · {t("openedAt")}{" "}
+                {new Date(item.createdAt).toLocaleString()}
+              </Typography.Text>
+            </Flex>
+          </Flex>
+
+          <Flex gap={8} wrap>
+            <Button icon={<ExportOutlined />} href={item.url} target="_blank" rel="noreferrer">
+              {t("openInProvider")}
+            </Button>
+            <GatedAction
+              action="sync_with_base"
+              gate={item.actions.sync_with_base}
+              icon={<SyncOutlined />}
+              label={t("actionSync")}
+              confirm={t("syncConfirm", { branch: item.targetBranch })}
+              onConfirm={act}
+            />
+            <GatedAction
+              action="merge"
+              gate={item.actions.merge}
+              icon={<MergeCellsOutlined />}
+              label={t("actionMerge")}
+              confirm={t("mergeConfirm")}
+              primary
+              onConfirm={act}
+            />
+          </Flex>
+        </Flex>
+      </Card>
+
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16}>
+          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Card size="small" title={t("prDescription")}>
+              {detail.description.trim() === "" ? (
+                <Typography.Text type="secondary">{t("noDescription")}</Typography.Text>
+              ) : (
+                <MarkdownText text={detail.description} />
+              )}
+            </Card>
+
+            {shown("comments") ? (
+              <Card size="small" title={`${t("prComments")} (${detail.comments.length})`}>
+                <Comments comments={detail.comments} />
+              </Card>
+            ) : null}
+
+            {shown("files") ? (
+            <Card size="small" title={`${t("prFiles")} (${detail.files.length})`}>
+              <List
+                size="small"
+                dataSource={detail.files}
+                locale={{ emptyText: t("noFiles") }}
+                renderItem={(file) => (
+                  <List.Item
+                    extra={
+                      <Typography.Text style={{ whiteSpace: "nowrap" }}>
+                        <Typography.Text type="success">+{file.linesAdded}</Typography.Text>{" "}
+                        <Typography.Text type="danger">−{file.linesRemoved}</Typography.Text>
+                      </Typography.Text>
+                    }
+                  >
+                    <Flex gap={8} align="center" style={{ minWidth: 0 }}>
+                      <Tag color={FILE[file.status].color} style={{ marginInlineEnd: 0 }}>
+                        {t(FILE[file.status].label)}
+                      </Tag>
+                      <Typography.Text ellipsis={{ tooltip: file.path }} style={{ fontFamily: "monospace", fontSize: 12 }}>
+                        {file.oldPath === null ? file.path : `${file.oldPath} → ${file.path}`}
+                      </Typography.Text>
+                    </Flex>
+                  </List.Item>
+                )}
+              />
+            </Card>
+            ) : null}
+
+            {shown("commits") ? (
+            <Card size="small" title={`${t("prCommits")} (${detail.commits.length})`}>
+              <List
+                size="small"
+                dataSource={detail.commits}
+                renderItem={(commit) => (
+                  <List.Item>
+                    <Flex vertical gap={2} style={{ minWidth: 0 }}>
+                      <Typography.Text ellipsis={{ tooltip: commit.message }}>
+                        {commit.message.split("\n")[0]}
+                      </Typography.Text>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        <Typography.Text code>{commit.hash.slice(0, 8)}</Typography.Text> {commit.author} ·{" "}
+                        {commit.date === "" ? "" : new Date(commit.date).toLocaleString()}
+                      </Typography.Text>
+                    </Flex>
+                  </List.Item>
+                )}
+              />
+            </Card>
+            ) : null}
+          </Space>
+        </Col>
+
+        <Col xs={24} xl={8}>
+          <Space direction="vertical" size="middle" style={{ width: "100%" }}>
+            <Card size="small" title={t("prSituation")}>
+              <Flex vertical gap={10}>
+                <Flex vertical gap={2}>
+                  <Typography.Text>{t(WAITING_LABEL[item.classification.waitingOn])}</Typography.Text>
+                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                    {reason(item.classification, t)}
+                  </Typography.Text>
+                </Flex>
+                <GitState item={item} t={t} muted="var(--ant-color-text-tertiary)" />
+                <Typography.Text>
+                  {t("approvalsOf", { n: item.approvals, min: item.policies.minApprovals })}
+                </Typography.Text>
+              </Flex>
+            </Card>
+
+            <Card size="small" title={t("prParticipants")}>
+              <List
+                size="small"
+                dataSource={detail.participants}
+                locale={{ emptyText: t("noParticipants") }}
+                renderItem={(participant) => (
+                  <List.Item>
+                    <Flex gap={8} align="center" style={{ minWidth: 0, width: "100%" }}>
+                      <Avatar size="small" style={{ backgroundColor: verdictColor(participant.verdict), flex: "none" }}>
+                        {initials(participant.user.name ?? participant.user.ref)}
+                      </Avatar>
+                      <Flex vertical style={{ minWidth: 0, flex: 1 }}>
+                        <Typography.Text ellipsis>{participant.user.name ?? participant.user.ref}</Typography.Text>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {t(participant.role === "reviewer" ? "roleReviewer" : "roleParticipant")}
+                        </Typography.Text>
+                      </Flex>
+                      {participant.verdict === null ? null : (
+                        <Tag color={participant.verdict === "approved" ? "green" : "orange"} style={{ marginInlineEnd: 0 }}>
+                          {t(verdictLabel(participant.verdict))}
+                        </Tag>
+                      )}
+                    </Flex>
+                  </List.Item>
+                )}
+              />
+            </Card>
+
+            {shown("builds") ? (
+            <Card size="small" title={t("prBuilds")}>
+              {detail.builds.length === 0 ? (
+                <Typography.Text type="secondary">{t("noBuilds")}</Typography.Text>
+              ) : (
+                <Flex vertical gap={6}>
+                  {detail.builds.map((build) => (
+                    <Flex key={`${build.name}-${build.url ?? ""}`} gap={8} align="center" justify="space-between">
+                      {build.url === null ? (
+                        <Typography.Text ellipsis>{build.name}</Typography.Text>
+                      ) : (
+                        <Typography.Link href={build.url} target="_blank" rel="noreferrer" ellipsis>
+                          {build.name}
+                        </Typography.Link>
+                      )}
+                      <Tag color={BUILD[build.state].color} style={{ marginInlineEnd: 0 }}>
+                        {t(BUILD[build.state].label)}
+                      </Tag>
+                    </Flex>
+                  ))}
+                </Flex>
+              )}
+            </Card>
+            ) : null}
+
+            {shown("tasks") ? (
+            <Card size="small" title={t("prTasks")}>
+              {detail.tasks.length === 0 ? (
+                <Typography.Text type="secondary">{t("noTasks")}</Typography.Text>
+              ) : (
+                <Flex vertical gap={6}>
+                  {detail.tasks.map((task) => (
+                    <Flex key={task.id} gap={8} align="start">
+                      <CheckCircleOutlined
+                        style={{ marginTop: 4, color: task.resolved ? "var(--ant-color-success)" : "var(--ant-color-text-quaternary)" }}
+                      />
+                      <Typography.Text delete={task.resolved} type={task.resolved ? "secondary" : undefined}>
+                        {task.body}
+                      </Typography.Text>
+                    </Flex>
+                  ))}
+                </Flex>
+              )}
+            </Card>
+            ) : null}
+
+            <Card size="small" title={t("prTimeline")}>
+              {page.events.length === 0 ? (
+                <Typography.Text type="secondary">{t("emptyActivity")}</Typography.Text>
+              ) : (
+                <Timeline
+                  items={page.events.map((event) => {
+                    const label = EVENT_LABEL[event.type];
+                    return {
+                      key: event.id,
+                      color: EVENT_COLOR[event.type] ?? "gray",
+                      children: (
+                        <Flex vertical>
+                          <Typography.Text>{label === undefined ? event.type : t(label)}</Typography.Text>
+                          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                            {new Date(event.at).toLocaleString()}
+                            {event.detail === null ? "" : ` · ${event.detail}`}
+                          </Typography.Text>
+                        </Flex>
+                      ),
+                    };
+                  })}
+                />
+              )}
+            </Card>
+          </Space>
+        </Col>
+      </Row>
+    </Space>
+  );
+}
+
+function GatedAction({
+  action,
+  gate,
+  icon,
+  label,
+  confirm,
+  primary = false,
+  onConfirm,
+}: {
+  action: ActionName;
+  gate: { allowed: boolean; reason: string | null };
+  icon: ReactNode;
+  label: string;
+  confirm: string;
+  primary?: boolean;
+  onConfirm: (action: ActionName) => Promise<void>;
+}): ReactElement {
+  const button = (
+    <Button type={primary ? "primary" : "default"} icon={icon} disabled={!gate.allowed}>
+      {label}
+    </Button>
+  );
+
+  if (!gate.allowed) {
+    return (
+      <Tooltip title={gate.reason}>
+        <span>{button}</span>
+      </Tooltip>
+    );
+  }
+
+  return (
+    <Popconfirm title={confirm} onConfirm={() => onConfirm(action)}>
+      {button}
+    </Popconfirm>
+  );
+}
+
+function MarkdownText({ text }: { text: string }): ReactElement {
+  return (
+    <Typography style={{ overflowWrap: "anywhere" }}>
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+        }}
+      >
+        {text}
+      </Markdown>
+    </Typography>
+  );
+}
+
+function Comments({ comments }: { comments: PageComment[] }): ReactElement {
+  const { t } = useTranslate();
+
+  if (comments.length === 0) return <Typography.Text type="secondary">{t("noComments")}</Typography.Text>;
+
+  const ids = new Set(comments.map((comment) => comment.id));
+  const byDate = [...comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const roots = byDate.filter((comment) => comment.parentId === null || !ids.has(comment.parentId));
+  const replies = (id: string): PageComment[] => byDate.filter((comment) => comment.parentId === id);
+
+  return (
+    <Flex vertical gap={12}>
+      {roots.map((root) => (
+        <Thread key={root.id} root={root} replies={replies} />
+      ))}
+    </Flex>
+  );
+}
+
+function Thread({ root, replies }: { root: PageComment; replies: (id: string) => PageComment[] }): ReactElement {
+  const { t } = useTranslate();
+  const { token } = theme.useToken();
+
+  return (
+    <div style={{ border: `1px solid ${token.colorBorderSecondary}`, borderRadius: token.borderRadius }}>
+      {root.inline === null ? null : (
+        <div style={{ borderBottom: `1px solid ${token.colorBorderSecondary}` }}>
+          <Flex gap={8} align="center" wrap style={{ padding: "6px 10px" }}>
+            <Typography.Text style={{ fontFamily: "monospace", fontSize: 12 }}>
+              {root.inline.path}
+              {root.inline.to ?? root.inline.from ? `:${root.inline.to ?? root.inline.from}` : ""}
+            </Typography.Text>
+            {root.inline.outdated || root.snippet === null ? <Tag>{t("outdated")}</Tag> : null}
+            {root.resolved ? <Tag color="green">{t("resolved")}</Tag> : null}
+          </Flex>
+          {root.snippet === null ? null : <Snippet lines={root.snippet} />}
+        </div>
+      )}
+      <div style={{ padding: "8px 10px" }}>
+        <CommentBody comment={root} showResolved={root.inline === null} />
+        <ReplyList parent={root.id} replies={replies} depth={1} />
+      </div>
+    </div>
+  );
+}
+
+function ReplyList({
+  parent,
+  replies,
+  depth,
+}: {
+  parent: string;
+  replies: (id: string) => PageComment[];
+  depth: number;
+}): ReactElement | null {
+  const { token } = theme.useToken();
+  const children = replies(parent);
+  if (children.length === 0) return null;
+
+  return (
+    <Flex
+      vertical
+      gap={8}
+      style={{ marginTop: 8, paddingInlineStart: depth > 3 ? 0 : 14, borderInlineStart: `2px solid ${token.colorBorderSecondary}` }}
+    >
+      {children.map((child) => (
+        <div key={child.id}>
+          <CommentBody comment={child} showResolved={false} />
+          <ReplyList parent={child.id} replies={replies} depth={depth + 1} />
+        </div>
+      ))}
+    </Flex>
+  );
+}
+
+function CommentBody({ comment, showResolved }: { comment: PageComment; showResolved: boolean }): ReactElement {
+  const { t } = useTranslate();
+
+  return (
+    <Flex vertical gap={2}>
+      <Flex gap={8} align="center" wrap>
+        <Typography.Text strong>{comment.author.name ?? comment.author.ref}</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {comment.createdAt === "" ? "" : new Date(comment.createdAt).toLocaleString()}
+        </Typography.Text>
+        {showResolved && comment.resolved ? <Tag color="green">{t("resolved")}</Tag> : null}
+      </Flex>
+      <MarkdownText text={comment.body} />
+    </Flex>
+  );
+}
+
+function Snippet({ lines }: { lines: SnippetLine[] }): ReactElement {
+  const { token } = theme.useToken();
+  const background = (kind: SnippetLine["kind"]): string | undefined =>
+    kind === "added" ? token.colorSuccessBg : kind === "removed" ? token.colorErrorBg : undefined;
+
+  return (
+    <div style={{ overflowX: "auto", fontFamily: "monospace", fontSize: 12, lineHeight: "18px" }}>
+      {lines.map((line, index) => (
+        <div key={index} style={{ display: "flex", background: background(line.kind), minWidth: "fit-content" }}>
+          <span style={{ width: 40, textAlign: "right", paddingInlineEnd: 6, color: token.colorTextQuaternary, flex: "none" }}>
+            {line.oldLine ?? ""}
+          </span>
+          <span style={{ width: 40, textAlign: "right", paddingInlineEnd: 6, color: token.colorTextQuaternary, flex: "none" }}>
+            {line.newLine ?? ""}
+          </span>
+          <span style={{ width: 14, flex: "none", color: token.colorTextTertiary }}>
+            {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}
+          </span>
+          <span style={{ whiteSpace: "pre", paddingInlineEnd: 10 }}>{line.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}

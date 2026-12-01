@@ -1,9 +1,9 @@
 import { useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Avatar, Badge, Button, Card, Empty, Flex, Space, Table, Tabs, Tag, Tooltip, Typography, theme } from "antd";
+import { Alert, Avatar, Badge, Card, Empty, Flex, Space, Table, Tabs, Tag, Tooltip, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
-import type { ActionName, Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
+import type { Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const ORDER: QueueState[] = [
@@ -17,7 +17,7 @@ const ORDER: QueueState[] = [
   "stacked",
 ];
 
-const STATE_LABEL: Record<QueueState, MessageKey> = {
+export const STATE_LABEL: Record<QueueState, MessageKey> = {
   awaiting_review: "stateAwaitingReview",
   ready_to_merge: "stateReadyToMerge",
   mine: "stateMine",
@@ -28,7 +28,7 @@ const STATE_LABEL: Record<QueueState, MessageKey> = {
   stacked: "stateStacked",
 };
 
-const STATE_COLOR: Record<QueueState, string> = {
+export const STATE_COLOR: Record<QueueState, string> = {
   awaiting_review: "blue",
   ready_to_merge: "green",
   mine: "purple",
@@ -39,7 +39,7 @@ const STATE_COLOR: Record<QueueState, string> = {
   stacked: "orange",
 };
 
-const WAITING_LABEL: Record<WaitingOn, MessageKey> = {
+export const WAITING_LABEL: Record<WaitingOn, MessageKey> = {
   me: "waitingOnMe",
   author: "waitingOnAuthor",
   other_reviewer: "waitingOnOtherReviewer",
@@ -61,16 +61,6 @@ const RULE_LABEL: Record<string, MessageKey> = {
   my_pull_request: "ruleMine",
 };
 
-const ACTION_STYLE: Record<ActionName, { label: MessageKey; color: string; variant: "solid" | "outlined" }> = {
-  approve: { label: "actionApprove", color: "green", variant: "solid" },
-  request_changes: { label: "actionRequestChanges", color: "orange", variant: "solid" },
-  merge: { label: "actionMerge", color: "primary", variant: "solid" },
-  sync_with_base: { label: "actionSync", color: "default", variant: "outlined" },
-  clear_verdict: { label: "actionApprove", color: "default", variant: "outlined" },
-};
-
-const OFFERED: ActionName[] = ["approve", "request_changes", "merge", "sync_with_base"];
-
 export function reason(classification: Classification, t: Translate): string {
   const key = RULE_LABEL[classification.rule];
   return key === undefined ? classification.rule : t(key, classification.detail ?? undefined);
@@ -80,12 +70,12 @@ export function Queue({
   items,
   error,
   emptyText,
-  onAction,
+  onOpen,
 }: {
   items: QueueItem[];
   error: string | null;
   emptyText: string;
-  onAction: (item: QueueItem, action: ActionName) => Promise<void>;
+  onOpen: (item: QueueItem) => void;
 }): ReactElement {
   const { t } = useTranslate();
   const { token } = theme.useToken();
@@ -133,9 +123,10 @@ export function Queue({
               <Table<QueueItem>
                 rowKey={(item) => `${item.repositoryId}#${item.number}`}
                 dataSource={group.rows}
-                columns={columns(t, token.colorTextTertiary, onAction)}
+                columns={columns(t, token.colorTextTertiary)}
                 pagination={false}
                 size="small"
+                onRow={(item) => ({ onClick: () => onOpen(item), style: { cursor: "pointer" } })}
               />
             ),
           }))}
@@ -145,22 +136,18 @@ export function Queue({
   );
 }
 
-function columns(
-  t: Translate,
-  muted: string,
-  onAction: (item: QueueItem, action: ActionName) => Promise<void>,
-): ColumnsType<QueueItem> {
+function columns(t: Translate, muted: string): ColumnsType<QueueItem> {
   return [
     {
       title: t("columnPullRequest"),
       dataIndex: "number",
-      width: "18%",
+      width: "22%",
       minWidth: 170,
       render: (_value, item) => (
         <Flex vertical gap={2}>
-          <Typography.Link href={item.url} target="_blank" rel="noreferrer" strong>
+          <Typography.Text strong>
             {item.repository} #{item.number}
-          </Typography.Link>
+          </Typography.Text>
           <Typography.Text style={{ fontSize: 12 }}>{item.author}</Typography.Text>
           <Typography.Text
             style={{ fontSize: 12, color: muted }}
@@ -174,14 +161,14 @@ function columns(
     {
       title: t("columnTitle"),
       dataIndex: "title",
-      width: "27%",
+      width: "36%",
       minWidth: 200,
       render: (_value, item) => <Typography.Text>{item.title}</Typography.Text>,
     },
     {
       title: t("columnWaitingOn"),
       dataIndex: ["classification", "waitingOn"],
-      width: "17%",
+      width: "18%",
       minWidth: 140,
       responsive: ["md"],
       render: (_value, item) => (
@@ -196,7 +183,7 @@ function columns(
     {
       title: t("columnGit"),
       dataIndex: "conflict",
-      width: "12%",
+      width: "14%",
       minWidth: 110,
       responsive: ["md"],
       render: (_value, item) => <GitState item={item} t={t} muted={muted} />,
@@ -204,22 +191,15 @@ function columns(
     {
       title: t("reviewers"),
       dataIndex: "reviewers",
-      width: "9%",
+      width: "10%",
       minWidth: 80,
       responsive: ["lg"],
       render: (_value, item) => <Reviewers item={item} t={t} />,
     },
-    {
-      title: "",
-      key: "actions",
-      width: "17%",
-      minWidth: 150,
-      render: (_value, item) => <Actions item={item} t={t} onAction={onAction} />,
-    },
   ];
 }
 
-function GitState({ item, t, muted }: { item: QueueItem; t: Translate; muted: string }): ReactElement {
+export function GitState({ item, t, muted }: { item: QueueItem; t: Translate; muted: string }): ReactElement {
   const badge =
     item.conflict === "conflict"
       ? { color: "red" as const, label: t("gitConflict") }
@@ -278,56 +258,6 @@ function Reviewers({ item, t }: { item: QueueItem; t: Translate }): ReactElement
   );
 }
 
-function Actions({
-  item,
-  t,
-  onAction,
-}: {
-  item: QueueItem;
-  t: Translate;
-  onAction: (item: QueueItem, action: ActionName) => Promise<void>;
-}): ReactElement {
-  const [busy, setBusy] = useState<ActionName | null>(null);
-
-  const run = async (action: ActionName): Promise<void> => {
-    setBusy(action);
-    try {
-      await onAction(item, action);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <Flex gap={6} wrap justify="flex-end">
-      {OFFERED.map((action) => {
-        const gate = item.actions[action];
-        const style = ACTION_STYLE[action];
-        const button = (
-          <Button
-            size="small"
-            color={style.color as "primary"}
-            variant={gate.allowed ? style.variant : "outlined"}
-            disabled={!gate.allowed}
-            loading={busy === action}
-            onClick={() => void run(action)}
-          >
-            {t(style.label)}
-          </Button>
-        );
-
-        return gate.allowed ? (
-          <span key={action}>{button}</span>
-        ) : (
-          <Tooltip key={action} title={gate.reason}>
-            <span>{button}</span>
-          </Tooltip>
-        );
-      })}
-    </Flex>
-  );
-}
-
 export function QueueSummary({ items }: { items: QueueItem[] }): ReactElement {
   const { t } = useTranslate();
   const untouched = items.filter((item) => item.classification.rule === "unreviewed").length;
@@ -340,17 +270,17 @@ export function QueueSummary({ items }: { items: QueueItem[] }): ReactElement {
   );
 }
 
-function verdictLabel(verdict: "approved" | "changes_requested"): MessageKey {
+export function verdictLabel(verdict: "approved" | "changes_requested"): MessageKey {
   return verdict === "approved" ? "eventApproved" : "eventChangesRequested";
 }
 
-function verdictColor(verdict: string | null): string {
+export function verdictColor(verdict: string | null): string {
   if (verdict === "approved") return "#389e0d";
   if (verdict === "changes_requested") return "#d46b08";
   return "#595959";
 }
 
-function initials(name: string): string {
+export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
