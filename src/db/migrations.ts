@@ -380,4 +380,33 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE pull_request ADD COLUMN authored_at TEXT;
     `,
   },
+  {
+    name: "0014-event-log",
+    sql: `
+      ALTER TABLE event ADD COLUMN actor TEXT;
+      ALTER TABLE event ADD COLUMN title TEXT;
+      ALTER TABLE event ADD COLUMN author TEXT;
+      ALTER TABLE event ADD COLUMN url TEXT;
+      ALTER TABLE event ADD COLUMN source_branch TEXT;
+      ALTER TABLE event ADD COLUMN target_branch TEXT;
+
+      UPDATE event SET
+        title = (SELECT p.title FROM pull_request p WHERE p.repository_id = event.repository_id AND p.number = event.number),
+        author = (SELECT COALESCE(p.author_name, p.author_ref) FROM pull_request p WHERE p.repository_id = event.repository_id AND p.number = event.number),
+        url = (SELECT p.url FROM pull_request p WHERE p.repository_id = event.repository_id AND p.number = event.number),
+        source_branch = (SELECT p.source_branch FROM pull_request p WHERE p.repository_id = event.repository_id AND p.number = event.number),
+        target_branch = (SELECT p.target_branch FROM pull_request p WHERE p.repository_id = event.repository_id AND p.number = event.number),
+        actor = CASE
+          WHEN detail LIKE '%by the agent' THEN 'agent'
+          WHEN type IN ('discovered', 'head_changed', 'departed') THEN 'sync'
+          ELSE 'me'
+        END;
+
+      UPDATE event SET detail = REPLACE(REPLACE(REPLACE(detail, ' replies by the agent', ''), ' commits by the agent', ''), ' by the agent', '')
+        WHERE detail LIKE '%by the agent';
+      UPDATE event SET detail = NULL WHERE detail = 'by the agent' OR detail = '';
+
+      CREATE INDEX event_by_repository ON event (repository_id, id);
+    `,
+  },
 ];

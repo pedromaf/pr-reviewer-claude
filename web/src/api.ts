@@ -112,11 +112,18 @@ export type Repository = {
 
 export type ActivityEvent = {
   id: number;
+  repositoryId: number;
   repository: string;
   number: number | null;
   type: string;
   at: string;
   detail: string | null;
+  actor: string | null;
+  title: string | null;
+  author: string | null;
+  url: string | null;
+  sourceBranch: string | null;
+  targetBranch: string | null;
 };
 
 export type Participant = { ref: string; name: string | null };
@@ -429,8 +436,12 @@ export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
   pullRequest: (repositoryId: number, number: number) =>
     request<PullRequestPage>(`/pull-requests/${repositoryId}/${number}`),
-  events: (limit: number, offset: number) =>
-    request<{ events: ActivityEvent[]; total: number }>(`/events?limit=${limit}&offset=${offset}`),
+  events: (limit: number, offset: number, repositoryId: number | null) =>
+    request<{ events: ActivityEvent[]; total: number }>(
+      `/events?limit=${limit}&offset=${offset}${repositoryId === null ? "" : `&repositoryId=${repositoryId}`}`,
+    ),
+  clearEvents: (repositoryId: number | null) =>
+    request<{ deleted: number }>(`/events${repositoryId === null ? "" : `?repositoryId=${repositoryId}`}`, { method: "DELETE" }),
   refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
   focus: (repositoryId: number | null) =>
     request<{ status: PollerStatus }>("/focus", { method: "PUT", body: JSON.stringify({ repositoryId }) }),

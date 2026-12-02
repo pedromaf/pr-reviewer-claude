@@ -512,7 +512,7 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
         item.number,
       );
     }
-    writeEvent(db, item.repositoryId, item.number, "pushed", at(), `${run.commits.length} commits by the agent`);
+    writeEvent(db, item.repositoryId, item.number, "pushed", at(), String(run.commits.length), "agent");
     note("publish", "pushed", `${run.commits.length} commits`);
   }
   if (replies.length === 0) return;
@@ -542,7 +542,7 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
       await provider.resolveComment(item.repository, item.number, reply.threadId).catch(() => undefined);
     }
   }
-  writeEvent(db, item.repositoryId, item.number, "commented", at(), `${posted} replies by the agent`);
+  writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "agent");
   note("publish", "replied", `${posted} of ${replies.length}`);
   if (posted < replies.length) throw new Stop("failed", `${replies.length - posted} replies could not be posted`);
 }

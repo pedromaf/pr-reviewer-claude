@@ -326,35 +326,58 @@ export function listQueue(db: Database): QueueItem[] {
 
 export type EventRow = {
   id: number;
+  repositoryId: number;
   repository: string;
   number: number | null;
   type: string;
   at: string;
   detail: string | null;
+  actor: string | null;
+  title: string | null;
+  author: string | null;
+  url: string | null;
+  sourceBranch: string | null;
+  targetBranch: string | null;
 };
 
-export function listEvents(db: Database, limit = 100, offset = 0): EventRow[] {
+const EVENT_COLUMNS = `e.id, e.repository_id AS repositoryId, r.name AS repository, e.number, e.type, e.at, e.detail,
+       e.actor, e.title, e.author, e.url, e.source_branch AS sourceBranch, e.target_branch AS targetBranch`;
+
+export function listEvents(db: Database, limit = 100, offset = 0, repositoryId: number | null = null): EventRow[] {
   return db
     .prepare(
-      `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
+      `SELECT ${EVENT_COLUMNS}
        FROM event e JOIN repository r ON r.id = e.repository_id
-       WHERE r.active = 1
+       WHERE r.active = 1 AND (? IS NULL OR e.repository_id = ?)
        ORDER BY e.id DESC LIMIT ? OFFSET ?`,
     )
-    .all(limit, offset) as EventRow[];
+    .all(repositoryId, repositoryId, limit, offset) as EventRow[];
 }
 
-export function countEvents(db: Database): number {
+export function countEvents(db: Database, repositoryId: number | null = null): number {
   const row = db
-    .prepare("SELECT COUNT(*) AS total FROM event e JOIN repository r ON r.id = e.repository_id WHERE r.active = 1")
-    .get() as { total: number };
+    .prepare(
+      `SELECT COUNT(*) AS total FROM event e JOIN repository r ON r.id = e.repository_id
+       WHERE r.active = 1 AND (? IS NULL OR e.repository_id = ?)`,
+    )
+    .get(repositoryId, repositoryId) as { total: number };
   return row.total;
+}
+
+export function clearEvents(db: Database, repositoryId: number | null): number {
+  const result = db
+    .prepare(
+      `DELETE FROM event WHERE (? IS NULL OR repository_id = ?)
+         AND repository_id IN (SELECT id FROM repository WHERE active = 1)`,
+    )
+    .run(repositoryId, repositoryId);
+  return Number(result.changes);
 }
 
 export function listPullRequestEvents(db: Database, repositoryId: number, number: number): EventRow[] {
   return db
     .prepare(
-      `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
+      `SELECT ${EVENT_COLUMNS}
        FROM event e JOIN repository r ON r.id = e.repository_id
        WHERE e.repository_id = ? AND e.number = ?
        ORDER BY e.id DESC`,

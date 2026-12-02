@@ -13,8 +13,6 @@ import {
   Segmented,
   Space,
   Spin,
-  Table,
-  Tag,
   Typography,
   theme,
 } from "antd";
@@ -34,7 +32,6 @@ import {
 import {
   api,
   type ActionName,
-  type ActivityEvent,
   type AgentQueueSnapshot,
   type NotificationItem,
   type AgentReadiness,
@@ -52,7 +49,7 @@ import {
 import { queueEntry, queuePosition } from "./AgentPanel.tsx";
 import { AgentQueue } from "./AgentQueue.tsx";
 import { effortLabel } from "./AgentSettings.tsx";
-import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
+import { Activity } from "./Activity.tsx";
 import { NotificationBell } from "./NotificationBell.tsx";
 import { Notices } from "./Notices.tsx";
 import { PullRequestPage } from "./PullRequestPage.tsx";
@@ -511,7 +508,7 @@ function Shell(): ReactElement {
           ) : view === "notices" ? (
             <Notices items={items} />
           ) : view === "activity" ? (
-            <Activity tick={activityTick} />
+            <Activity repositories={activeRepositories} tick={activityTick} />
           ) : view === "rules" ? (
             <Rules onChanged={() => void load()} />
           ) : (
@@ -552,81 +549,5 @@ function AgentIndicator({
         <Typography.Text>{(running === null ? `${t("agentSection")}: ` : "") + parts.join(" · ")}</Typography.Text>
       </Space>
     </Button>
-  );
-}
-
-const ACTIVITY_PAGE = 25;
-
-function Activity({ tick }: { tick: number }): ReactElement {
-  const { t } = useTranslate();
-  const [page, setPage] = useState(1);
-  const [data, setData] = useState<{ events: ActivityEvent[]; total: number } | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    void api
-      .events(ACTIVITY_PAGE, (page - 1) * ACTIVITY_PAGE)
-      .then((loaded) => {
-        if (!current) return;
-        const last = Math.max(1, Math.ceil(loaded.total / ACTIVITY_PAGE));
-        if (page > last) setPage(last);
-        else setData(loaded);
-      })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [page, tick]);
-
-  if (data !== null && data.total === 0) return <Empty description={t("emptyActivity")} />;
-
-  return (
-    <Table<ActivityEvent>
-      rowKey="id"
-      loading={data === null}
-      dataSource={data?.events ?? []}
-      size="small"
-      pagination={{ current: page, pageSize: ACTIVITY_PAGE, total: data?.total ?? 0, showSizeChanger: false, onChange: setPage }}
-      columns={[
-        {
-          title: t("columnWhen"),
-          dataIndex: "at",
-          width: 180,
-          render: (at: string) => (
-            <Typography.Text type="secondary">{new Date(at).toLocaleString()}</Typography.Text>
-          ),
-        },
-        {
-          title: t("columnPullRequest"),
-          dataIndex: "repository",
-          width: 260,
-          render: (repository: string, event) => (
-            <Typography.Text>
-              {repository}
-              {event.number === null ? "" : ` #${event.number}`}
-            </Typography.Text>
-          ),
-        },
-        {
-          title: t("columnWhatHappened"),
-          dataIndex: "type",
-          render: (type: string, event) => {
-            const label = EVENT_LABEL[type];
-            return (
-              <Space size={8}>
-                <Tag color={EVENT_COLOR[type] ?? "default"}>
-                  {label === undefined ? type : t(label)}
-                </Tag>
-                {event.detail === null ? null : (
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    {event.detail}
-                  </Typography.Text>
-                )}
-              </Space>
-            );
-          },
-        },
-      ]}
-    />
   );
 }

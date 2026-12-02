@@ -215,7 +215,7 @@ describe("syncRepository", () => {
     expect(next.pruned).toEqual([1]);
     expect(next.departed).toEqual([]);
     expect(count(db, "pull_request")).toBe(0);
-    expect(count(db, "event")).toBe(0);
+    expect(count(db, "event")).toBe(2);
   });
 
   it("does not report a departure twice if the pull request stays gone", async () => {
@@ -231,7 +231,7 @@ describe("syncRepository", () => {
     expect(provider.getCalls).toEqual([1]);
   });
 
-  it("records events for what happened, and prunes them with the pull request", async () => {
+  it("records events for what happened, and keeps them after the pull request is gone", async () => {
     provider.open = [pullRequest({ number: 1 })];
     await syncRepository(db, provider, REPO, "t1");
     provider.open = [pullRequest({ number: 1, head: "bbbb2222" })];
@@ -247,7 +247,11 @@ describe("syncRepository", () => {
 
     await syncRepository(db, provider, REPO, "t4");
 
-    expect(types(db)).toEqual([]);
+    expect(count(db, "pull_request")).toBe(0);
+    expect(types(db)).toEqual(["discovered", "head_changed", "departed"]);
+    expect(db.prepare("SELECT DISTINCT actor, title, url FROM event").all()).toEqual([
+      { actor: "sync", title: pullRequest({ number: 1 }).title, url: pullRequest({ number: 1 }).url },
+    ]);
   });
 
   it("stores a pull request that targets something other than the base branch", async () => {

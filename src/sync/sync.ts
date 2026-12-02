@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.ts";
 import { sameCommit } from "../git/commit.ts";
+import { writeEvent } from "../service/records.ts";
 import type { Provider, PullRequest, PullRequestState } from "../providers/types.ts";
 
 export type RepositoryRef = {
@@ -66,14 +67,14 @@ export async function syncRepository(
     }
 
     for (const number of discovered) {
-      writeEvent(db, repository.id, number, "discovered", now, null);
+      writeEvent(db, repository.id, number, "discovered", now, null, "sync");
     }
     for (const number of pushed) {
-      writeEvent(db, repository.id, number, "head_changed", now, null);
+      writeEvent(db, repository.id, number, "head_changed", now, null, "sync");
     }
     for (const item of departed) {
       markDeparted(db, repository.id, item, now);
-      writeEvent(db, repository.id, item.number, "departed", now, item.state);
+      writeEvent(db, repository.id, item.number, "departed", now, item.state, "sync");
     }
 
     db.exec("COMMIT");
@@ -106,10 +107,8 @@ function prune(db: Database, repositoryId: number): number[] {
 
   db.exec("BEGIN");
   try {
-    const deleteEvents = db.prepare("DELETE FROM event WHERE repository_id = ? AND number = ?");
     const deletePr = db.prepare("DELETE FROM pull_request WHERE repository_id = ? AND number = ?");
     for (const number of numbers) {
-      deleteEvents.run(repositoryId, number);
       deletePr.run(repositoryId, number);
     }
     db.exec("COMMIT");
@@ -192,19 +191,4 @@ function markDeparted(db: Database, repositoryId: number, item: Departed, now: s
   ).run(item.state, item.title, now, repositoryId, item.number);
 }
 
-function writeEvent(
-  db: Database,
-  repositoryId: number,
-  number: number,
-  type: string,
-  at: string,
-  detail: string | null,
-): void {
-  db.prepare("INSERT INTO event (repository_id, number, type, at, detail) VALUES (?, ?, ?, ?, ?)").run(
-    repositoryId,
-    number,
-    type,
-    at,
-    detail,
-  );
-}
+

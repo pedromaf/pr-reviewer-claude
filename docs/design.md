@@ -61,11 +61,13 @@ Two groups of tables, and the split is the point.
   and blocking flags.
 - `merge_check` — conflict status and how far behind the base, with the time it
   was computed.
-- `event` — append-only log of everything that happened.
+- `event` — the repository's log of what happened to its pull requests, with
+  who did it and a small snapshot of the pull request (title, author, link,
+  branches) taken when it was written.
 - `rule` — see below.
 
-`event` feeds the activity view and the end-of-round summary. It is not an
-archive — see Retention.
+`event` feeds the activity view and the end-of-round summary. It is the one
+thing that outlives a pull request — see Retention.
 
 ## Retention
 
@@ -77,21 +79,23 @@ comments have not been answered yet.
 
 So a pull request that is no longer open is reported once, in the round that
 first saw it leave, and dropped on the next one. Dropping it takes its reviews,
-comments, merge checks and events with it. The one-round delay matters: deleting
+comments and merge checks with it, but not its events. The one-round delay matters: deleting
 on sight would mean anything merged while nobody was looking never showed up as
 done.
 
 Consequences worth stating, because they are deliberate rather than missing:
 
-- there is no "what happened last month" view, and none is planned;
-- `event` is scoped to live work, so it is small, and nothing depends on it
-  being complete over time;
+- the activity log is the exception, asked for on 2026-12-02: each repository
+  keeps the log of what happened to its pull requests — the action, when, who
+  (me in the app, the agent, or seen on the provider) and where — for as long as
+  the repository exists, until I clear it. It is a log of actions, not a copy of
+  the pull request: the snapshot is only what identifies it;
 - `review_comment.resolved` and `blocking` stay, because an unanswered comment
   on an open pull request is exactly the live state being tracked.
 
-`event` rows are pruned explicitly rather than by cascade: they point at a
-repository, not at a pull request, so that a sweep over a repository is one
-statement and so an event can outlive the row it describes within a round.
+`event` rows point at a repository, not at a pull request, which is what lets
+them outlive the pull request they describe. They go when the repository is
+deleted, or when I clear the log of one repository or of all of them.
 
 **Deleting a repository is physical.** It used to be a soft delete, kept so that
 history survived a cleanup — a reason that died once history stopped being kept
