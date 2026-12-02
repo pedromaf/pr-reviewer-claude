@@ -9,6 +9,8 @@ export const EVENT_LABEL: Record<string, MessageKey> = {
   clear_verdict: "eventVerdictCleared",
   merged: "eventMerged",
   synced: "eventSynced",
+  commented: "eventCommented",
+  pushed: "eventPushed",
 };
 
 export const EVENT_COLOR: Record<string, string> = {
@@ -19,4 +21,6 @@ export const EVENT_COLOR: Record<string, string> = {
   synced: "blue",
   head_changed: "purple",
   discovered: "cyan",
+  commented: "geekblue",
+  pushed: "purple",
 };
