@@ -56,7 +56,7 @@ import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { NotificationBell } from "./NotificationBell.tsx";
 import { Notices } from "./Notices.tsx";
 import { PullRequestPage } from "./PullRequestPage.tsx";
-import { Queue } from "./Queue.tsx";
+import { Queue, authorHasWork } from "./Queue.tsx";
 import { QueueToolbar } from "./QueueToolbar.tsx";
 import { Rules } from "./Rules.tsx";
 import { Settings } from "./Settings.tsx";
@@ -485,7 +485,7 @@ function Shell(): ReactElement {
                           onStop: (item) => void stopAgent(item.repositoryId, item.number),
                         }
                       : {
-                          eligible: (item) => item.classification.state === "mine" && !item.draft,
+                          eligible: authorHasWork,
                           label: "authorStart",
                           position: (item) => queuePosition(authorQueue, item.repositoryId, item.number),
                           onReview: (item) => void workWithAgent(item.repositoryId, item.number),

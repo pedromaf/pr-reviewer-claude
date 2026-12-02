@@ -53,6 +53,12 @@ const TABS: { key: string; label: MessageKey; color: string }[] = [
   ...MINE_TABS.map((tab) => ({ key: tab.rule, label: tab.label, color: tab.color })),
 ];
 
+const AUTHOR_WORK = new Set(["my_pull_request_changes_requested", "my_pull_request_conflict"]);
+
+export function authorHasWork(item: QueueItem): boolean {
+  return item.classification.state === "mine" && !item.draft && AUTHOR_WORK.has(item.classification.rule);
+}
+
 function tabOf(item: QueueItem): string {
   if (item.classification.state !== "mine") return item.classification.state;
   return MINE_TABS.some((tab) => tab.rule === item.classification.rule) ? item.classification.rule : "my_pull_request_no_reviewer";
@@ -147,7 +153,7 @@ export function Queue({
               <Table<QueueItem>
                 rowKey={(item) => `${item.repositoryId}#${item.number}`}
                 dataSource={group.rows}
-                columns={columns(t, token.colorTextTertiary, agent)}
+                columns={columns(t, token.colorTextTertiary, agentFor(agent, group.rows))}
                 pagination={false}
                 size="small"
                 onRow={(item) => ({ onClick: () => onOpen(item), style: { cursor: "pointer" } })}
@@ -158,6 +164,15 @@ export function Queue({
       </Card>
     </Space>
   );
+}
+
+function agentFor(agent: AgentColumn | undefined, rows: QueueItem[]): AgentColumn | undefined {
+  if (agent === undefined) return undefined;
+  return rows.some((item) => eligibleFor(agent, item) || agent.position(item) !== null) ? agent : undefined;
+}
+
+function eligibleFor(agent: AgentColumn, item: QueueItem): boolean {
+  return agent.eligible?.(item) ?? item.classification.state === "awaiting_review";
 }
 
 export type AgentColumn = {
@@ -239,7 +254,7 @@ function columns(t: Translate, muted: string, agent?: AgentColumn): ColumnsType<
             align: "center" as const,
             render: (_value: unknown, item: QueueItem) => (
               <RowAgent
-                eligible={agent.eligible?.(item) ?? item.classification.state === "awaiting_review"}
+                eligible={eligibleFor(agent, item)}
                 {...(agent.label === undefined ? {} : { label: agent.label })}
                 position={agent.position(item)}
                 onReview={() => agent.onReview(item)}
