@@ -36,6 +36,7 @@ import {
   type ActionName,
   type ActivityEvent,
   type AgentQueueSnapshot,
+  type NotificationItem,
   type AgentReadiness,
   type PollerStatus,
   type QueueItem,
@@ -52,6 +53,7 @@ import { queueEntry, queuePosition } from "./AgentPanel.tsx";
 import { AgentQueue } from "./AgentQueue.tsx";
 import { effortLabel } from "./AgentSettings.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
+import { NotificationBell } from "./NotificationBell.tsx";
 import { Notices } from "./Notices.tsx";
 import { PullRequestPage } from "./PullRequestPage.tsx";
 import { Queue } from "./Queue.tsx";
@@ -120,6 +122,37 @@ function Shell(): ReactElement {
   const [stopped, setStopped] = useState(false);
   const [agentTick, setAgentTick] = useState(0);
   const [agentQueue, setAgentQueue] = useState<AgentQueueSnapshot | null>(null);
+  const [notices, setNotices] = useState<{ items: NotificationItem[]; unread: number }>({ items: [], unread: 0 });
+
+  const loadNotices = useCallback((): void => {
+    void api.notifications().then(setNotices).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    void api.setUiLocale(locale).catch(() => undefined);
+  }, [locale]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const pr = params.get("pr");
+    if (pr !== null) {
+      const [repositoryId, number] = pr.split(":").map(Number);
+      if (Number.isInteger(repositoryId) && Number.isInteger(number)) setOpened({ repositoryId: repositoryId!, number: number! });
+    } else if (params.get("view") === "agent") {
+      setView("agent");
+    }
+    if (params.size > 0) window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  const openNotice = (item: NotificationItem): void => {
+    void api.readNotification(item.id).then(loadNotices).catch(() => undefined);
+    if (item.repositoryId !== null && item.number !== null) {
+      setOpened({ repositoryId: item.repositoryId, number: item.number });
+    } else {
+      setOpened(null);
+      setView("agent");
+    }
+  };
   const [agent, setAgent] = useState<{ model: string; effort: string; readiness: AgentReadiness[] } | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -144,6 +177,8 @@ function Shell(): ReactElement {
     void load();
     const source = new EventSource("/api/stream");
     void api.agentQueue().then(setAgentQueue).catch(() => undefined);
+    loadNotices();
+    source.addEventListener("notifications", () => loadNotices());
     source.addEventListener("agent", (event) => {
       setAgentQueue(JSON.parse(event.data) as AgentQueueSnapshot);
       setAgentTick((tick) => tick + 1);
@@ -154,7 +189,7 @@ function Shell(): ReactElement {
       if (!next.busy) void load();
     });
     return () => source.close();
-  }, [load]);
+  }, [load, loadNotices]);
 
   const activeRepositories = useMemo(
     () => repositories.filter((repository) => repository.active),
@@ -306,6 +341,12 @@ function Shell(): ReactElement {
               }}
             />
             <Space size={10}>
+              <NotificationBell
+                items={notices.items}
+                unread={notices.unread}
+                onOpen={openNotice}
+                onReadAll={() => void api.readAllNotifications().then(loadNotices).catch(() => undefined)}
+              />
               <Segmented
                 value={locale}
                 onChange={(value) => setLocale(value as Locale)}

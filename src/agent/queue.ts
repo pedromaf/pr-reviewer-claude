@@ -8,17 +8,24 @@ export type QueueEntry = { runId: number; repositoryId: number; number: number }
 
 export type QueueSnapshot = { running: QueueEntry | null; queued: QueueEntry[]; paused: QueueEntry[] };
 
+export type QueueHooks = {
+  onFinished?: (run: RunRow) => void;
+  onDrained?: (runs: RunRow[]) => void;
+};
+
 export class AgentQueue {
   readonly #db: Database;
   readonly #dependencies: CycleDependencies;
   readonly #cycle: typeof reviewCycle;
+  readonly #hooks: QueueHooks;
   readonly #emitter = new EventEmitter();
   #waiting: QueueEntry[] = [];
   #running: (QueueEntry & { controller: AbortController }) | null = null;
   #idle: Promise<void> = Promise.resolve();
 
-  constructor(db: Database, dependencies: CycleDependencies, cycle: typeof reviewCycle = reviewCycle) {
+  constructor(db: Database, dependencies: CycleDependencies, cycle: typeof reviewCycle = reviewCycle, hooks: QueueHooks = {}) {
     this.#db = db;
+    this.#hooks = hooks;
     this.#dependencies = { ...dependencies, onChange: () => this.#changed() };
     this.#cycle = cycle;
     this.#emitter.setMaxListeners(0);
@@ -135,6 +142,7 @@ export class AgentQueue {
   }
 
   async #pump(): Promise<void> {
+    const processed: number[] = [];
     while (this.#waiting.length > 0) {
       const entry = this.#waiting.shift()!;
       const controller = new AbortController();
@@ -149,7 +157,17 @@ export class AgentQueue {
         this.#running = null;
         this.#changed();
       }
+      const finished = getRun(this.#db, entry.runId);
+      if (finished !== null && finished.pausedAt === null) {
+        processed.push(entry.runId);
+        this.#hooks.onFinished?.(finished);
+      }
     }
+    const runs = processed.flatMap((id) => {
+      const run = getRun(this.#db, id);
+      return run === null ? [] : [run];
+    });
+    if (runs.length > 0) this.#hooks.onDrained?.(runs);
   }
 
   #changed(): void {

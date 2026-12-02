@@ -1,0 +1,154 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { AgentQueue } from "../src/agent/queue.ts";
+import { createRun, getRun, updateRun } from "../src/agent/runs.ts";
+import { openDatabase, type Database } from "../src/db/database.ts";
+import { createConnection, createRepository, setSetting } from "../src/db/store.ts";
+import { Notifications, toastFor, UI_LOCALE_KEY } from "../src/service/notifications.ts";
+import { createNotifier, toastXml, type Toast } from "../src/service/notifier.ts";
+import { Poller } from "../src/service/poller.ts";
+import type { RefreshOutcome } from "../src/service/refresh.ts";
+
+const NOW = "2026-12-02T12:00:00.000Z";
+
+function seed(): { db: Database; repositoryId: number; toasts: Toast[]; notifications: Notifications } {
+  const db = openDatabase(":memory:");
+  const connectionId = createConnection(
+    db,
+    { provider: "bitbucket", host: "h", workspace: "w", label: "l", identityRef: "me", identityName: "Me", token: "t" },
+    NOW,
+  );
+  const repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
+  for (const [number, author] of [
+    [7, "author"],
+    [8, "me"],
+  ] as const) {
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, draft, state, created_at, seen_at)
+       VALUES (?, ?, 'Add search', ?, 'feature', 'main', 'abc', 'u', 0, 'open', ?, ?)`,
+    ).run(repositoryId, number, author, NOW, NOW);
+  }
+  const toasts: Toast[] = [];
+  const notifications = new Notifications(db, { kind: "none", show: (toast) => toasts.push(toast) }, "http://127.0.0.1:4319");
+  return { db, repositoryId, toasts, notifications };
+}
+
+const outcome = (repositoryId: number, discovered: number[], pushed: number[], open = 5): RefreshOutcome => ({
+  repository: "app",
+  repositoryId,
+  checked: 0,
+  error: null,
+  sync: { repositoryId, open, discovered, pushed, departed: [], pruned: [] },
+});
+
+describe("Notifications", () => {
+  let context: ReturnType<typeof seed>;
+  beforeEach(() => {
+    context = seed();
+  });
+
+  it("announces a new or updated pull request that is waiting for review, and not my own", () => {
+    const { notifications, repositoryId, toasts } = context;
+
+    notifications.fromSync([outcome(repositoryId, [7, 8], [])]);
+
+    expect(notifications.list().map((item) => [item.kind, item.number, item.detail["reason"]])).toEqual([["to_review", 7, "new"]]);
+    expect(toasts).toEqual([{ title: "Novo PR para revisar", body: "app #7 — Add search", url: "http://127.0.0.1:4319/?pr=1:7" }]);
+  });
+
+  it("does not repeat what is still unread, and announces again once read", () => {
+    const { notifications, repositoryId } = context;
+    notifications.fromSync([outcome(repositoryId, [], [7])]);
+    notifications.fromSync([outcome(repositoryId, [], [7])]);
+    expect(notifications.unread()).toBe(1);
+
+    notifications.read(notifications.list()[0]!.id);
+    notifications.fromSync([outcome(repositoryId, [], [7])]);
+    expect(notifications.unread()).toBe(1);
+    expect(notifications.list()).toHaveLength(2);
+  });
+
+  it("stays quiet on a repository's first load, when everything looks new", () => {
+    const { notifications, repositoryId } = context;
+
+    notifications.fromSync([outcome(repositoryId, [7, 8], [], 2)]);
+
+    expect(notifications.list()).toEqual([]);
+  });
+
+  it("says when the agent needs me and when its queue is done, in the chosen language", () => {
+    const { db, notifications, repositoryId, toasts } = context;
+    setSetting(db, UI_LOCALE_KEY, "en", NOW);
+    const runId = createRun(db, repositoryId, 7, "review", true, NOW);
+    updateRun(db, runId, { status: "needs_you" });
+
+    notifications.fromRun(getRun(db, runId)!);
+    notifications.queueDone([getRun(db, runId)!]);
+
+    expect(toasts.map((toast) => toast.title)).toEqual(["The agent needs you", "The agent's queue is done"]);
+    expect(toasts[1]).toMatchObject({ body: "1 reviewed, 1 need you", url: "http://127.0.0.1:4319/?view=agent" });
+    notifications.readAll();
+    expect(notifications.unread()).toBe(0);
+  });
+});
+
+describe("toasts", () => {
+  it("escapes what goes into the toast", () => {
+    expect(toastXml({ title: 'a<b>&"c"', body: "x", url: "http://h/?pr=1:2&y" })).toContain("a&lt;b&gt;&amp;&quot;c&quot;");
+  });
+
+  it("only knows how to notify on Windows", () => {
+    expect(createNotifier("win32").kind).toBe("windows");
+    expect(createNotifier("linux").kind).toBe("none");
+    expect(createNotifier("darwin").kind).toBe("none");
+  });
+
+  it("names an updated pull request differently from a new one", () => {
+    const row = { id: 1, kind: "to_review" as const, repositoryId: 1, number: 2, label: "x", detail: { reason: "updated" }, createdAt: NOW, readAt: null };
+    expect(toastFor(row, "pt-BR", "http://h").title).toBe("PR atualizado para revisar");
+  });
+});
+
+describe("Poller light check", () => {
+  it("syncs the other repositories lightly and reports what came back", async () => {
+    const { db } = seed();
+    const calls: { ids: number[] | undefined; light: boolean | undefined }[] = [];
+    const reported: RefreshOutcome[][] = [];
+    const poller = new Poller(db, {
+      dataDir: "unused",
+      refresh: async (_db, options) => {
+        calls.push({ ids: options.repositoryIds, light: options.light });
+        return [];
+      },
+      lightCheck: () => [1, 2, 3],
+      onSynced: (outcomes) => reported.push(outcomes),
+    });
+    poller.setFocus(2);
+
+    await poller.checkOthers();
+
+    expect(calls).toEqual([{ ids: [1, 3], light: true }]);
+    expect(reported).toEqual([[]]);
+  });
+});
+
+describe("AgentQueue hooks", () => {
+  it("reports each finished review and, at the end, everything it reviewed", async () => {
+    const { db, repositoryId } = seed();
+    const finished: number[] = [];
+    const drained: number[][] = [];
+    const queue = new AgentQueue(
+      db,
+      { dataDir: "unused" },
+      async (database, runId) => updateRun(database, runId, { status: "needs_you" }),
+      { onFinished: (run) => finished.push(run.id), onDrained: (runs) => drained.push(runs.map((run) => run.id)) },
+    );
+
+    const first = queue.enqueue(repositoryId, 7, true);
+    const second = queue.enqueue(repositoryId, 8, true);
+    await queue.whenIdle();
+
+    expect(finished).toEqual([first.runId, second.runId]);
+    expect(drained).toEqual([[first.runId, second.runId]]);
+  });
+});

@@ -18,6 +18,8 @@ export type PollerOptions = {
   intervalMs?: number;
   refresh?: typeof refreshAll;
   now?: () => number;
+  lightCheck?: () => number[];
+  onSynced?: (outcomes: RefreshOutcome[]) => void;
 };
 
 export const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
@@ -28,6 +30,9 @@ export class Poller {
   #intervalMs: number;
   readonly #refresh: typeof refreshAll;
   readonly #now: () => number;
+  readonly #lightCheck: (() => number[]) | undefined;
+  readonly #onSynced: ((outcomes: RefreshOutcome[]) => void) | undefined;
+  #lightRunning = false;
   readonly #emitter = new EventEmitter();
 
   #timer: NodeJS.Timeout | null = null;
@@ -44,6 +49,8 @@ export class Poller {
     this.#intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
     this.#refresh = options.refresh ?? refreshAll;
     this.#now = options.now ?? Date.now;
+    this.#lightCheck = options.lightCheck;
+    this.#onSynced = options.onSynced;
     this.#emitter.setMaxListeners(0);
   }
 
@@ -125,6 +132,22 @@ export class Poller {
 
   #tick(): void {
     if (this.#inFlight === null && this.#focus !== null) void this.#begin();
+    void this.checkOthers();
+  }
+
+  async checkOthers(): Promise<void> {
+    if (this.#lightCheck === undefined || this.#lightRunning) return;
+    const repositoryIds = this.#lightCheck().filter((id) => id !== this.#focus);
+    if (repositoryIds.length === 0) return;
+    this.#lightRunning = true;
+    try {
+      const outcomes = await this.#refresh(this.#db, { dataDir: this.#dataDir, repositoryIds, light: true });
+      this.#onSynced?.(outcomes);
+    } catch {
+      return;
+    } finally {
+      this.#lightRunning = false;
+    }
   }
 
   #begin(): Promise<RefreshOutcome[]> {
@@ -145,6 +168,7 @@ export class Poller {
         repositoryIds: [repositoryId],
       });
       const failed = outcomes.find((outcome) => outcome.error !== null);
+      this.#onSynced?.(outcomes);
       this.#lastOutcomes = outcomes;
       this.#lastError = failed?.error ?? null;
       return outcomes;

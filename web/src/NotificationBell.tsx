@@ -1,0 +1,81 @@
+import type { ReactElement } from "react";
+import { Badge, Button, Empty, Flex, List, Popover, Typography } from "antd";
+import { BellOutlined } from "@ant-design/icons";
+
+import type { NotificationItem } from "./api.ts";
+import { useTranslate, type Translate } from "./i18n.ts";
+
+export function notificationTitle(item: NotificationItem, t: Translate): string {
+  switch (item.kind) {
+    case "needs_you":
+      return t("notifNeedsYou");
+    case "to_review":
+      return t(item.detail["reason"] === "updated" ? "notifToReviewUpdated" : "notifToReviewNew");
+    case "queue_done":
+      return t("notifQueueDone");
+  }
+}
+
+export function notificationBody(item: NotificationItem, t: Translate): string {
+  if (item.kind === "queue_done") {
+    return t("notifQueueDoneDetail", { total: item.detail["total"] ?? 0, needsYou: item.detail["needsYou"] ?? 0 });
+  }
+  return item.label ?? "";
+}
+
+export function NotificationBell({
+  items,
+  unread,
+  onOpen,
+  onReadAll,
+}: {
+  items: NotificationItem[];
+  unread: number;
+  onOpen: (item: NotificationItem) => void;
+  onReadAll: () => void;
+}): ReactElement {
+  const { t } = useTranslate();
+
+  const content = (
+    <Flex vertical gap={8} style={{ width: 380, maxWidth: "80vw" }}>
+      <Flex justify="space-between" align="center">
+        <Typography.Text strong>{t("notifications")}</Typography.Text>
+        <Button size="small" type="link" disabled={unread === 0} onClick={onReadAll}>
+          {t("markAllRead")}
+        </Button>
+      </Flex>
+      {items.length === 0 ? (
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("noNotifications")} />
+      ) : (
+        <List
+          size="small"
+          dataSource={items}
+          style={{ maxHeight: 420, overflowY: "auto" }}
+          renderItem={(item) => (
+            <List.Item style={{ cursor: "pointer" }} onClick={() => onOpen(item)}>
+              <Flex vertical gap={2} style={{ minWidth: 0, width: "100%" }}>
+                <Typography.Text strong={item.readAt === null} type={item.readAt === null ? undefined : "secondary"}>
+                  {notificationTitle(item, t)}
+                </Typography.Text>
+                <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>
+                  {notificationBody(item, t)}
+                </Typography.Text>
+                <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                  {new Date(item.createdAt).toLocaleString()}
+                </Typography.Text>
+              </Flex>
+            </List.Item>
+          )}
+        />
+      )}
+    </Flex>
+  );
+
+  return (
+    <Popover content={content} trigger="click" placement="bottomRight">
+      <Badge count={unread} size="small" offset={[-4, 4]}>
+        <Button icon={<BellOutlined />} aria-label={t("notifications")} />
+      </Badge>
+    </Popover>
+  );
+}
