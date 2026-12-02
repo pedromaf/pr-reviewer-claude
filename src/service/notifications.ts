@@ -1,12 +1,13 @@
 import { EventEmitter } from "node:events";
 
 import type { RunRow } from "../agent/runs.ts";
+import type { AuthorRun } from "../author/runs.ts";
 import type { Database } from "../db/database.ts";
 import { getSetting, listQueue } from "../db/store.ts";
 import type { Notifier, Toast } from "./notifier.ts";
 import type { RefreshOutcome } from "./refresh.ts";
 
-export type NotificationKind = "needs_you" | "queue_done" | "to_review";
+export type NotificationKind = "needs_you" | "queue_done" | "to_review" | "author_needs_you" | "author_unable" | "author_done";
 
 export type NotificationRow = {
   id: number;
@@ -102,6 +103,19 @@ export class Notifications {
     });
   }
 
+  fromAuthorRun(run: AuthorRun): void {
+    const kind = run.status === "needs_you" ? "author_needs_you" : run.status === "unable" || run.status === "failed" ? "author_unable" : run.status === "done" ? "author_done" : null;
+    if (kind === null) return;
+    const item = listQueue(this.#db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
+    this.add({
+      kind,
+      repositoryId: run.repositoryId,
+      number: run.number,
+      label: item === undefined ? `#${run.number}` : `${item.repository} #${item.number} — ${item.title}`,
+      detail: kind === "author_unable" ? { reason: (run.error ?? "").slice(0, 300) } : { rehearsal: run.rehearsal ? 1 : 0 },
+    });
+  }
+
   queueDone(runs: readonly RunRow[]): void {
     if (runs.length === 0) return;
     const count = (status: RunRow["status"]) => runs.filter((run) => run.status === status).length;
@@ -167,6 +181,20 @@ export function toastFor(row: NotificationRow, locale: "pt-BR" | "en", baseUrl: 
             : pt
               ? "Novo PR para revisar"
               : "New pull request to review",
+        body: row.label ?? "",
+        url: target,
+      };
+    case "author_needs_you":
+      return { title: pt ? "Meu PR: o agente precisa de você" : "My pull request: the agent needs you", body: row.label ?? "", url: target };
+    case "author_unable":
+      return {
+        title: pt ? "Meu PR: o agente não conseguiu" : "My pull request: the agent could not do it",
+        body: `${row.label ?? ""}${row.detail["reason"] ? ` — ${String(row.detail["reason"])}` : ""}`,
+        url: target,
+      };
+    case "author_done":
+      return {
+        title: row.detail["rehearsal"] === 1 ? (pt ? "Meu PR: ensaio pronto" : "My pull request: rehearsal ready") : pt ? "Meu PR: atualizado pelo agente" : "My pull request: updated by the agent",
         body: row.label ?? "",
         url: target,
       };

@@ -649,7 +649,18 @@ describe("agent settings", () => {
 
     const body = (await (await app.request("/agent")).json()) as { settings: Record<string, unknown> };
 
-    expect(body.settings).toEqual({ binary: "", model: "opus", effort: "high", timeoutMinutes: 15, rehearsal: true });
+    expect(body.settings).toEqual({
+      binary: "",
+      model: "opus",
+      effort: "high",
+      timeoutMinutes: 15,
+      rehearsal: true,
+      authorRehearsal: true,
+      authorTimeoutMinutes: 45,
+      testTimeoutMinutes: 20,
+      commitName: "",
+      commitEmail: "",
+    });
   });
 
   it("stores valid changes and refuses the rest whole", async () => {
