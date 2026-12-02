@@ -752,7 +752,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     }
 
     const candidates = listQueue(db).filter(
-      (item) => item.repositoryId === repository.id && item.actions.sync_with_base.allowed,
+      (item) => item.repositoryId === repository.id && item.classification.state !== "mine" && item.actions.sync_with_base.allowed,
     );
     const results: { number: number; ok: boolean; detail: string }[] = [];
     for (const item of candidates) {

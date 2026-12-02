@@ -27,7 +27,6 @@ export type GateReason =
   | "needs_approvals"
   | "sync_off"
   | "draft_left_alone"
-  | "own_branch"
   | "conflict_is_authors"
   | "other_target"
   | "up_to_date"
