@@ -40,6 +40,24 @@ export const STATE_COLOR: Record<QueueState, string> = {
   stacked: "orange",
 };
 
+const MINE_TABS: { rule: string; label: MessageKey; color: string }[] = [
+  { rule: "my_pull_request_changes_requested", label: "tabMyChangesRequested", color: "orange" },
+  { rule: "my_pull_request_conflict", label: "tabMyConflict", color: "red" },
+  { rule: "my_pull_request_changes_sent", label: "tabMyChangesSent", color: "blue" },
+  { rule: "my_pull_request_awaiting_review", label: "tabMyAwaiting", color: "default" },
+  { rule: "my_pull_request", label: "tabMyClear", color: "green" },
+];
+
+const TABS: { key: string; label: MessageKey; color: string }[] = [
+  ...ORDER.filter((state) => state !== "mine").map((state) => ({ key: state as string, label: STATE_LABEL[state], color: STATE_COLOR[state] })),
+  ...MINE_TABS.map((tab) => ({ key: tab.rule, label: tab.label, color: tab.color })),
+];
+
+function tabOf(item: QueueItem): string {
+  if (item.classification.state !== "mine") return item.classification.state;
+  return MINE_TABS.some((tab) => tab.rule === item.classification.rule) ? item.classification.rule : "my_pull_request";
+}
+
 export const WAITING_LABEL: Record<WaitingOn, MessageKey> = {
   me: "waitingOnMe",
   author: "waitingOnAuthor",
@@ -83,7 +101,7 @@ export function Queue({
 }): ReactElement {
   const { t } = useTranslate();
   const { token } = theme.useToken();
-  const [chosen, setChosen] = useState<QueueState | undefined>();
+  const [chosen, setChosen] = useState<string | undefined>();
 
   if (items.length === 0) {
     return (
@@ -94,12 +112,12 @@ export function Queue({
     );
   }
 
-  const groups = ORDER.map((state) => ({
-    state,
-    rows: items.filter((item) => item.classification.state === state),
+  const groups = TABS.map((tab) => ({
+    ...tab,
+    rows: items.filter((item) => tabOf(item) === tab.key),
   })).filter((group) => group.rows.length > 0);
 
-  const active = groups.some((group) => group.state === chosen) ? chosen : groups[0]?.state;
+  const active = groups.some((group) => group.key === chosen) ? chosen : groups[0]?.key;
 
   return (
     <Space direction="vertical" style={{ width: "100%" }} size="middle">
@@ -108,13 +126,13 @@ export function Queue({
       <Card size="small" styles={{ body: { paddingBlockStart: 0 } }}>
         <Tabs
           activeKey={active}
-          onChange={(key) => setChosen(key as QueueState)}
+          onChange={(key) => setChosen(key)}
           items={groups.map((group) => ({
-            key: group.state,
+            key: group.key,
             label: (
               <Space size={8}>
-                <Tag color={STATE_COLOR[group.state]} style={{ marginInlineEnd: 0 }}>
-                  {t(STATE_LABEL[group.state])}
+                <Tag color={group.color} style={{ marginInlineEnd: 0 }}>
+                  {t(group.label)}
                 </Tag>
                 <Badge
                   count={group.rows.length}
