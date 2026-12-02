@@ -374,4 +374,10 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX notification_unread ON notification (read_at, kind, repository_id, number);
     `,
   },
+  {
+    name: "0013-authored-at",
+    sql: `
+      ALTER TABLE pull_request ADD COLUMN authored_at TEXT;
+    `,
+  },
 ];

@@ -504,6 +504,14 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
       item.repositoryId,
       item.number,
     );
+    if (run.commits.length > 0) {
+      const authoredAt = (await agentGit(clone, ["log", "-1", "--no-merges", "--format=%cI", run.resultHead], auth)).trim();
+      db.prepare("UPDATE pull_request SET authored_at = ? WHERE repository_id = ? AND number = ?").run(
+        authoredAt === "" ? at() : authoredAt,
+        item.repositoryId,
+        item.number,
+      );
+    }
     writeEvent(db, item.repositoryId, item.number, "pushed", at(), `${run.commits.length} commits by the agent`);
     note("publish", "pushed", `${run.commits.length} commits`);
   }

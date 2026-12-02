@@ -41,6 +41,7 @@ export type ClassifyInput = {
   reviewedHead: string | null;
   headSource: "author" | "sync" | null;
   headCommittedAt: string | null;
+  authoredAt: string | null;
   conflict: ConflictState | null;
   policies: Pick<Policies, "targetBranch" | "maxReviewers" | "reviewCounts">;
 };
@@ -131,7 +132,8 @@ function mine(input: ClassifyInput): Classification {
     (reviewer) => reviewer.userRef !== input.identityRef && reviewer.verdict === "changes_requested",
   );
   const onlySynced = input.headSource === "sync" && sameCommit(input.reviewedHead, input.head);
-  const answered = onlySynced ? [] : changes.filter((reviewer) => isAfter(input.headCommittedAt, reviewer.participatedAt));
+  const answeredAt = input.authoredAt ?? (onlySynced ? null : input.headCommittedAt);
+  const answered = changes.filter((reviewer) => isAfter(answeredAt, reviewer.participatedAt));
   const open = changes.filter((reviewer) => !answered.includes(reviewer));
   const names = (reviewers: ReviewerState[]): string => reviewers.map((r) => r.name ?? r.userRef).join(", ");
 

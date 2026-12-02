@@ -61,6 +61,7 @@ export type QueueItem = {
   reviewedHead: string | null;
   headSource: "author" | "sync" | null;
   headCommittedAt: string | null;
+  authoredAt: string | null;
   conflict: ConflictState | null;
   commitsBehind: number | null;
   checkedAt: string | null;
@@ -237,7 +238,7 @@ export function listQueue(db: Database): QueueItem[] {
                     AND rv.user_ref = c.identity_ref),
                 v.my_verdict
               ) AS my_verdict,
-              v.reviewed_head, v.head_source, p.head_committed_at,
+              v.reviewed_head, v.head_source, p.head_committed_at, p.authored_at,
               (SELECT rv.updated_at FROM pr_reviewer rv
                 WHERE rv.repository_id = p.repository_id AND rv.number = p.number
                   AND rv.user_ref = c.identity_ref) AS my_verdict_at,
@@ -276,6 +277,7 @@ export function listQueue(db: Database): QueueItem[] {
       reviewedHead: row.reviewed_head,
       headSource: row.head_source,
       headCommittedAt: row.head_committed_at,
+      authoredAt: row.authored_at,
       conflict: row.conflict,
       policies,
     });
@@ -300,6 +302,7 @@ export function listQueue(db: Database): QueueItem[] {
       reviewedHead: row.reviewed_head,
       headSource: row.head_source,
       headCommittedAt: row.head_committed_at,
+      authoredAt: row.authored_at,
       conflict: row.conflict,
       commitsBehind: row.commits_behind,
       checkedAt: row.checked_at,
@@ -410,6 +413,7 @@ type RawQueueRow = {
   reviewed_head: string | null;
   head_source: "author" | "sync" | null;
   head_committed_at: string | null;
+  authored_at: string | null;
   conflict: ConflictState | null;
   commits_behind: number | null;
   checked_at: string | null;

@@ -255,7 +255,7 @@ function Shell(): ReactElement {
     if (selected === undefined) return;
     setActing(true);
     try {
-      const { results } = await api.syncAll(selected);
+      const { results } = await api.syncAll(selected, view === "mine" ? "mine" : "others");
       const failed = results.filter((result) => !result.ok);
       if (results.length === 0) message.info(t("syncAllNothing"));
       else if (failed.length === 0) message.success(t("syncAllDone", { ok: results.length, failed: 0 }));
@@ -455,6 +455,7 @@ function Shell(): ReactElement {
                 onRefresh={() => void refresh()}
                 canSyncAll={activeRepositories.find((repository) => repository.id === selected)?.policies.baseSync === "batch"}
                 onSyncAll={() => void syncAll()}
+                syncAllConfirm={view === "mine" ? "syncAllMineConfirm" : "syncAllConfirm"}
                 reviewAll={
                   view === "reviews"
                     ? {

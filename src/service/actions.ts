@@ -1,5 +1,5 @@
 import type { Database } from "../db/database.ts";
-import { getConnectionToken, listConnections, listQueue } from "../db/store.ts";
+import { getConnectionToken, listConnections, listQueue, type QueueItem } from "../db/store.ts";
 import { syncWithBase } from "../git/baseSync.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { ensureMirror } from "../git/mirror.ts";
@@ -16,6 +16,17 @@ export type ActionContext = {
 export type ActionResult =
   | { ok: true; detail: string }
   | { ok: false; error: string; status: 400 | 404 | 409 | 502 };
+
+export type SyncScope = "mine" | "others";
+
+export function syncAllCandidates(items: QueueItem[], repositoryId: number, scope: SyncScope): QueueItem[] {
+  return items.filter(
+    (item) =>
+      item.repositoryId === repositoryId &&
+      (item.classification.state === "mine") === (scope === "mine") &&
+      item.actions.sync_with_base.allowed,
+  );
+}
 
 export async function runAction(
   db: Database,

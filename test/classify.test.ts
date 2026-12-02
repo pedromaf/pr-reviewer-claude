@@ -20,6 +20,7 @@ function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
     reviewedHead: null,
     headSource: null,
     headCommittedAt: null,
+    authoredAt: null,
     conflict: "clean",
     policies: STRICT,
     ...overrides,
@@ -74,6 +75,26 @@ describe("classify", () => {
 
     expect(result).toMatchObject({ state: "mine", waitingOn: "other_reviewer" });
     expect(result.detail).toEqual({ reviewer: "Reviewer" });
+  });
+
+  it("keeps my answer to a reviewer when the head is only a sync with the base", () => {
+    const reviewers = [{ userRef: "r1", name: "Reviewer", verdict: "changes_requested" as const, participatedAt: "2026-12-02T17:46:58Z" }];
+
+    expect(
+      classify(
+        input({
+          authorRef: ME,
+          reviewers,
+          headCommittedAt: "2026-12-02T20:30:00Z",
+          authoredAt: "2026-12-02T18:35:22Z",
+          headSource: "sync",
+          reviewedHead: "aaaa",
+        }),
+      ),
+    ).toMatchObject({ waitingOn: "other_reviewer", rule: "my_pull_request_changes_sent" });
+    expect(
+      classify(input({ authorRef: ME, reviewers, headCommittedAt: "2026-12-02T20:30:00Z", authoredAt: "2026-12-02T16:00:00Z" })),
+    ).toMatchObject({ waitingOn: "me", rule: "my_pull_request_changes_requested" });
   });
 
   it("tells an approved pull request of mine from one nobody was asked to review", () => {

@@ -8,6 +8,8 @@ import { setPolicy } from "../src/rules/store.ts";
 import type { createProvider } from "../src/providers/factory.ts";
 import { ProviderError, type Provider, type PullRequest } from "../src/providers/types.ts";
 import { Poller } from "../src/service/poller.ts";
+import { syncAllCandidates } from "../src/service/actions.ts";
+import type { QueueItem } from "../src/db/store.ts";
 import { createApi } from "../src/server/api.ts";
 
 const CONFIG: Config = { dataDir: "C:/tmp/data", port: 4319 };
@@ -567,6 +569,25 @@ describe("POST /repositories/:id/sync-all", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ results: [] });
+  });
+
+  it("refuses an unknown scope", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+
+    const response = await app.request(`/repositories/${repositoryId}/sync-all?scope=all`, { method: "POST" });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("syncs my pull requests from My pull requests and the others' from Reviews", () => {
+    const item = (number: number, state: string, allowed: boolean, repositoryId = 1) =>
+      ({ repositoryId, number, classification: { state }, actions: { sync_with_base: { allowed } } }) as unknown as QueueItem;
+    const items = [item(1, "mine", true), item(2, "awaiting_review", true), item(3, "mine", false), item(4, "mine", true, 2)];
+
+    expect(syncAllCandidates(items, 1, "mine").map((candidate) => candidate.number)).toEqual([1]);
+    expect(syncAllCandidates(items, 1, "others").map((candidate) => candidate.number)).toEqual([2]);
   });
 });
 

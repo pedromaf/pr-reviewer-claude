@@ -49,7 +49,7 @@ import { anchorKey, loadSnippets, type Anchor, type SnippetLine } from "../git/s
 import { createProvider } from "../providers/factory.ts";
 import { ProviderError, type ProviderKind } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
-import { runAction } from "../service/actions.ts";
+import { runAction, syncAllCandidates } from "../service/actions.ts";
 import {
   POLL_INTERVAL_MAX_SECONDS,
   POLL_INTERVAL_MIN_SECONDS,
@@ -770,9 +770,10 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       return c.json({ error: "Syncing every pull request at once is switched off for this repository." }, 409);
     }
 
-    const candidates = listQueue(db).filter(
-      (item) => item.repositoryId === repository.id && item.classification.state !== "mine" && item.actions.sync_with_base.allowed,
-    );
+    const scope = c.req.query("scope") ?? "others";
+    if (scope !== "mine" && scope !== "others") return c.json({ error: "Unknown scope." }, 400);
+
+    const candidates = syncAllCandidates(listQueue(db), repository.id, scope);
     const results: { number: number; ok: boolean; detail: string }[] = [];
     for (const item of candidates) {
       const result = await runAction(db, "sync_with_base", repository.id, item.number, {

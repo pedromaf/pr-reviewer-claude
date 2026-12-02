@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { syncWithBase } from "../src/git/baseSync.ts";
 import { git, runGit } from "../src/git/git.ts";
-import { ensureMirror, fetchMirror, newestHead } from "../src/git/mirror.ts";
+import { authoredDate, commitDate, ensureMirror, fetchMirror, newestHead } from "../src/git/mirror.ts";
 
 const IDENTITY = {
   GIT_AUTHOR_NAME: "Test",
@@ -45,6 +45,23 @@ beforeEach(async () => {
 
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
+});
+
+describe("authoredDate", () => {
+  it("skips the merge a sync adds, so the date is the author's last own commit", async () => {
+    const work = await commitDate(mirror, "feature");
+    const result = await syncWithBase(mirror, origin, "feature", "main", {
+      env: { ...IDENTITY, GIT_COMMITTER_DATE: "2030-01-01T00:00:00Z", GIT_AUTHOR_DATE: "2030-01-01T00:00:00Z" },
+    });
+    await fetchMirror(mirror, { env: IDENTITY });
+
+    expect(await commitDate(mirror, result.commit)).toMatch(/^2030-01-01/);
+    expect(await authoredDate(mirror, result.commit, "main")).toBe(work);
+  });
+
+  it("has nothing to say when the branch has no commit of its own", async () => {
+    expect(await authoredDate(mirror, "main", "main")).toBeNull();
+  });
 });
 
 describe("syncWithBase", () => {
