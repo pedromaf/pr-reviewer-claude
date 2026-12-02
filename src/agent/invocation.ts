@@ -6,6 +6,7 @@ export type Invocation = {
   model: string;
   effort: string | null;
   sessionId: string;
+  resume?: boolean;
   schema: object;
   instructions: string;
   directories?: readonly string[];
@@ -27,9 +28,7 @@ export function buildArguments(invocation: Invocation): string[] {
     "none",
     "--strict-mcp-config",
     "--disable-slash-commands",
-    "--no-session-persistence",
-    "--session-id",
-    invocation.sessionId,
+    ...(invocation.resume === true ? ["--resume", invocation.sessionId] : ["--session-id", invocation.sessionId]),
     "--model",
     invocation.model,
     ...(invocation.effort === null ? [] : ["--effort", invocation.effort]),

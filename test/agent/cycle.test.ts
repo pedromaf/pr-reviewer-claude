@@ -247,7 +247,7 @@ describe("AgentQueue", () => {
     const waiting = queue.enqueue(repositoryId, 8, true);
 
     expect(queue.cancel(waiting.runId)).toBe(true);
-    expect(getRun(db, waiting.runId)?.status).toBe("cancelled");
+    expect(getRun(db, waiting.runId)).toBeNull();
     release();
     await queue.whenIdle();
   });
@@ -456,5 +456,133 @@ describe("talking the review over", () => {
     expect((context.prepared[0] as { extraFiles: Record<string, string> }).extraFiles["previous-answer.json"]).toContain("Before.");
     expect(conversation(db, child)).toEqual([{ note: "That is intended.", reply: "Removed the soft point, as you said it is intended.", at: NOW }]);
     expect(publishable(child)).toBe(true);
+  });
+});
+
+describe("controlling the queue", () => {
+  let db: Database;
+  let repositoryId: number;
+
+  beforeEach(() => {
+    ({ db, repositoryId } = setup({ review: {} }));
+    for (const number of [8, 9]) {
+      db.prepare(
+        `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, draft, state, created_at, seen_at)
+         VALUES (?, ?, 'Other', 'author', 'other', 'main', 'def456', 'u', 0, 'open', ?, ?)`,
+      ).run(repositoryId, number, NOW, NOW);
+    }
+  });
+
+  const holding = () => {
+    const seen: number[] = [];
+    const cycle = async (database: Database, runId: number, _deps: CycleDependencies, signal: AbortSignal) => {
+      seen.push(runId);
+      await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+      if (signal.reason === "pause") updateRun(database, runId, { pausedAt: NOW, status: "queued" });
+      else updateRun(database, runId, { status: "cancelled" });
+    };
+    return { seen, cycle };
+  };
+
+  it("reorders what waits, stops one by discarding it, and stops everything", async () => {
+    const { seen, cycle } = holding();
+    const queue = new AgentQueue(db, { dataDir: "unused" }, cycle);
+    const first = queue.enqueue(repositoryId, 7, true);
+    const second = queue.enqueue(repositoryId, 8, true);
+    const third = queue.enqueue(repositoryId, 9, true);
+
+    queue.reorder([third.runId, second.runId]);
+    expect(queue.snapshot().queued.map((entry) => entry.runId)).toEqual([third.runId, second.runId]);
+
+    queue.cancel(first.runId);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(getRun(db, first.runId)).toBeNull();
+    expect(seen).toEqual([first.runId, third.runId]);
+
+    queue.stopAll();
+    await queue.whenIdle();
+    expect(queue.snapshot()).toEqual({ running: null, queued: [], paused: [] });
+    expect([first, second, third].map((entry) => getRun(db, entry.runId))).toEqual([null, null, null]);
+  });
+
+  it("pauses the running review, lets the next one run, and resumes it at the top", async () => {
+    const { seen, cycle } = holding();
+    const queue = new AgentQueue(db, { dataDir: "unused" }, cycle);
+    const urgent = queue.enqueue(repositoryId, 7, true);
+    const next = queue.enqueue(repositoryId, 8, true);
+
+    expect(queue.pause(urgent.runId)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(queue.snapshot()).toMatchObject({ running: { runId: next.runId }, paused: [{ runId: urgent.runId }] });
+
+    expect(queue.resume(urgent.runId)).toBe(true);
+    expect(queue.snapshot().queued.map((entry) => entry.runId)).toEqual([urgent.runId]);
+    queue.cancel(next.runId);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(seen).toEqual([urgent.runId, next.runId, urgent.runId]);
+    queue.stopAll();
+    await queue.whenIdle();
+  });
+
+  it("resumes a paused review instead of starting another when played again", () => {
+    const queue = new AgentQueue(db, { dataDir: "unused" }, async () => undefined);
+    const runId = createRun(db, repositoryId, 7, "review", true, NOW);
+    updateRun(db, runId, { pausedAt: NOW });
+
+    expect(queue.enqueue(repositoryId, 7, true).runId).toBe(runId);
+    expect(getRun(db, runId)?.pausedAt).toBeNull();
+  });
+});
+
+describe("resuming a paused review", () => {
+  it("keeps the finished pass, resumes the one in progress with its session, and discards nothing", async () => {
+    let verifyCalls = 0;
+    const context = setup({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
+    const { db, runId, dependencies } = context;
+    const seenArgs: string[][] = [];
+    const run = dependencies.run!;
+    dependencies.run = async (options) => {
+      seenArgs.push([...options.args]);
+      const isVerify = options.args.join(" ").includes('"checks"');
+      if (isVerify && verifyCalls++ === 0) {
+        return { status: "paused", error: null, result: null };
+      }
+      return run(options);
+    };
+
+    await cycle(db, runId, dependencies);
+    const paused = getRun(db, runId)!;
+    expect(paused.pausedAt).not.toBeNull();
+    expect(Object.keys(paused.sessions).sort()).toEqual(["review", "verify"]);
+    expect(Object.keys(paused.outputs)).toEqual(["review"]);
+
+    updateRun(db, runId, { pausedAt: null });
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "done", decision: "request_changes" });
+    expect(context.passes).toEqual(["review", "verify"]);
+    const last = seenArgs.at(-1)!;
+    expect(last[last.indexOf("--resume") + 1]).toBe(paused.sessions["verify"]);
+  });
+
+  it("discards earlier reviews of the pull request when a new one starts, but not a revision's chain", async () => {
+    const context = setup({ review: { summary: "", verdict: "approve", reason: "", comments: [] } });
+    const { db, repositoryId, dependencies } = context;
+    const older = context.runId;
+    const newer = createRun(db, repositoryId, 7, "review", true, NOW);
+
+    await cycle(db, newer, dependencies);
+    expect(getRun(db, older)).toBeNull();
+
+    const revision = createRun(db, repositoryId, 7, "review", true, NOW, { parentRunId: newer, personNote: "Why?" });
+    await cycle(db, revision, { ...dependencies, run: async () => ({
+      status: "done",
+      error: null,
+      result: { kind: "result", isError: false, subtype: "success", text: null, structured: { summary: "", verdict: "approve", reason: "", comments: [], threads: [], reply_to_person: "Because." }, costUsd: 0, turns: 1, durationMs: 1 },
+    }) });
+    expect(getRun(db, newer)).not.toBeNull();
   });
 });

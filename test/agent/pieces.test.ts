@@ -131,13 +131,21 @@ describe("buildArguments", () => {
   });
 
   it("locks the session down", () => {
-    for (const flag of ["--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]) {
+    for (const flag of ["--restricted", "--safe-mode", "--strict-mcp-config", "--disable-slash-commands"]) {
       expect(args).toContain(flag);
     }
     expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
     expect(args[args.indexOf("--permission-mode") + 1]).toBe("dontAsk");
     expect(args[args.indexOf("--permission-prompts") + 1]).toBe("none");
     expect(args[args.indexOf("--add-dir") + 1]).toBe("context");
+  });
+
+  it("starts a named session, or resumes it", () => {
+    expect(args[args.indexOf("--session-id") + 1]).toBe("00000000-0000-0000-0000-000000000000");
+    const resumed = buildArguments({ model: "opus", effort: null, sessionId: "s-1", resume: true, schema: {}, instructions: "x" });
+    expect(resumed[resumed.indexOf("--resume") + 1]).toBe("s-1");
+    expect(resumed).not.toContain("--session-id");
+    expect(resumed).not.toContain("--effort");
   });
 
   it("never opens a door", () => {

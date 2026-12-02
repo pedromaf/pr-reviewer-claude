@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { killTree } from "./cli.ts";
 import { initViolation, parseLine, type AgentEvent, type ResultEvent } from "./stream.ts";
 
-export type RunStatus = "done" | "failed" | "stopped" | "timed_out" | "refused";
+export type RunStatus = "done" | "failed" | "stopped" | "paused" | "timed_out" | "refused";
 
 export type RunOutcome = {
   status: RunStatus;
@@ -48,7 +48,7 @@ export function runAgent(options: RunOptions): Promise<RunOutcome> {
       () => end("timed_out", `stopped after ${Math.round(options.timeoutMs / 60_000)} minutes`),
       options.timeoutMs,
     );
-    const abort = (): void => end("stopped", null);
+    const abort = (): void => end(options.signal?.reason === "pause" ? "paused" : "stopped", null);
     if (options.signal?.aborted) abort();
     options.signal?.addEventListener("abort", abort, { once: true });
 

@@ -258,4 +258,12 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE agent_run ADD COLUMN applied_at TEXT;
     `,
   },
+  {
+    name: "0009-agent-pause",
+    sql: `
+      ALTER TABLE agent_run ADD COLUMN paused_at TEXT;
+      ALTER TABLE agent_run ADD COLUMN sessions TEXT;
+      ALTER TABLE agent_run ADD COLUMN outputs TEXT;
+    `,
+  },
 ];

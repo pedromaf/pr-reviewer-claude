@@ -27,6 +27,9 @@ export type RunRow = {
   agentReply: string | null;
   threads: ThreadVerdict[];
   appliedAt: string | null;
+  pausedAt: string | null;
+  sessions: Record<string, string>;
+  outputs: Record<string, unknown>;
 };
 
 export type RunEvent = { seq: number; at: string; pass: Pass; kind: string; detail: string | null };
@@ -57,6 +60,9 @@ type RawRun = {
   agent_reply: string | null;
   threads: string | null;
   applied_at: string | null;
+  paused_at: string | null;
+  sessions: string | null;
+  outputs: string | null;
 };
 
 export function createRun(
@@ -81,8 +87,21 @@ export function updateRun(
   changes: Partial<
     Pick<
       RunRow,
-      "status" | "head" | "decision" | "summary" | "reason" | "error" | "model" | "costUsd" | "startedAt" | "finishedAt" | "mode" | "agentReply" | "appliedAt"
-    > & { threads: ThreadVerdict[] }
+      | "status"
+      | "head"
+      | "decision"
+      | "summary"
+      | "reason"
+      | "error"
+      | "model"
+      | "costUsd"
+      | "startedAt"
+      | "finishedAt"
+      | "mode"
+      | "agentReply"
+      | "appliedAt"
+      | "pausedAt"
+    > & { threads: ThreadVerdict[]; sessions: Record<string, string>; outputs: Record<string, unknown> }
   >,
 ): void {
   const columns: Record<string, string> = {
@@ -100,12 +119,15 @@ export function updateRun(
     agentReply: "agent_reply",
     appliedAt: "applied_at",
     threads: "threads",
+    pausedAt: "paused_at",
+    sessions: "sessions",
+    outputs: "outputs",
   };
   const entries = Object.entries(changes).filter(([key]) => key in columns);
   if (entries.length === 0) return;
   db.prepare(`UPDATE agent_run SET ${entries.map(([key]) => `${columns[key]} = ?`).join(", ")} WHERE id = ?`).run(
     ...entries.map(([key, value]) =>
-      value === undefined ? null : key === "threads" ? JSON.stringify(value) : (value as string | number | null),
+      value === undefined ? null : ["threads", "sessions", "outputs"].includes(key) ? JSON.stringify(value) : (value as string | number | null),
     ),
     id,
   );
@@ -209,7 +231,9 @@ export function runComments(db: Database, runId: number): RunComment[] {
 
 export function cancelUnfinished(db: Database, now: string): number {
   const result = db
-    .prepare("UPDATE agent_run SET status = 'cancelled', finished_at = ?, error = 'the app stopped' WHERE status IN ('queued', 'running')")
+    .prepare(
+      "UPDATE agent_run SET status = 'cancelled', finished_at = ?, error = 'the app stopped' WHERE status IN ('queued', 'running') AND paused_at IS NULL",
+    )
     .run(now);
   return Number(result.changes);
 }
@@ -237,7 +261,32 @@ function toRun(row: RawRun): RunRow {
     agentReply: row.agent_reply,
     threads: readThreads(row.threads),
     appliedAt: row.applied_at,
+    pausedAt: row.paused_at,
+    sessions: readObject(row.sessions) as Record<string, string>,
+    outputs: readObject(row.outputs),
   };
+}
+
+function readObject(raw: string | null): Record<string, unknown> {
+  if (raw === null) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function deleteRun(db: Database, id: number): void {
+  db.prepare("DELETE FROM agent_run WHERE id = ?").run(id);
+}
+
+export function discardOtherRuns(db: Database, run: RunRow): void {
+  db.prepare("DELETE FROM agent_run WHERE repository_id = ? AND number = ? AND id <> ?").run(run.repositoryId, run.number, run.id);
+}
+
+export function pausedRuns(db: Database): RunRow[] {
+  return (db.prepare("SELECT * FROM agent_run WHERE paused_at IS NOT NULL ORDER BY paused_at").all() as RawRun[]).map(toRun);
 }
 
 function readThreads(raw: string | null): ThreadVerdict[] {
