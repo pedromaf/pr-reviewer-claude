@@ -18,6 +18,9 @@ import { listRepositories } from "../db/store.ts";
 import { Notifications } from "../service/notifications.ts";
 import { createNotifier } from "../service/notifier.ts";
 import { cancelUnfinished } from "../agent/runs.ts";
+import { RunQueue } from "../agent/runQueue.ts";
+import { authorCycle } from "../author/cycle.ts";
+import { authorStore, cancelUnfinishedAuthorRuns } from "../author/runs.ts";
 import { readAgentSettings } from "../agent/settings.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
@@ -28,10 +31,14 @@ ensureDataDir(config);
 const db = openDatabase(databasePath(config));
 ensurePolicies(db, new Date().toISOString());
 cancelUnfinished(db, new Date().toISOString());
+cancelUnfinishedAuthorRuns(db, new Date().toISOString());
 const notifications = new Notifications(db, createNotifier(), `http://127.0.0.1:${config.port}`);
 const agentQueue = new AgentQueue(db, { dataDir: config.dataDir }, undefined, {
   onFinished: (run) => notifications.fromRun(run),
   onDrained: (runs) => notifications.queueDone(runs),
+});
+const authorQueue = new RunQueue(db, authorStore(db), { dataDir: config.dataDir }, authorCycle, {
+  onFinished: (run) => notifications.fromAuthorRun(run),
 });
 const poller = new Poller(db, {
   dataDir: config.dataDir,
@@ -42,7 +49,7 @@ const poller = new Poller(db, {
 
 const app = new Hono();
 const server = { close: () => process.exit(0) };
-app.route("/api", createApi({ db, config, poller, agentQueue, notifications, onQuit: () => {
+app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, onQuit: () => {
   poller.stop();
   db.close();
   server.close();

@@ -445,6 +445,23 @@ The second agent works on **my own** pull requests: it resolves conflicts with t
 
 **My own pull requests can be synced with their base.** A clean merge needs neither the agent nor the suite, so the "Sync with base" button now works on them too; the gate that refused it (my branch might hold unpushed work) is gone. The push is never forced, so it fails rather than overwrite anything, and when I push my own work later I pull first — the cost of the agent and me working on the same branch. "Sync all" still sweeps only other people's pull requests.
 
+**The cycle of one of my pull requests** (`src/author/cycle.ts`), on its own queue — the reviewer's and the author's run side by side; both are the same `RunQueue`, each over its own table:
+
+1. **Can it work?** My pull request, open, not a draft; a commit identity set; an environment for the repository that still passes the checks; Docker answering. Otherwise the run ends **unable**, with the reason, and the pull request stays with me.
+2. **Prepare.** The clone is brought to the remote head (H0). Nothing to do — current with its base and no reviewer waiting on me — ends there.
+3. **Only a clean merge of the base?** It is committed and pushed, with neither agent nor suite: a clean merge changes nothing of mine.
+4. **Otherwise, a baseline first.** The prepare command runs if a trigger file changed since the last time, then the full suite runs on H0, so failures that were already there are told apart from new ones. A suite that already fails with no JUnit report cannot tell them apart, so the run is unable.
+5. **Conflict pass**, when the base does not merge cleanly: the app merges and leaves the markers, the agent resolves them, and the app refuses the result while any marker is left, then commits the merge.
+6. **Threads pass**: the reviewers' threads still waiting on me — not resolved, last word not mine — go to the agent, which answers each one *fixed*, *disagree* or *question*, with the reply, and groups its changes into commits. The app makes those commits; groups that do not add up to exactly the changed files become one commit.
+7. **The full suite again.** A new failure goes back to the agent in the same session, twice at most; still failing, nothing is pushed.
+8. **The replies are checked** by a separate, read-only session against the diff: kept, corrected or dropped.
+9. **Decide.** Any *disagree* or *question* left → **needs me**: every reply can be approved, edited or rejected, and publishing pushes and posts what I approved. Otherwise it publishes on its own, unless rehearsing.
+10. **Publish.** The provider is read again: if the branch moved since H0 — say, I pushed — nothing happens and the run is stale. The push is never forced. Replies go into their threads with the short hash of the result appended, and the threads of fixed inline comments are resolved (a general comment cannot be resolved through the API).
+
+Pausing an author run and resuming it starts it over: its edits live in a clone the next item may reset, so the sessions cannot be continued the way the reviewer's are.
+
+**Tests run through the app, not the agent.** The agent's single non-file tool is the app's MCP server (`src/author/testServer.ts`), launched by Claude Code with the repository's environment in one variable. It runs the focused command with the agent's filter as `"$1"`, or the full suite, in a throwaway container of the agent's project (`docker compose run --rm`), and returns the exit code, the failing tests from the JUnit report and the end of the output. The containers are taken down at the end of every item, never with `-v`.
+
 ## Schema notes
 
 Things that are easy to get wrong later, recorded here rather than in the code.

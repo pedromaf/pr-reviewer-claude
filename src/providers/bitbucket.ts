@@ -324,6 +324,10 @@ export class BitbucketProvider implements Provider {
     return { comments, verdictError };
   }
 
+  async resolveComment(repository: string, number: number, commentId: string): Promise<void> {
+    await this.#send("POST", `/repositories/${this.#workspace}/${repository}/pullrequests/${number}/comments/${commentId}/resolve`);
+  }
+
   async setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void> {
     const base = `/repositories/${this.#workspace}/${repository}/pullrequests/${number}`;
 

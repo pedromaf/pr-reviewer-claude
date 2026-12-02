@@ -14,6 +14,7 @@ import {
   writeComposeFile,
 } from "../environment/compose.ts";
 import { deleteEnvironment, getEnvironment, readEnvironmentInput, saveEnvironment } from "../environment/store.ts";
+import { authorRoutes, type AuthorQueue } from "./authorApi.ts";
 import { publishRun, PublishError } from "../agent/cycle.ts";
 import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
@@ -75,12 +76,14 @@ export type ApiDependencies = {
   agentQueue?: AgentQueue;
   notifications?: Notifications;
   composeResolver?: typeof resolveCompose;
+  authorQueue?: AuthorQueue;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, composeResolver, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, composeResolver, authorQueue, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
+  authorRoutes(api, { db, config, queue: authorQueue, ...(providerFactory === undefined ? {} : { providerFactory }) });
 
   api.onError((error, c) => c.json({ error: describe(error) }, 500));
 
@@ -355,6 +358,10 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
         agentQueue?.onChange((snapshot) => {
           if (open) void stream.writeSSE({ event: "agent", data: JSON.stringify(snapshot) });
         }) ?? (() => undefined);
+      const unsubscribeAuthor =
+        authorQueue?.onChange((snapshot) => {
+          if (open) void stream.writeSSE({ event: "author", data: JSON.stringify(snapshot) });
+        }) ?? (() => undefined);
       const unsubscribeNotifications =
         notifications?.onChange((unread) => {
           if (open) void stream.writeSSE({ event: "notifications", data: JSON.stringify({ unread }) });
@@ -363,6 +370,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
         open = false;
         unsubscribe();
         unsubscribeAgent();
+        unsubscribeAuthor();
         unsubscribeNotifications();
         openStreams--;
         if (openStreams === 0) poller.setFocus(null);

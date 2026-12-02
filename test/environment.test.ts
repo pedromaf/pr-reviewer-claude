@@ -168,7 +168,7 @@ describe("environment routes", () => {
 
   it("explains why an environment was refused, and keeps the one before", async () => {
     const { app, db, repositoryId } = build({ services: { tests: { image: "node:20", ports: [{ published: "80" }] } } });
-    saveEnvironment(db, repositoryId, { ...body, setupCommand: null, setupTriggers: [], focusedCommand: null, junitPath: null }, NOW);
+    saveEnvironment(db, repositoryId, { ...body, setupCommand: null, setupTriggers: [], focusedCommand: null, junitPath: null, instructions: null }, NOW);
 
     const response = await put(app, repositoryId, { ...body, testCommand: "npm run test:ci" });
 

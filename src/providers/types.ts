@@ -161,6 +161,7 @@ export interface Provider {
   merge(repository: string, number: number, options?: MergeOptions): Promise<void>;
   readonly features: ProviderFeatures;
   submitReview(repository: string, number: number, submission: ReviewSubmission): Promise<SubmissionResult>;
+  resolveComment?(repository: string, number: number, commentId: string): Promise<void>;
 }
 
 export type ProviderFeatures = {

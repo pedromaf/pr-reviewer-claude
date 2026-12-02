@@ -9,6 +9,7 @@ export type AgentEnvironment = {
   testCommand: string;
   focusedCommand: string | null;
   junitPath: string | null;
+  instructions: string | null;
   updatedAt: string;
 };
 
@@ -23,6 +24,7 @@ type Raw = {
   test_command: string;
   focused_command: string | null;
   junit_path: string | null;
+  instructions: string | null;
   updated_at: string;
 };
 
@@ -45,6 +47,7 @@ export function getEnvironment(db: Database, repositoryId: number): AgentEnviron
     testCommand: raw.test_command,
     focusedCommand: raw.focused_command,
     junitPath: raw.junit_path,
+    instructions: raw.instructions ?? null,
     updatedAt: raw.updated_at,
   };
 }
@@ -52,8 +55,8 @@ export function getEnvironment(db: Database, repositoryId: number): AgentEnviron
 export function saveEnvironment(db: Database, repositoryId: number, input: EnvironmentInput, now: string): AgentEnvironment {
   db.prepare(
     `INSERT INTO agent_environment
-       (repository_id, compose, service, setup_command, setup_triggers, test_command, focused_command, junit_path, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (repository_id, compose, service, setup_command, setup_triggers, test_command, focused_command, junit_path, instructions, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (repository_id) DO UPDATE SET
        compose = excluded.compose,
        service = excluded.service,
@@ -62,6 +65,7 @@ export function saveEnvironment(db: Database, repositoryId: number, input: Envir
        test_command = excluded.test_command,
        focused_command = excluded.focused_command,
        junit_path = excluded.junit_path,
+       instructions = excluded.instructions,
        updated_at = excluded.updated_at`,
   ).run(
     repositoryId,
@@ -72,6 +76,7 @@ export function saveEnvironment(db: Database, repositoryId: number, input: Envir
     input.testCommand,
     input.focusedCommand,
     input.junitPath,
+    input.instructions,
     now,
   );
   return getEnvironment(db, repositoryId)!;
@@ -103,5 +108,6 @@ export function readEnvironmentInput(body: Record<string, unknown>): Environment
     testCommand: text("testCommand"),
     focusedCommand: optional("focusedCommand"),
     junitPath: junit,
+    instructions: typeof body["instructions"] === "string" && body["instructions"].trim() !== "" ? body["instructions"].trim() : null,
   };
 }

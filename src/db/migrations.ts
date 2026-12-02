@@ -299,4 +299,79 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    name: "0012-author-agent",
+    sql: `
+      ALTER TABLE agent_environment ADD COLUMN instructions TEXT;
+
+      CREATE TABLE author_run (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        repository_id   INTEGER NOT NULL,
+        number          INTEGER NOT NULL,
+        status          TEXT    NOT NULL CHECK (status IN ('queued', 'running', 'needs_you', 'done', 'unable', 'stale', 'failed', 'cancelled')),
+        rehearsal       INTEGER NOT NULL,
+        start_head      TEXT,
+        result_head     TEXT,
+        branch          TEXT,
+        work            TEXT,
+        baseline        TEXT,
+        final           TEXT,
+        commits         TEXT,
+        summary         TEXT,
+        reason          TEXT,
+        error           TEXT,
+        model           TEXT,
+        cost_usd        REAL,
+        sessions        TEXT,
+        outputs         TEXT,
+        paused_at       TEXT,
+        created_at      TEXT    NOT NULL,
+        started_at      TEXT,
+        finished_at     TEXT,
+        applied_at      TEXT,
+        FOREIGN KEY (repository_id, number)
+          REFERENCES pull_request(repository_id, number) ON DELETE CASCADE
+      );
+
+      CREATE INDEX author_run_pull_request ON author_run (repository_id, number, id);
+
+      CREATE TABLE author_run_event (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id          INTEGER NOT NULL REFERENCES author_run(id) ON DELETE CASCADE,
+        at              TEXT    NOT NULL,
+        pass            TEXT    NOT NULL,
+        kind            TEXT    NOT NULL,
+        detail          TEXT
+      );
+
+      CREATE TABLE author_reply (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id          INTEGER NOT NULL REFERENCES author_run(id) ON DELETE CASCADE,
+        thread_id       TEXT    NOT NULL,
+        path            TEXT,
+        line            INTEGER,
+        outcome         TEXT    NOT NULL CHECK (outcome IN ('fixed', 'disagree', 'question')),
+        body            TEXT    NOT NULL,
+        status          TEXT    NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'dropped', 'posted', 'failed')),
+        choice          TEXT    NOT NULL DEFAULT 'pending' CHECK (choice IN ('pending', 'approved', 'rejected')),
+        note            TEXT,
+        external_id     TEXT
+      );
+
+      CREATE TABLE notification_next (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind            TEXT    NOT NULL CHECK (kind IN ('needs_you', 'queue_done', 'to_review', 'author_needs_you', 'author_unable', 'author_done')),
+        repository_id   INTEGER REFERENCES repository(id) ON DELETE CASCADE,
+        number          INTEGER,
+        label           TEXT,
+        detail          TEXT,
+        created_at      TEXT    NOT NULL,
+        read_at         TEXT
+      );
+      INSERT INTO notification_next SELECT * FROM notification;
+      DROP TABLE notification;
+      ALTER TABLE notification_next RENAME TO notification;
+      CREATE INDEX notification_unread ON notification (read_at, kind, repository_id, number);
+    `,
+  },
 ];

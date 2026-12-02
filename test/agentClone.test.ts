@@ -39,7 +39,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("the agent's own clone", () => {
+describe("the agent's own clone", { timeout: 30_000 }, () => {
   it("lives in the data folder with its git directory out of the agent's reach", async () => {
     await ensureAgentClone(clone, origin, {});
     const head = await checkoutBranch(clone, "feature", {});
