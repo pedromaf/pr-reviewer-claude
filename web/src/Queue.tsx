@@ -140,7 +140,7 @@ export function Queue({
 }
 
 export type AgentColumn = {
-  position: (item: QueueItem) => "running" | number | null;
+  position: (item: QueueItem) => "running" | "paused" | number | null;
   onReview: (item: QueueItem) => void;
   onStop: (item: QueueItem) => void;
 };

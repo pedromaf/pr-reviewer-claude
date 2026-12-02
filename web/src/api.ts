@@ -270,7 +270,7 @@ export type AgentCheck = {
 
 export type QueueEntry = { runId: number; repositoryId: number; number: number };
 
-export type AgentQueueSnapshot = { running: QueueEntry | null; queued: QueueEntry[] };
+export type AgentQueueSnapshot = { running: QueueEntry | null; queued: QueueEntry[]; paused: QueueEntry[] };
 
 export type AgentRun = {
   id: number;
@@ -401,6 +401,10 @@ export const api = {
   publishRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/publish`, { method: "POST" }),
   reviseRun: (runId: number, message: string) =>
     request<unknown>(`/agent/runs/${runId}/revise`, { method: "POST", body: JSON.stringify({ message }) }),
+  pauseRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/pause`, { method: "POST" }),
+  resumeRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/resume`, { method: "POST" }),
+  stopAllAgent: () => request<unknown>("/agent/queue/stop-all", { method: "POST" }),
+  reorderQueue: (runIds: number[]) => request<unknown>("/agent/queue/order", { method: "PUT", body: JSON.stringify({ runIds }) }),
   cancelRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/cancel`, { method: "POST" }),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {
