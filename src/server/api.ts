@@ -4,7 +4,8 @@ import { streamSSE } from "hono/streaming";
 import { checkAgent } from "../agent/check.ts";
 import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
 import type { AgentQueue } from "../agent/queue.ts";
-import { latestRun, runComments, runEvents } from "../agent/runs.ts";
+import { publishRun, PublishError } from "../agent/cycle.ts";
+import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
@@ -171,6 +172,47 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return c.json(agentQueue.enqueue(repositoryId, number, readAgentSettings(db).rehearsal), 202);
   });
 
+  api.patch("/agent/comments/:id", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const choice = body["choice"];
+    const text = body["body"];
+    if (choice !== "pending" && choice !== "approved" && choice !== "rejected") return c.json({ error: "choice must be pending, approved or rejected." }, 400);
+    if (text !== undefined && !isText(text)) return c.json({ error: "body cannot be empty." }, 400);
+
+    const runId = commentRun(db, id);
+    const run = runId === null ? null : getRun(db, runId);
+    if (run === null) return c.json({ error: "Unknown comment." }, 404);
+    if (!publishable(run)) return c.json({ error: "This review can no longer be changed." }, 409);
+    return chooseComment(db, id, choice, typeof text === "string" ? text.trim() : null)
+      ? c.json({ ok: true })
+      : c.json({ error: "A dropped comment cannot be chosen." }, 409);
+  });
+
+  api.post("/agent/runs/:id/publish", async (c) => {
+    try {
+      await publishRun(db, Number(c.req.param("id")), {
+        dataDir: config.dataDir,
+        ...(providerFactory === undefined ? {} : { providerFactory }),
+      });
+      return c.json({ ok: true });
+    } catch (error) {
+      if (error instanceof PublishError) return c.json({ error: error.message }, error.status);
+      throw error;
+    }
+  });
+
+  api.post("/agent/runs/:id/revise", async (c) => {
+    if (agentQueue === undefined) return c.json({ error: "The agent is not available." }, 503);
+    const run = getRun(db, Number(c.req.param("id")));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (run === null) return c.json({ error: "Unknown review." }, 404);
+    if (run.status !== "needs_you" || run.appliedAt !== null) return c.json({ error: "Only a review waiting for you can be talked over." }, 409);
+    if (!isText(body["message"])) return c.json({ error: "message is required." }, 400);
+    const entry = agentQueue.revise(run, body["message"].trim());
+    return entry === null ? c.json({ error: "This pull request already has a review queued or running." }, 409) : c.json(entry, 202);
+  });
+
   api.post("/agent/runs/:id/cancel", (c) =>
     agentQueue?.cancel(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Nothing to cancel." }, 404),
   );
@@ -195,7 +237,8 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     }
 
     return c.json({
-      run,
+      run: run === null ? null : { ...run, publishable: publishable(run) },
+      conversation: run === null ? [] : conversation(db, run),
       events: run === null ? [] : runEvents(db, run.id),
       comments: comments.map((comment) => {
         const anchor = anchors.get(comment.id);

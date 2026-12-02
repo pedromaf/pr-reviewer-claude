@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { AgentCheck } from "../../src/agent/check.ts";
-import { reviewCycle, type CycleDependencies } from "../../src/agent/cycle.ts";
+import { publishRun, reviewCycle, type CycleDependencies } from "../../src/agent/cycle.ts";
 import { AgentQueue } from "../../src/agent/queue.ts";
 import type { RunOptions, RunOutcome } from "../../src/agent/runner.ts";
-import { createRun, getRun, runComments, runEvents } from "../../src/agent/runs.ts";
+import { chooseComment, conversation, createRun, getRun, publishable, runComments, runEvents, updateRun } from "../../src/agent/runs.ts";
 import { writeAgentSettings } from "../../src/agent/settings.ts";
 import { setPolicy } from "../../src/rules/store.ts";
 import { openDatabase, type Database } from "../../src/db/database.ts";
@@ -356,5 +356,105 @@ describe("reviewCycle, a second review", () => {
     expect(context.replies).toEqual(["c1"]);
     expect(runComments(db, runId)).toMatchObject([{ inReplyTo: "c1", threadStatus: "still_open", status: "posted" }]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM review_comment").get()).toEqual({ n: 0 });
+  });
+});
+
+describe("publishing what waits for the person", () => {
+  const two = {
+    summary: "Two points.",
+    verdict: "approve",
+    reason: "",
+    comments: [
+      { ...blocking, blocking: false, body: "Soft point." },
+      { ...blocking, blocking: false, body: "Another soft point." },
+    ],
+  };
+  const keepBoth = { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }, { index: 1, outcome: "keep", body: null, reason: "" }] };
+
+  it("waits for a choice on every comment, then posts only the approved ones with the verdict the table gives", async () => {
+    const { db, runId, calls, dependencies } = setup({ review: two, verify: keepBoth });
+    await cycle(db, runId, dependencies);
+    expect(getRun(db, runId)?.status).toBe("needs_you");
+
+    const [first, second] = runComments(db, runId);
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/every comment/);
+
+    chooseComment(db, first!.id, "approved", "Soft point, reworded.");
+    chooseComment(db, second!.id, "rejected", null);
+    await publishRun(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:1:approved", "merge"]);
+    expect(runComments(db, runId).map((comment) => [comment.choice, comment.status, comment.body])).toEqual([
+      ["approved", "posted", "Soft point, reworded."],
+      ["rejected", "kept", "Another soft point."],
+    ]);
+    expect(getRun(db, runId)).toMatchObject({ status: "done", decision: "approve" });
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/cannot be published/);
+  });
+
+  it("asks for changes when an approved comment is blocking", async () => {
+    const { db, runId, calls, dependencies } = setup({ review: { ...two, verdict: "unclear", comments: [blocking] }, verify: { checks: [keepBoth.checks[0]] } });
+    await cycle(db, runId, dependencies);
+    const status = getRun(db, runId)?.status;
+    if (status === "needs_you") chooseComment(db, runComments(db, runId)[0]!.id, "approved", null);
+
+    await publishRun(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:1:changes_requested"]);
+  });
+
+  it("applies a good rehearsal as it stands, without leaving rehearsal", async () => {
+    const { db, runId, calls, dependencies } = setup({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
+    await cycle(db, runId, dependencies);
+    expect(calls).toEqual([]);
+
+    await publishRun(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:1:changes_requested"]);
+    expect(getRun(db, runId)?.appliedAt).not.toBeNull();
+  });
+
+  it("refuses to publish once the pull request moved", async () => {
+    const { db, runId, calls, dependencies } = setup({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+      freshHead: "fff999",
+    });
+    await cycle(db, runId, dependencies);
+
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/new commits/);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("talking the review over", () => {
+  it("revises from the same commit with the person's message, answers them, and never posts by itself", async () => {
+    const context = setup({
+      review: {
+        summary: "Revised.",
+        verdict: "approve",
+        reason: "",
+        comments: [],
+        threads: [],
+        reply_to_person: "Removed the soft point, as you said it is intended.",
+      },
+    });
+    const { db, repositoryId, dependencies } = context;
+    writeAgentSettings(db, { rehearsal: false }, NOW);
+    const parentId = createRun(db, repositoryId, 7, "review", false, NOW);
+    updateRun(db, parentId, { status: "needs_you", head: "abc123", decision: "needs_you", summary: "Before." });
+    const childId = createRun(db, repositoryId, 7, "review", false, NOW, { parentRunId: parentId, personNote: "That is intended." });
+
+    await cycle(db, childId, dependencies);
+
+    const child = getRun(db, childId)!;
+    expect(child).toMatchObject({ status: "done", decision: "approve", agentReply: "Removed the soft point, as you said it is intended.", appliedAt: null });
+    expect(context.calls).toEqual([]);
+    expect((context.prepared[0] as { extraFiles: Record<string, string> }).extraFiles["previous-answer.json"]).toContain("Before.");
+    expect(conversation(db, child)).toEqual([{ note: "That is intended.", reply: "Removed the soft point, as you said it is intended.", at: NOW }]);
+    expect(publishable(child)).toBe(true);
   });
 });

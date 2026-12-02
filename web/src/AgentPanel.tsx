@@ -1,8 +1,17 @@
+import { useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Button, Empty, Flex, List, Popconfirm, Tag, Tooltip, Typography } from "antd";
-import { CaretRightOutlined, StopOutlined } from "@ant-design/icons";
+import { Alert, App as AntApp, Button, Empty, Flex, Input, List, Popconfirm, Tag, Tooltip, Typography } from "antd";
+import {
+  CaretRightOutlined,
+  CheckOutlined,
+  CloseOutlined,
+  EditOutlined,
+  MessageOutlined,
+  SendOutlined,
+  StopOutlined,
+} from "@ant-design/icons";
 
-import type { AgentComment, AgentQueueSnapshot, AgentRun, PullRequestAgent, QueueEntry } from "./api.ts";
+import { api, type AgentComment, type AgentQueueSnapshot, type AgentRun, type PullRequestAgent, type QueueEntry } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { Snippet } from "./Snippet.tsx";
 
@@ -45,7 +54,7 @@ export function queueEntry(snapshot: AgentQueueSnapshot | null, repositoryId: nu
 }
 
 export function queuePosition(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): "running" | number | null {
-  return agentPosition(snapshot === null ? null : { run: null, events: [], comments: [], queue: snapshot }, repositoryId, number);
+  return agentPosition(snapshot === null ? null : { run: null, conversation: [], events: [], comments: [], queue: snapshot }, repositoryId, number);
 }
 
 export function RowAgent({
@@ -128,8 +137,11 @@ export function ReviewButton({
   return eligible ? button : <Tooltip title={t("agentNotEligible")}><span>{button}</span></Tooltip>;
 }
 
-export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement {
+export function AgentPanel({ agent, onChanged }: { agent: PullRequestAgent; onChanged: () => void }): ReactElement {
   const { t } = useTranslate();
+  const { message } = AntApp.useApp();
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
   const run = agent.run;
 
   if (run === null) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("agentNoRun")} />;
@@ -137,6 +149,26 @@ export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement
   const decision = run.decision === null ? null : DECISION[run.decision];
   const standing = agent.comments.filter((comment) => comment.status !== "dropped");
   const dropped = agent.comments.filter((comment) => comment.status === "dropped");
+  const deciding = run.publishable && run.status === "needs_you";
+  const applying = run.publishable && run.status === "done";
+  const approved = standing.filter((comment) => (deciding ? comment.choice === "approved" : comment.choice !== "rejected"));
+  const pending = deciding && standing.some((comment) => comment.choice === "pending");
+  const verdict =
+    approved.some((comment) => comment.blocking) || run.threads.some((thread) => thread.status === "still_open" && thread.blocking)
+      ? t("verdictRequestChanges")
+      : t("verdictApprove");
+
+  const act = async (work: () => Promise<unknown>): Promise<void> => {
+    setBusy(true);
+    try {
+      await work();
+      onChanged();
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <Flex vertical gap={12}>
@@ -147,7 +179,12 @@ export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement
         {run.rehearsal ? <Tag style={{ marginInlineEnd: 0 }}>{t("rehearsalTag")}</Tag> : null}
         {decision === null ? null : (
           <Tag color={decision.color} style={{ marginInlineEnd: 0 }}>
-            {t(run.rehearsal ? decision.rehearsal : decision.real)}
+            {t(run.rehearsal && run.appliedAt === null ? decision.rehearsal : decision.real)}
+          </Tag>
+        )}
+        {run.appliedAt === null ? null : (
+          <Tag color="green" style={{ marginInlineEnd: 0 }}>
+            {t("publishedAt", { at: new Date(run.appliedAt).toLocaleString() })}
           </Tag>
         )}
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -162,13 +199,88 @@ export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement
         </Typography.Text>
       </Flex>
 
+      {agent.conversation.length === 0 ? null : (
+        <Flex vertical gap={6}>
+          {agent.conversation.map((exchange, index) => (
+            <Flex key={index} vertical gap={2}>
+              <Typography.Text>
+                <Typography.Text strong>{t("you")}:</Typography.Text> {exchange.note}
+              </Typography.Text>
+              {exchange.reply === null ? null : (
+                <Typography.Text>
+                  <Typography.Text strong>{t("agentSection")}:</Typography.Text> {exchange.reply}
+                </Typography.Text>
+              )}
+            </Flex>
+          ))}
+        </Flex>
+      )}
+
       {run.error === null ? null : (
         <Alert type={run.status === "skipped" ? "info" : "error"} showIcon message={run.error} />
       )}
       {run.summary === null || run.summary === "" ? null : <Typography.Paragraph style={{ marginBottom: 0 }}>{run.summary}</Typography.Paragraph>}
 
-      {standing.length === 0 ? null : <CommentList title={t("agentComments")} comments={standing} />}
+      {standing.length === 0 ? null : (
+        <CommentList
+          title={t("agentComments")}
+          comments={standing}
+          choosing={deciding}
+          onChoose={(comment, choice, body) => void act(() => api.chooseComment(comment.id, choice, body))}
+        />
+      )}
       {dropped.length === 0 ? null : <CommentList title={t("agentDropped")} comments={dropped} muted />}
+
+      {deciding ? (
+        <Flex gap={8} align="center" wrap>
+          <Popconfirm
+            title={t("publishConfirm", { n: approved.length, verdict })}
+            disabled={pending}
+            onConfirm={() => void act(() => api.publishRun(run.id))}
+          >
+            <Button type="primary" icon={<SendOutlined />} disabled={pending} loading={busy}>
+              {t("publish")}
+            </Button>
+          </Popconfirm>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {pending ? t("choosePending") : t("publishPreview", { n: approved.length, verdict })}
+          </Typography.Text>
+        </Flex>
+      ) : null}
+
+      {applying ? (
+        <Popconfirm title={t("applyConfirm", { n: approved.length, verdict })} onConfirm={() => void act(() => api.publishRun(run.id))}>
+          <Button icon={<SendOutlined />} loading={busy} style={{ width: "fit-content" }}>
+            {t("applyReview")}
+          </Button>
+        </Popconfirm>
+      ) : null}
+
+      {deciding ? (
+        <Flex vertical gap={6}>
+          <Typography.Text strong>{t("talkToAgent")}</Typography.Text>
+          <Input.TextArea
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            autoSize={{ minRows: 2, maxRows: 8 }}
+            placeholder={t("talkPlaceholder")}
+          />
+          <Button
+            icon={<MessageOutlined />}
+            disabled={draft.trim() === ""}
+            loading={busy}
+            style={{ width: "fit-content" }}
+            onClick={() =>
+              void act(async () => {
+                await api.reviseRun(run.id, draft.trim());
+                setDraft("");
+              })
+            }
+          >
+            {t("send")}
+          </Button>
+        </Flex>
+      ) : null}
 
       {agent.events.length === 0 ? null : (
         <details>
@@ -189,8 +301,22 @@ export function AgentPanel({ agent }: { agent: PullRequestAgent }): ReactElement
   );
 }
 
-function CommentList({ title, comments, muted = false }: { title: string; comments: AgentComment[]; muted?: boolean }): ReactElement {
+function CommentList({
+  title,
+  comments,
+  muted = false,
+  choosing = false,
+  onChoose,
+}: {
+  title: string;
+  comments: AgentComment[];
+  muted?: boolean;
+  choosing?: boolean;
+  onChoose?: (comment: AgentComment, choice: AgentComment["choice"], body: string | null) => void;
+}): ReactElement {
   const { t } = useTranslate();
+  const [editing, setEditing] = useState<{ id: number; text: string } | null>(null);
+
   return (
     <Flex vertical gap={4}>
       <Typography.Text strong>{title}</Typography.Text>
@@ -200,7 +326,7 @@ function CommentList({ title, comments, muted = false }: { title: string; commen
         dataSource={comments}
         renderItem={(comment) => (
           <List.Item>
-            <Flex vertical gap={4} style={{ width: "100%", opacity: muted ? 0.7 : 1 }}>
+            <Flex vertical gap={4} style={{ width: "100%", opacity: muted || comment.choice === "rejected" ? 0.6 : 1 }}>
               <Flex gap={6} align="center" wrap>
                 <Typography.Text style={{ fontFamily: comment.inReplyTo === null ? "monospace" : undefined, fontSize: 12 }}>
                   {comment.inReplyTo !== null
@@ -218,13 +344,63 @@ function CommentList({ title, comments, muted = false }: { title: string; commen
                 <Tag color={COMMENT[comment.status].color} style={{ marginInlineEnd: 0 }}>
                   {t(COMMENT[comment.status].label)}
                 </Tag>
+                {choosing && onChoose !== undefined ? (
+                  <Flex gap={4} style={{ marginInlineStart: "auto" }}>
+                    <Button
+                      size="small"
+                      type={comment.choice === "approved" ? "primary" : "default"}
+                      icon={<CheckOutlined />}
+                      onClick={() => onChoose(comment, comment.choice === "approved" ? "pending" : "approved", null)}
+                    >
+                      {t("approveComment")}
+                    </Button>
+                    <Button
+                      size="small"
+                      danger={comment.choice === "rejected"}
+                      type={comment.choice === "rejected" ? "primary" : "default"}
+                      icon={<CloseOutlined />}
+                      onClick={() => onChoose(comment, comment.choice === "rejected" ? "pending" : "rejected", null)}
+                    >
+                      {t("rejectComment")}
+                    </Button>
+                    <Button size="small" icon={<EditOutlined />} onClick={() => setEditing({ id: comment.id, text: comment.body })}>
+                      {t("edit")}
+                    </Button>
+                  </Flex>
+                ) : null}
               </Flex>
               {comment.snippet === null ? null : (
                 <div style={{ border: "1px solid var(--ant-color-border-secondary)", borderRadius: 6, overflow: "hidden" }}>
                   <Snippet lines={comment.snippet} />
                 </div>
               )}
-              <Typography.Text style={{ whiteSpace: "pre-wrap" }}>{comment.body}</Typography.Text>
+              {editing?.id === comment.id ? (
+                <Flex vertical gap={6}>
+                  <Input.TextArea
+                    value={editing.text}
+                    onChange={(event) => setEditing({ id: comment.id, text: event.target.value })}
+                    autoSize={{ minRows: 3, maxRows: 12 }}
+                  />
+                  <Flex gap={6}>
+                    <Button
+                      size="small"
+                      type="primary"
+                      disabled={editing.text.trim() === ""}
+                      onClick={() => {
+                        onChoose?.(comment, comment.choice === "pending" ? "approved" : comment.choice, editing.text.trim());
+                        setEditing(null);
+                      }}
+                    >
+                      {t("save")}
+                    </Button>
+                    <Button size="small" onClick={() => setEditing(null)}>
+                      {t("cancel")}
+                    </Button>
+                  </Flex>
+                </Flex>
+              ) : (
+                <Typography.Text style={{ whiteSpace: "pre-wrap" }}>{comment.body}</Typography.Text>
+              )}
               {comment.note === null ? null : (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   {comment.note}

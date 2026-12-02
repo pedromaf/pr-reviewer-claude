@@ -24,6 +24,7 @@ export type WorkspaceInput = {
   pullRequest: Record<string, unknown>;
   previous: PreviousReview | null;
   others: Thread[];
+  extraFiles?: Record<string, string>;
 };
 
 export type Workspace = {
@@ -64,6 +65,7 @@ export async function prepareWorkspace(input: WorkspaceInput): Promise<Workspace
   await writeFile(join(context, CONTEXT_FILES.pullRequest), JSON.stringify(input.pullRequest, null, 2));
   await writeFile(join(context, CONTEXT_FILES.diff), capped(diff));
   await writeFile(join(context, CONTEXT_FILES.others), JSON.stringify(input.others, null, 2));
+  for (const [name, content] of Object.entries(input.extraFiles ?? {})) await writeFile(join(context, name), content);
 
   if (input.previous !== null) {
     await writeFile(join(context, CONTEXT_FILES.previous), JSON.stringify(input.previous, null, 2));

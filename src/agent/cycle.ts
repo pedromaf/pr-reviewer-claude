@@ -15,7 +15,15 @@ import { cleanEnvironment } from "./binary.ts";
 import { checkAgent } from "./check.ts";
 import { buildArguments } from "./invocation.ts";
 import { effortFor, readCatalog, readiness } from "./models.ts";
-import { reviewInstructions, reviewPrompt, VERIFY_INSTRUCTIONS, verifyPrompt } from "./prompts.ts";
+import {
+  PREVIOUS_ANSWER_FILE,
+  REVISION_RULES,
+  reviewInstructions,
+  reviewPrompt,
+  revisionPrompt,
+  VERIFY_INSTRUCTIONS,
+  verifyPrompt,
+} from "./prompts.ts";
 import {
   anchorProblem,
   decide,
@@ -23,14 +31,29 @@ import {
   judge,
   missingReplies,
   onlyKnownThreads,
+  publishDecision,
   readChecks,
   readReview,
+  readRevision,
+  REVISION_SCHEMA,
   REVIEW_SCHEMA,
   VERIFY_SCHEMA,
   type Mode,
 } from "./review.ts";
 import { runAgent, type RunOptions, type RunOutcome } from "./runner.ts";
-import { addRunEvent, getRun, markComment, runComments, saveComments, updateRun, type Pass, type RunStatus } from "./runs.ts";
+import {
+  addRunEvent,
+  getRun,
+  markComment,
+  publishable,
+  runComments,
+  saveComments,
+  updateRun,
+  type Pass,
+  type RunComment,
+  type RunRow,
+  type RunStatus,
+} from "./runs.ts";
 import { readAgentSettings } from "./settings.ts";
 import type { AgentEvent } from "./stream.ts";
 import { answeredByOthers, buildThreads } from "./threads.ts";
@@ -110,8 +133,13 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     const merge = await (dependencies.merge ?? checkMerge)(mirror, `refs/heads/${item.targetBranch}`, head);
     if (merge.conflict === "conflict") throw new Stop("skipped", "it conflicts with its target branch");
 
-    const mode: Mode = item.myVerdict === "changes_requested" ? "rereview" : "review";
-    updateRun(db, runId, { head, mode });
+    const parent = run.parentRunId === null ? null : getRun(db, run.parentRunId);
+    if (run.parentRunId !== null && (parent === null || parent.head === null)) throw new Stop("failed", "the review being revised is gone");
+    const mode: Mode = parent?.mode ?? (item.myVerdict === "changes_requested" ? "rereview" : "review");
+    const reviewed = parent === null ? head : await (dependencies.head ?? resolveRef)(mirror, parent.head!);
+    if (reviewed === null) throw new Stop("failed", "the commit of the review being revised is gone from the mirror");
+    if (parent !== null && !sameCommit(reviewed, head)) note("prepare", "head_moved", "the pull request changed since that review; publishing will refuse");
+    updateRun(db, runId, { head: reviewed, mode });
     note("prepare", "checkout", head.slice(0, 12));
 
     const threads = buildThreads(detail.comments, connection.identityRef, detail.pullRequest.author.ref);
@@ -122,7 +150,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       connectionId: connection.id,
       repository: item.repository,
       mirror,
-      head,
+      head: reviewed,
       targetBranch: item.targetBranch,
       runId,
       pullRequest: {
@@ -134,6 +162,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       },
       previous,
       others: threads.others,
+      extraFiles: parent === null ? {} : { [PREVIOUS_ANSWER_FILE]: JSON.stringify(previousAnswer(db, parent), null, 2) },
     });
     const space = workspace;
 
@@ -174,9 +203,16 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       }
     };
 
-    const read = readReview(
-      await invoke("review", REVIEW_SCHEMA, reviewInstructions(mode, instructionsFor(db, item.repositoryId)), reviewPrompt(mode)),
-    );
+    const instructions = reviewInstructions(mode, instructionsFor(db, item.repositoryId));
+    let read;
+    let reply: string | null = null;
+    if (parent === null) {
+      read = readReview(await invoke("review", REVIEW_SCHEMA, instructions, reviewPrompt(mode)));
+    } else {
+      const revised = readRevision(await invoke("review", REVISION_SCHEMA, `${instructions}\n${REVISION_RULES}`, revisionPrompt(run.personNote ?? "")));
+      read = revised?.answer ?? null;
+      reply = revised?.reply ?? null;
+    }
     if (read === null) throw new Stop("failed", "the review answer could not be read");
     const answer = onlyKnownThreads(read, new Set(mode === "rereview" ? threads.mine.map((thread) => thread.id) : []));
 
@@ -195,7 +231,10 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     saveComments(db, runId, judged);
     note("decide", decision, `${judged.filter((comment) => comment.status !== "dropped").length} of ${judged.length} comments stand`);
 
-    if (!run.rehearsal && decision !== "needs_you") {
+    updateRun(db, runId, { threads: answer.threads, agentReply: reply });
+
+    if (!run.rehearsal && parent === null && decision !== "needs_you") {
+      const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
       await act({
         db,
         runId,
@@ -204,11 +243,13 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         note,
         item,
         identityRef: connection.identityRef,
-        mirror: { path: mirror, refresh: () => (dependencies.mirror ?? ensureMirror)(dependencies.dataDir, { connectionId: connection.id, repository: item.repository }, provider.cloneUrl(item.repository), { env: basicAuthEnv(credentials.username, credentials.token) }) },
+        mirror: { refresh: () => (dependencies.mirror ?? ensureMirror)(dependencies.dataDir, { connectionId: connection.id, repository: item.repository }, provider.cloneUrl(item.repository), { env: basicAuthEnv(credentials.username, credentials.token) }) },
         head,
         decision,
         summary: answer.summary,
+        toPost: decision === "approve" ? standing.filter((comment) => comment.inReplyTo !== null) : standing,
       });
+      updateRun(db, runId, { appliedAt: now() });
     }
 
     updateRun(db, runId, {
@@ -236,22 +277,22 @@ type Action = {
   note: (pass: Pass, kind: string, detail?: string | null) => void;
   item: QueueItem;
   identityRef: string;
-  mirror: { path: string; refresh: () => Promise<string> };
+  mirror: { refresh: () => Promise<string> };
   head: string;
   decision: "request_changes" | "approve";
   summary: string;
+  toPost: RunComment[];
 };
 
 async function act(action: Action): Promise<void> {
-  const { db, runId, provider, note, item, head, decision } = action;
+  const { db, provider, note, item, head, decision } = action;
   const at = (): string => new Date().toISOString();
 
   const fresh = await provider.getPullRequest(item.repository, item.number);
   if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "the pull request closed during the review; nothing was posted");
   if (!sameCommit(fresh.head, head)) throw new Stop("stale", "new commits arrived during the review; nothing was posted");
 
-  const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
-  const toPost = decision === "approve" ? standing.filter((comment) => comment.inReplyTo !== null) : standing;
+  const toPost = action.toPost;
   const verdict = decision === "approve" ? "approved" : "changes_requested";
   const result = await provider.submitReview(item.repository, item.number, {
     head,
@@ -311,6 +352,94 @@ async function mergeIfAllowed(action: Action): Promise<void> {
   }
   writeEvent(db, item.repositoryId, item.number, "merged", new Date().toISOString(), "by the agent");
   note("decide", "merged");
+}
+
+function previousAnswer(db: Database, parent: RunRow): Record<string, unknown> {
+  const comments = runComments(db, parent.id);
+  return {
+    summary: parent.summary,
+    decision: parent.decision,
+    reason: parent.reason,
+    comments: comments
+      .filter((comment) => comment.inReplyTo === null)
+      .map((comment) => ({
+        path: comment.path,
+        line: comment.line,
+        body: comment.body,
+        blocking: comment.blocking,
+        evidence: comment.evidence,
+        dropped: comment.status === "dropped" ? comment.note ?? true : false,
+      })),
+    threads: parent.threads.map((thread) => ({
+      ...thread,
+      reply: comments.find((comment) => comment.inReplyTo === thread.id)?.body ?? thread.reply,
+    })),
+  };
+}
+
+export class PublishError extends Error {
+  readonly status: 404 | 409 | 502;
+  constructor(status: 404 | 409 | 502, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export async function publishRun(db: Database, runId: number, dependencies: CycleDependencies): Promise<void> {
+  const run = getRun(db, runId);
+  if (run === null) throw new PublishError(404, "Unknown review.");
+  if (!publishable(run)) throw new PublishError(409, "This review cannot be published.");
+
+  const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
+  if (run.status === "needs_you" && standing.some((comment) => comment.choice === "pending")) {
+    throw new PublishError(409, "Approve or reject every comment first.");
+  }
+  const approved = standing.filter((comment) => comment.choice !== "rejected");
+  const decision = publishDecision(approved, run.threads);
+
+  const item = listQueue(db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
+  if (item === undefined) throw new PublishError(409, "The pull request is no longer open.");
+  const connection = listConnections(db).find((candidate) => candidate.id === item.connectionId);
+  const token = getConnectionToken(db, item.connectionId);
+  if (connection === undefined || token === null) throw new PublishError(404, "Unknown connection.");
+  const provider = (dependencies.providerFactory ?? createProvider)(connection, token);
+  const credentials = provider.gitCredentials();
+  const note = (pass: Pass, kind: string, detail: string | null = null): void => {
+    addRunEvent(db, runId, pass, kind, detail, new Date().toISOString());
+    dependencies.onChange?.();
+  };
+
+  try {
+    await act({
+      db,
+      runId,
+      provider,
+      dependencies,
+      note,
+      item,
+      identityRef: connection.identityRef,
+      mirror: {
+        refresh: () =>
+          (dependencies.mirror ?? ensureMirror)(
+            dependencies.dataDir,
+            { connectionId: connection.id, repository: item.repository },
+            provider.cloneUrl(item.repository),
+            { env: basicAuthEnv(credentials.username, credentials.token) },
+          ),
+      },
+      head: run.head!,
+      decision,
+      summary: run.summary ?? "",
+      toPost: approved,
+    });
+  } catch (error) {
+    if (error instanceof Stop) throw new PublishError(409, error.message);
+    throw new PublishError(502, error instanceof Error ? error.message : String(error));
+  } finally {
+    dependencies.onChange?.();
+  }
+  updateRun(db, runId, { appliedAt: new Date().toISOString(), status: "done", decision });
+  note("decide", "published", decision);
 }
 
 function relative(target: string, root: string): string {

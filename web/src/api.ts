@@ -287,6 +287,12 @@ export type AgentRun = {
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
+  parentRunId: number | null;
+  personNote: string | null;
+  agentReply: string | null;
+  threads: { id: string; status: "fixed" | "author_right" | "still_open"; blocking: boolean; reply: string | null }[];
+  appliedAt: string | null;
+  publishable: boolean;
 };
 
 export type AgentRunEvent = { seq: number; at: string; pass: "prepare" | "review" | "verify" | "decide"; kind: string; detail: string | null };
@@ -303,10 +309,12 @@ export type AgentComment = {
   snippet: SnippetLine[] | null;
   inReplyTo: string | null;
   threadStatus: "fixed" | "author_right" | "still_open" | null;
+  choice: "pending" | "approved" | "rejected";
 };
 
 export type PullRequestAgent = {
   run: AgentRun | null;
+  conversation: { note: string; reply: string | null; at: string }[];
   events: AgentRunEvent[];
   comments: AgentComment[];
   queue: AgentQueueSnapshot;
@@ -385,6 +393,14 @@ export const api = {
   agentQueue: () => request<AgentQueueSnapshot>("/agent/queue"),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
+  chooseComment: (id: number, choice: "pending" | "approved" | "rejected", body: string | null) =>
+    request<unknown>(`/agent/comments/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body === null ? { choice } : { choice, body }),
+    }),
+  publishRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/publish`, { method: "POST" }),
+  reviseRun: (runId: number, message: string) =>
+    request<unknown>(`/agent/runs/${runId}/revise`, { method: "POST", body: JSON.stringify({ message }) }),
   cancelRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/cancel`, { method: "POST" }),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {

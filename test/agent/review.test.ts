@@ -8,8 +8,10 @@ import {
   judge,
   missingReplies,
   onlyKnownThreads,
+  publishDecision,
   readChecks,
   readReview,
+  readRevision,
   type DraftComment,
   type ReviewAnswer,
 } from "../../src/agent/review.ts";
@@ -252,5 +254,21 @@ describe("buildThreads", () => {
     ]);
     expect(threads.others.map((thread) => thread.id)).toEqual(["4"]);
     expect([...answeredByOthers(threads.mine)]).toEqual(["1"]);
+  });
+});
+
+describe("publishDecision", () => {
+  it("asks for changes when an approved comment or an open thread is blocking, and approves otherwise", () => {
+    expect(publishDecision([{ blocking: false }], [])).toBe("approve");
+    expect(publishDecision([{ blocking: true }], [])).toBe("request_changes");
+    expect(publishDecision([], [{ id: "1", status: "still_open", blocking: true, reply: null }])).toBe("request_changes");
+    expect(publishDecision([], [{ id: "1", status: "still_open", blocking: false, reply: null }])).toBe("approve");
+  });
+});
+
+describe("readRevision", () => {
+  it("reads the revised review and the answer to the person", () => {
+    expect(readRevision({ verdict: "approve", comments: [], threads: [], reply_to_person: " Done. " })).toMatchObject({ reply: "Done." });
+    expect(readRevision({ verdict: "nope" })).toBeNull();
   });
 });
