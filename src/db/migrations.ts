@@ -266,4 +266,21 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE agent_run ADD COLUMN outputs TEXT;
     `,
   },
+  {
+    name: "0010-notifications",
+    sql: `
+      CREATE TABLE notification (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        kind            TEXT    NOT NULL CHECK (kind IN ('needs_you', 'queue_done', 'to_review')),
+        repository_id   INTEGER REFERENCES repository(id) ON DELETE CASCADE,
+        number          INTEGER,
+        label           TEXT,
+        detail          TEXT,
+        created_at      TEXT    NOT NULL,
+        read_at         TEXT
+      );
+
+      CREATE INDEX notification_unread ON notification (read_at, kind, repository_id, number);
+    `,
+  },
 ];

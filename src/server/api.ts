@@ -4,6 +4,7 @@ import { streamSSE } from "hono/streaming";
 import { checkAgent } from "../agent/check.ts";
 import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
 import type { AgentQueue } from "../agent/queue.ts";
+import { UI_LOCALE_KEY, type Notifications } from "../service/notifications.ts";
 import { publishRun, PublishError } from "../agent/cycle.ts";
 import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
@@ -24,6 +25,7 @@ import {
   setConnectionIdentity,
   setConnectionToken,
   setRepositoryActive,
+  setSetting,
 } from "../db/store.ts";
 import { exists as mirrorExists, mirrorPath, pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
 import { anchorKey, loadSnippets, type Anchor, type SnippetLine } from "../git/snippet.ts";
@@ -62,10 +64,11 @@ export type ApiDependencies = {
   agentCheck?: typeof checkAgent;
   agentModels?: (binary: string) => Promise<ModelInfo[]>;
   agentQueue?: AgentQueue;
+  notifications?: Notifications;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -158,6 +161,25 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
   api.get("/agent/check", async (c) => {
     const [check, catalog] = await Promise.all([(agentCheck ?? checkAgent)(readAgentSettings(db).binary), refreshModels()]);
     return c.json({ ...check, agent: agentView(catalog) });
+  });
+
+  api.get("/notifications", (c) => c.json({ items: notifications?.list() ?? [], unread: notifications?.unread() ?? 0 }));
+
+  api.post("/notifications/:id/read", (c) => {
+    notifications?.read(Number(c.req.param("id")));
+    return c.json({ ok: true });
+  });
+
+  api.post("/notifications/read-all", (c) => {
+    notifications?.readAll();
+    return c.json({ ok: true });
+  });
+
+  api.put("/ui-locale", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (body["locale"] !== "en" && body["locale"] !== "pt-BR") return c.json({ error: "locale must be en or pt-BR." }, 400);
+    setSetting(db, UI_LOCALE_KEY, body["locale"], new Date().toISOString());
+    return c.json({ ok: true });
   });
 
   api.get("/agent/queue", (c) => c.json(agentQueue?.snapshot() ?? { running: null, queued: [], paused: [] }));
@@ -318,10 +340,15 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
         agentQueue?.onChange((snapshot) => {
           if (open) void stream.writeSSE({ event: "agent", data: JSON.stringify(snapshot) });
         }) ?? (() => undefined);
+      const unsubscribeNotifications =
+        notifications?.onChange((unread) => {
+          if (open) void stream.writeSSE({ event: "notifications", data: JSON.stringify({ unread }) });
+        }) ?? (() => undefined);
       stream.onAbort(() => {
         open = false;
         unsubscribe();
         unsubscribeAgent();
+        unsubscribeNotifications();
         openStreams--;
         if (openStreams === 0) poller.setFocus(null);
       });

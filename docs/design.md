@@ -532,6 +532,40 @@ stale. The poller announces both the start and the end of a round over SSE, and
 it stays busy across a follow-up run so the overlay does not flicker between
 the two. The client reloads only when a round ends.
 
+## Notifications
+
+Three things are worth interrupting for: the agent stopped and **needs me**, the
+agent's **queue is done** (with a count of what came out of it), and a pull
+request that is **waiting for my review** because it is new or got a commit
+after my review. Each one lands in the `notification` table, shows up under the
+bell in the header, and also raises a system notification, since the app keeps
+running with the tab closed.
+
+**The other repositories get a light check.** Refreshing only the repository in
+focus (above) would hide new pull requests everywhere else, which is half the
+point of being told. So each poller beat also runs the provider listing — and
+nothing else, no mirror fetch, no merge check — on every other active
+repository, plus once shortly after start. The cost is one listing per
+repository. A pull request found this way may turn out to be in conflict once
+its repository is refreshed for real; a notice for it is accepted.
+
+**A first load is silent.** When a repository is synced for the first time every
+open pull request looks new, and announcing them all would bury the notices that
+matter. A sync in which everything open was just discovered, with more than one
+open, announces nothing.
+
+**No repeats while unread.** A notice per pull request and kind stays until it is
+read; the same event again adds nothing. Once read, the next one is announced.
+"Queue done" is the exception, since each drain is its own event.
+
+**Only Windows gets a system notification for now.** The toast goes through
+PowerShell and `Windows.UI.Notifications`, with no native dependency, and a click
+opens `http://127.0.0.1:<port>/?pr=<repository>:<number>` (or `?view=agent`);
+the page reads that once and clears it from the address bar. On other systems
+the notifier does nothing and only the bell shows. The toast is written by the
+server, which has no browser locale, so the page reports the chosen UI language
+to `PUT /ui-locale` and the server uses it.
+
 ## Platform notes
 
 **`node:sqlite` is a prefix-only builtin.** It appears in `builtinModules` as

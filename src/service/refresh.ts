@@ -20,6 +20,7 @@ export type RefreshOptions = {
   dataDir: string;
   now?: () => string;
   repositoryIds?: number[];
+  light?: boolean;
 };
 
 export async function refreshAll(db: Database, options: RefreshOptions): Promise<RefreshOutcome[]> {
@@ -42,13 +43,22 @@ export async function refreshAll(db: Database, options: RefreshOptions): Promise
 
     try {
       const provider = createProvider(connection, token);
-      outcomes.push(await refreshRepository(db, provider, repository, options.dataDir, now));
+      outcomes.push(
+        options.light === true
+          ? await lightRefresh(db, provider, repository, now)
+          : await refreshRepository(db, provider, repository, options.dataDir, now),
+      );
     } catch (error) {
       outcomes.push(failure(repository, message(error)));
     }
   }
 
   return outcomes;
+}
+
+export async function lightRefresh(db: Database, provider: Provider, repository: RepositoryRow, now: () => string): Promise<RefreshOutcome> {
+  const sync = await syncRepository(db, provider, { id: repository.id, name: repository.name }, now());
+  return { repository: repository.name, repositoryId: repository.id, sync, checked: 0, error: null };
 }
 
 export async function refreshRepository(
