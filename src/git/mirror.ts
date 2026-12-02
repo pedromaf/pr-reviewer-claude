@@ -83,6 +83,14 @@ export async function commitDate(path: string, ref: string): Promise<string | nu
   return value === "" ? null : value;
 }
 
+export async function authoredDate(path: string, head: string, target: string): Promise<string | null> {
+  const result = await runGit(["log", "-1", "--no-merges", "--format=%cI", head, `^${target}`, "--"], { cwd: path });
+  if (result.code !== 0) return null;
+
+  const value = result.stdout.trim();
+  return value === "" ? null : value;
+}
+
 export async function resolveRef(path: string, ref: string): Promise<string | null> {
   const result = await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: path });
   if (result.code !== 0) return null;
