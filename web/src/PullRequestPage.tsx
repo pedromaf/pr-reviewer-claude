@@ -55,7 +55,6 @@ const GATE_REASON: Record<GateReason, MessageKey> = {
   needs_approvals: "gateNeedsApprovals",
   sync_off: "gateSyncOff",
   draft_left_alone: "gateDraftLeftAlone",
-  own_branch: "gateOwnBranch",
   conflict_is_authors: "gateConflictIsAuthors",
   other_target: "gateOtherTarget",
   up_to_date: "gateUpToDate",

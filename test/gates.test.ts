@@ -94,8 +94,9 @@ describe("verdicts", () => {
 });
 
 describe("sync with base", () => {
-  it("is refused on my own branch, which may hold work that was never pushed", () => {
-    expect(gateFor("sync_with_base", input({ state: "mine" })).allowed).toBe(false);
+  it("is allowed on my own pull request when it merges cleanly", () => {
+    expect(gateFor("sync_with_base", input({ state: "mine" })).allowed).toBe(true);
+    expect(gateFor("sync_with_base", input({ state: "mine", conflict: "conflict" })).allowed).toBe(false);
   });
 
   it("is refused on a conflict, because resolving one belongs to the author", () => {
