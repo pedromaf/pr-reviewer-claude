@@ -255,6 +255,12 @@ The catalogue:
 reviewed, and a conflicted branch is never merged or synced. Those are
 invariants of the product, not preferences.
 
+**Drafts stay out of the list.** A draft is not ready for anyone, mine
+included, so the list leaves it out altogether; it is still synced and
+classified, so it shows up the moment it is marked ready. A pull request still
+short of the reviewers its repository asks for stays in "awaiting review", and
+says who already looked at it.
+
 `ensurePolicies` writes the initial value of every catalogue key for every
 repository, when a repository is added and at startup — so a key added to the
 catalogue later reaches existing repositories without a migration, and the

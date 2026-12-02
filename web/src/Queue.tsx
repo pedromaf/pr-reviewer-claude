@@ -13,7 +13,6 @@ const ORDER: QueueState[] = [
   "mine",
   "awaiting_author",
   "blocked_conflict",
-  "blocked_draft",
   "other_reviewer",
   "stacked",
 ];
@@ -75,6 +74,7 @@ const RULE_LABEL: Record<string, MessageKey> = {
   approved_and_clean: "ruleApprovedAndClean",
   reviewer_limit: "ruleOneReviewer",
   unreviewed: "ruleUnreviewed",
+  more_reviewers_needed: "ruleMoreReviewers",
   my_pull_request_changes_requested: "ruleMyChangesRequested",
   my_pull_request_conflict: "ruleMyConflict",
   my_pull_request_changes_sent: "ruleMyChangesSent",

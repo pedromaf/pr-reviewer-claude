@@ -89,6 +89,15 @@ export function classify(input: ClassifyInput): Classification {
     };
   }
 
+  if (others.length > 0) {
+    return {
+      state: "awaiting_review",
+      waitingOn: "me",
+      rule: "more_reviewers_needed",
+      detail: { reviewer: others.map((reviewer) => reviewer.name ?? reviewer.userRef).join(", "), needed: String(limit) },
+    };
+  }
+
   return { state: "awaiting_review", waitingOn: "me", rule: "unreviewed", detail: null };
 }
 

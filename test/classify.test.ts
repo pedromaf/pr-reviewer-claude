@@ -275,7 +275,11 @@ describe("classify", () => {
     const two = [...one, { userRef: "r2", name: "Second", verdict: "changes_requested" as const, participatedAt: null }];
     const pair = { ...STRICT, maxReviewers: 2 };
 
-    expect(classify(input({ reviewers: one, policies: pair })).state).toBe("awaiting_review");
+    expect(classify(input({ reviewers: one, policies: pair }))).toMatchObject({
+      state: "awaiting_review",
+      rule: "more_reviewers_needed",
+      detail: { reviewer: "First", needed: "2" },
+    });
     expect(classify(input({ reviewers: two, policies: pair }))).toMatchObject({
       state: "other_reviewer",
       detail: { reviewer: "First, Second" },

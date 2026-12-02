@@ -320,7 +320,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     });
   });
 
-  api.get("/queue", (c) => c.json({ items: listQueue(db), status: poller.status }));
+  api.get("/queue", (c) => c.json({ items: listQueue(db).filter((item) => !item.draft), status: poller.status }));
 
   api.get("/events", (c) => {
     const limit = Number.parseInt(c.req.query("limit") ?? "100", 10);
