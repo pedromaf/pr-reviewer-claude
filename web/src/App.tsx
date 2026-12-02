@@ -112,7 +112,7 @@ function Shell(): ReactElement {
   const [opened, setOpened] = useState<{ repositoryId: number; number: number } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [items, setItems] = useState<QueueItem[]>([]);
-  const [events, setEvents] = useState<ActivityEvent[]>([]);
+  const [activityTick, setActivityTick] = useState(0);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [selected, setSelected] = useState<number | undefined>();
   const [status, setStatus] = useState<PollerStatus | null>(null);
@@ -159,13 +159,9 @@ function Shell(): ReactElement {
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const [queue, activity, repos] = await Promise.all([
-        api.queue(),
-        api.events(),
-        api.repositories(),
-      ]);
+      const [queue, repos] = await Promise.all([api.queue(), api.repositories()]);
       setItems(queue.items);
-      setEvents(activity.events);
+      setActivityTick((tick) => tick + 1);
       setRepositories(repos.repositories);
       setStatus(queue.status);
       setError(queue.status.lastError);
@@ -515,7 +511,7 @@ function Shell(): ReactElement {
           ) : view === "notices" ? (
             <Notices items={items} />
           ) : view === "activity" ? (
-            <Activity events={events} />
+            <Activity tick={activityTick} />
           ) : view === "rules" ? (
             <Rules onChanged={() => void load()} />
           ) : (
@@ -559,17 +555,38 @@ function AgentIndicator({
   );
 }
 
-function Activity({ events }: { events: ActivityEvent[] }): ReactElement {
-  const { t } = useTranslate();
+const ACTIVITY_PAGE = 25;
 
-  if (events.length === 0) return <Empty description={t("emptyActivity")} />;
+function Activity({ tick }: { tick: number }): ReactElement {
+  const { t } = useTranslate();
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ events: ActivityEvent[]; total: number } | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    void api
+      .events(ACTIVITY_PAGE, (page - 1) * ACTIVITY_PAGE)
+      .then((loaded) => {
+        if (!current) return;
+        const last = Math.max(1, Math.ceil(loaded.total / ACTIVITY_PAGE));
+        if (page > last) setPage(last);
+        else setData(loaded);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [page, tick]);
+
+  if (data !== null && data.total === 0) return <Empty description={t("emptyActivity")} />;
 
   return (
     <Table<ActivityEvent>
       rowKey="id"
-      dataSource={events}
+      loading={data === null}
+      dataSource={data?.events ?? []}
       size="small"
-      pagination={{ pageSize: 25, showSizeChanger: false }}
+      pagination={{ current: page, pageSize: ACTIVITY_PAGE, total: data?.total ?? 0, showSizeChanger: false, onChange: setPage }}
       columns={[
         {
           title: t("columnWhen"),
