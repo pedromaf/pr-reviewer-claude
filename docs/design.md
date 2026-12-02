@@ -516,6 +516,14 @@ Focus is a single value on the server. With one person using the app that is
 the point; two tabs on different repositories would steal it from each other,
 which is accepted.
 
+**What the app did itself is written at once, not left to the next sync.** A
+verdict also goes into my row of `pr_reviewer` (which wins over `review` when the
+queue is read), and a merge marks the pull request merged locally; the next sync
+prunes it as usual. Before this, "Review all" left reviewed and merged pull
+requests under "To review" until the timer came round, because only the manual
+actions asked for a refresh. The page also reloads the list whenever the agent's
+running item changes, rather than only when a sync ends.
+
 **The interval is a setting, 5 minutes by default**, stored in the `setting` table and
 changeable from the screen without a restart. It is bounded to 15 s – 1 h: each
 round costs one listing per repository plus one call per pull request that left

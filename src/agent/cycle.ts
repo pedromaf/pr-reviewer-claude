@@ -5,7 +5,7 @@ import { getConnectionToken, listConnections, listQueue, type QueueItem } from "
 import { sameCommit } from "../git/commit.ts";
 import { ProviderError, type Provider } from "../providers/types.ts";
 import { countApprovals } from "../queue/gates.ts";
-import { recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
+import { recordMerged, recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
 import { ensureMirror, resolveRef } from "../git/mirror.ts";
@@ -373,7 +373,9 @@ async function mergeIfAllowed(action: Action): Promise<void> {
     if (error instanceof ProviderError && error.status < 500) return held(`the provider refused: ${error.message}`);
     throw error;
   }
-  writeEvent(db, item.repositoryId, item.number, "merged", new Date().toISOString(), "by the agent");
+  const mergedAt = new Date().toISOString();
+  recordMerged(db, item.repositoryId, item.number, mergedAt);
+  writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, "by the agent");
   note("decide", "merged");
 }
 

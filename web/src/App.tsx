@@ -179,8 +179,13 @@ function Shell(): ReactElement {
     void api.agentQueue().then(setAgentQueue).catch(() => undefined);
     loadNotices();
     source.addEventListener("notifications", () => loadNotices());
+    let runningRunId: number | null = null;
     source.addEventListener("agent", (event) => {
-      setAgentQueue(JSON.parse(event.data) as AgentQueueSnapshot);
+      const snapshot = JSON.parse(event.data) as AgentQueueSnapshot;
+      const current = snapshot.running?.runId ?? null;
+      if (runningRunId !== null && runningRunId !== current) void load();
+      runningRunId = current;
+      setAgentQueue(snapshot);
       setAgentTick((tick) => tick + 1);
     });
     source.addEventListener("queue", (event) => {
