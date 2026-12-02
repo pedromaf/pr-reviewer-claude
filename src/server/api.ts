@@ -175,6 +175,11 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return c.json({ ok: true });
   });
 
+  api.delete("/notifications", (c) => {
+    notifications?.clear();
+    return c.json({ ok: true });
+  });
+
   api.put("/ui-locale", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
     if (body["locale"] !== "en" && body["locale"] !== "pt-BR") return c.json({ error: "locale must be en or pt-BR." }, 400);
