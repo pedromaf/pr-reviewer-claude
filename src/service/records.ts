@@ -18,6 +18,26 @@ export function recordReview(
        head_source = 'author',
        my_verdict = excluded.my_verdict`,
   ).run(repositoryId, number, now, head, verdict);
+
+  db.prepare(
+    `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at)
+     SELECT p.repository_id, p.number, c.identity_ref, c.identity_name, ?, ?
+       FROM pull_request p
+       JOIN repository r ON r.id = p.repository_id
+       JOIN connection c ON c.id = r.connection_id
+      WHERE p.repository_id = ? AND p.number = ?
+     ON CONFLICT (repository_id, number, user_ref) DO UPDATE SET
+       verdict = excluded.verdict,
+       updated_at = excluded.updated_at`,
+  ).run(verdict, now, repositoryId, number);
+}
+
+export function recordMerged(db: Database, repositoryId: number, number: number, now: string): void {
+  db.prepare("UPDATE pull_request SET state = 'merged', seen_at = ? WHERE repository_id = ? AND number = ?").run(
+    now,
+    repositoryId,
+    number,
+  );
 }
 
 export function markHeadFromSync(db: Database, repositoryId: number, number: number, commit: string): void {

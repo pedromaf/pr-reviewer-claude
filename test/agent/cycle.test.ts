@@ -7,8 +7,9 @@ import type { RunOptions, RunOutcome } from "../../src/agent/runner.ts";
 import { chooseComment, conversation, createRun, getRun, publishable, runComments, runEvents, updateRun } from "../../src/agent/runs.ts";
 import { writeAgentSettings } from "../../src/agent/settings.ts";
 import { setPolicy } from "../../src/rules/store.ts";
+import { recordReview } from "../../src/service/records.ts";
 import { openDatabase, type Database } from "../../src/db/database.ts";
-import { createConnection, createRepository } from "../../src/db/store.ts";
+import { createConnection, createRepository, listQueue } from "../../src/db/store.ts";
 import type { createProvider } from "../../src/providers/factory.ts";
 import { ProviderError, type Provider, type PullRequestDetail } from "../../src/providers/types.ts";
 
@@ -282,6 +283,23 @@ describe("reviewCycle, for real", () => {
 
     expect(calls).toEqual(["submit:0:approved", "merge"]);
     expect(runEvents(db, runId).map((event) => event.kind)).toContain("merged");
+  });
+
+  it("takes a merged pull request off the list at once, without waiting for a sync", async () => {
+    const { db, runId, dependencies } = live({ review: { summary: "", verdict: "approve", reason: "", comments: [] } });
+
+    await cycle(db, runId, dependencies);
+
+    expect(listQueue(db).map((item) => item.number)).toEqual([]);
+  });
+
+  it("moves a pull request to waiting on its author at once, over a stale verdict from the last sync", () => {
+    const { db, repositoryId } = live({ review: null });
+    db.prepare("INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 7, 'me', 'Me', 'approved', ?)").run(repositoryId, NOW);
+
+    recordReview(db, repositoryId, 7, "abc123", "changes_requested", "2026-12-01T13:00:00.000Z");
+
+    expect(listQueue(db).find((item) => item.number === 7)?.classification.state).toBe("awaiting_author");
   });
 
   it("approves but holds the merge until the team's approvals are in", async () => {

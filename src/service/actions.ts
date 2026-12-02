@@ -6,7 +6,7 @@ import { ensureMirror } from "../git/mirror.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Verdict } from "../providers/types.ts";
 import { explain, type ActionName } from "../queue/gates.ts";
-import { markHeadFromSync, recordReview, writeEvent } from "./records.ts";
+import { markHeadFromSync, recordMerged, recordReview, writeEvent } from "./records.ts";
 
 export type ActionContext = {
   dataDir: string;
@@ -56,6 +56,7 @@ export async function runAction(
 
     if (action === "merge") {
       await provider.merge(item.repository, number, { strategy: item.policies.mergeStrategy });
+      recordMerged(db, repositoryId, number, now);
       writeEvent(db, repositoryId, number, "merged", now, null);
       return { ok: true, detail: "merged" };
     }
