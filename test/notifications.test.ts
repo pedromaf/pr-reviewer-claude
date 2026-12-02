@@ -90,6 +90,19 @@ describe("Notifications", () => {
     notifications.readAll();
     expect(notifications.unread()).toBe(0);
   });
+
+  it("clears everything, read or not", () => {
+    const { notifications, repositoryId } = context;
+    notifications.fromSync([outcome(repositoryId, [], [7])]);
+    notifications.queueDone([]);
+    const changes: number[] = [];
+    notifications.onChange((unread) => changes.push(unread));
+
+    notifications.clear();
+
+    expect(notifications.list()).toEqual([]);
+    expect(changes).toEqual([0]);
+  });
 });
 
 describe("toasts", () => {

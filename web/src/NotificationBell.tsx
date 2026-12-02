@@ -28,11 +28,13 @@ export function NotificationBell({
   unread,
   onOpen,
   onReadAll,
+  onClear,
 }: {
   items: NotificationItem[];
   unread: number;
   onOpen: (item: NotificationItem) => void;
   onReadAll: () => void;
+  onClear: () => void;
 }): ReactElement {
   const { t } = useTranslate();
 
@@ -40,9 +42,14 @@ export function NotificationBell({
     <Flex vertical gap={8} style={{ width: 380, maxWidth: "80vw" }}>
       <Flex justify="space-between" align="center">
         <Typography.Text strong>{t("notifications")}</Typography.Text>
-        <Button size="small" type="link" disabled={unread === 0} onClick={onReadAll}>
-          {t("markAllRead")}
-        </Button>
+        <Flex gap={4}>
+          <Button size="small" type="link" disabled={unread === 0} onClick={onReadAll}>
+            {t("markAllRead")}
+          </Button>
+          <Button size="small" type="link" danger disabled={items.length === 0} onClick={onClear}>
+            {t("clearNotifications")}
+          </Button>
+        </Flex>
       </Flex>
       {items.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("noNotifications")} />

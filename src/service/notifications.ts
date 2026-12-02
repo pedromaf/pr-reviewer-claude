@@ -132,6 +132,11 @@ export class Notifications {
     this.#changed();
   }
 
+  clear(): void {
+    this.#db.prepare("DELETE FROM notification").run();
+    this.#changed();
+  }
+
   onChange(listener: (unread: number) => void): () => void {
     this.#emitter.on("change", listener);
     return () => this.#emitter.off("change", listener);

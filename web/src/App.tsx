@@ -351,6 +351,7 @@ function Shell(): ReactElement {
                 unread={notices.unread}
                 onOpen={openNotice}
                 onReadAll={() => void api.readAllNotifications().then(loadNotices).catch(() => undefined)}
+                onClear={() => void api.clearNotifications().then(loadNotices).catch(() => undefined)}
               />
               <Segmented
                 value={locale}

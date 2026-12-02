@@ -405,6 +405,7 @@ export const api = {
   notifications: () => request<{ items: NotificationItem[]; unread: number }>("/notifications"),
   readNotification: (id: number) => request<unknown>(`/notifications/${id}/read`, { method: "POST" }),
   readAllNotifications: () => request<unknown>("/notifications/read-all", { method: "POST" }),
+  clearNotifications: () => request<unknown>("/notifications", { method: "DELETE" }),
   setUiLocale: (locale: "en" | "pt-BR") => request<unknown>("/ui-locale", { method: "PUT", body: JSON.stringify({ locale }) }),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
