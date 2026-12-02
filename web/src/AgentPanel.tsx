@@ -46,14 +46,16 @@ const COMMENT: Record<AgentComment["status"], { label: MessageKey; color: string
   failed: { label: "commentFailed", color: "red" },
 };
 
+export type Position = "running" | "paused" | number | null;
+
 export function queueEntry(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): QueueEntry | null {
   if (snapshot === null) return null;
   const same = (entry: QueueEntry) => entry.repositoryId === repositoryId && entry.number === number;
   if (snapshot.running !== null && same(snapshot.running)) return snapshot.running;
-  return snapshot.queued.find(same) ?? null;
+  return snapshot.queued.find(same) ?? (snapshot.paused ?? []).find(same) ?? null;
 }
 
-export function queuePosition(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): "running" | number | null {
+export function queuePosition(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): Position {
   return agentPosition(snapshot === null ? null : { run: null, conversation: [], events: [], comments: [], queue: snapshot }, repositoryId, number);
 }
 
@@ -64,11 +66,23 @@ export function RowAgent({
   onStop,
 }: {
   eligible: boolean;
-  position: "running" | number | null;
+  position: Position;
   onReview: () => void;
   onStop: () => void;
 }): ReactElement | null {
   const { t } = useTranslate();
+
+  if (position === "paused") {
+    return (
+      <span onClick={(event) => event.stopPropagation()}>
+        <Popconfirm title={t("resumeConfirm")} onConfirm={onReview}>
+          <Tag color="gold" style={{ cursor: "pointer", marginInlineEnd: 0 }}>
+            {t("agentPaused")}
+          </Tag>
+        </Popconfirm>
+      </span>
+    );
+  }
 
   if (position !== null) {
     return (
@@ -98,10 +112,11 @@ export function RowAgent({
   );
 }
 
-export function agentPosition(agent: PullRequestAgent | null, repositoryId: number, number: number): "running" | number | null {
+export function agentPosition(agent: PullRequestAgent | null, repositoryId: number, number: number): Position {
   if (agent === null) return null;
   const same = (entry: { repositoryId: number; number: number }) => entry.repositoryId === repositoryId && entry.number === number;
   if (agent.queue.running !== null && same(agent.queue.running)) return "running";
+  if ((agent.queue.paused ?? []).some(same)) return "paused";
   const index = agent.queue.queued.findIndex(same);
   return index < 0 ? null : index + 1;
 }
@@ -113,11 +128,19 @@ export function ReviewButton({
   onStop,
 }: {
   eligible: boolean;
-  position: "running" | number | null;
+  position: Position;
   onReview: () => void;
   onStop: () => void;
 }): ReactElement {
   const { t } = useTranslate();
+
+  if (position === "paused") {
+    return (
+      <Button type="primary" icon={<CaretRightOutlined />} onClick={onReview}>
+        {t("resume")}
+      </Button>
+    );
+  }
 
   if (position !== null) {
     return (

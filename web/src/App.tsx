@@ -20,6 +20,7 @@ import {
 } from "antd";
 import {
   BellOutlined,
+  RobotOutlined,
   ControlOutlined,
   HistoryOutlined,
   MoonOutlined,
@@ -48,6 +49,7 @@ import {
   type Locale,
 } from "./i18n.ts";
 import { queueEntry, queuePosition } from "./AgentPanel.tsx";
+import { AgentQueue } from "./AgentQueue.tsx";
 import { effortLabel } from "./AgentSettings.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Notices } from "./Notices.tsx";
@@ -58,7 +60,7 @@ import { Rules } from "./Rules.tsx";
 import { Settings } from "./Settings.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
-type View = "reviews" | "mine" | "notices" | "activity" | "rules" | "settings";
+type View = "reviews" | "mine" | "agent" | "notices" | "activity" | "rules" | "settings";
 
 const QUEUE_VIEWS: View[] = ["reviews", "mine"];
 
@@ -274,6 +276,7 @@ function Shell(): ReactElement {
           items={[
             { key: "reviews", icon: <AuditOutlined />, label: t("tabReviews") },
             { key: "mine", icon: <PullRequestOutlined />, label: t("tabMine") },
+            { key: "agent", icon: <RobotOutlined />, label: t("tabAgentQueue") },
             { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
             { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
             { key: "rules", icon: <ControlOutlined />, label: t("tabRules") },
@@ -297,7 +300,10 @@ function Shell(): ReactElement {
             <AgentIndicator
               snapshot={agentQueue}
               items={items}
-              onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
+              onOpen={() => {
+                setOpened(null);
+                setView("agent");
+              }}
             />
             <Space size={10}>
               <Segmented
@@ -409,6 +415,12 @@ function Shell(): ReactElement {
                 />
               )}
             </Space>
+          ) : view === "agent" ? (
+            <AgentQueue
+              snapshot={agentQueue}
+              items={items}
+              onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
+            />
           ) : view === "notices" ? (
             <Notices items={items} />
           ) : view === "activity" ? (
@@ -431,24 +443,26 @@ function AgentIndicator({
 }: {
   snapshot: AgentQueueSnapshot | null;
   items: QueueItem[];
-  onOpen: (repositoryId: number, number: number) => void;
+  onOpen: () => void;
 }): ReactElement {
   const { t } = useTranslate();
   const running = snapshot?.running ?? null;
-  if (running === null) return <span />;
-
-  const item = items.find((candidate) => candidate.repositoryId === running.repositoryId && candidate.number === running.number);
-  const label = `${item?.repository ?? ""} #${running.number}`.trim();
   const waiting = snapshot?.queued.length ?? 0;
+  const paused = snapshot?.paused?.length ?? 0;
+  if (running === null && waiting === 0 && paused === 0) return <span />;
+
+  const item = running === null ? undefined : items.find((candidate) => candidate.repositoryId === running.repositoryId && candidate.number === running.number);
+  const parts = [
+    running === null ? null : t("agentHeaderRunning", { pr: `${item?.repository ?? ""} #${running.number}`.trim() }),
+    waiting === 0 ? null : t("agentHeaderQueued", { n: waiting }),
+    paused === 0 ? null : t("agentHeaderPaused", { n: paused }),
+  ].filter((part) => part !== null);
 
   return (
-    <Button type="text" onClick={() => onOpen(running.repositoryId, running.number)}>
+    <Button type="text" onClick={onOpen}>
       <Space size={8}>
-        <Spin size="small" />
-        <Typography.Text>
-          {t("agentHeaderRunning", { pr: label })}
-          {waiting === 0 ? "" : ` · ${t("agentHeaderQueued", { n: waiting })}`}
-        </Typography.Text>
+        {running === null ? null : <Spin size="small" />}
+        <Typography.Text>{(running === null ? `${t("agentSection")}: ` : "") + parts.join(" · ")}</Typography.Text>
       </Space>
     </Button>
   );
