@@ -220,7 +220,7 @@ export function PullRequestPage({
         <Col xs={24} xl={16}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
             <Section id="agent" title={t("agentSection")}>
-              {agent === null ? null : <AgentPanel agent={agent} />}
+              {agent === null ? null : <AgentPanel agent={agent} onChanged={() => void Promise.all([loadAgent(), load()])} />}
             </Section>
 
             <Section id="description" title={t("prDescription")}>
