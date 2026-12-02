@@ -246,4 +246,16 @@ export const migrations: readonly Migration[] = [
         CHECK (thread_status IN ('fixed', 'author_right', 'still_open'));
     `,
   },
+  {
+    name: "0008-agent-decisions",
+    sql: `
+      ALTER TABLE agent_comment ADD COLUMN choice TEXT NOT NULL DEFAULT 'pending'
+        CHECK (choice IN ('pending', 'approved', 'rejected'));
+      ALTER TABLE agent_run ADD COLUMN parent_run_id INTEGER REFERENCES agent_run(id) ON DELETE SET NULL;
+      ALTER TABLE agent_run ADD COLUMN person_note TEXT;
+      ALTER TABLE agent_run ADD COLUMN agent_reply TEXT;
+      ALTER TABLE agent_run ADD COLUMN threads TEXT;
+      ALTER TABLE agent_run ADD COLUMN applied_at TEXT;
+    `,
+  },
 ];

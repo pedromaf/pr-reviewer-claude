@@ -754,3 +754,16 @@ describe("agent models", () => {
     expect(body.readiness).toEqual([]);
   });
 });
+
+describe("agent decisions", () => {
+  it("refuses a bad choice, an unknown comment, and talking over a review that does not wait for you", async () => {
+    const { app } = build();
+    const send = (method: string, path: string, body: unknown) =>
+      app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+    expect((await send("PATCH", "/agent/comments/1", { choice: "maybe" })).status).toBe(400);
+    expect((await send("PATCH", "/agent/comments/999", { choice: "approved" })).status).toBe(404);
+    expect((await send("POST", "/agent/runs/999/publish", {})).status).toBe(404);
+    expect((await send("POST", "/agent/runs/999/revise", { message: "hi" })).status).toBe(503);
+  });
+});

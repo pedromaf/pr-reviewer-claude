@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 
 import type { Database } from "../db/database.ts";
 import { reviewCycle, type CycleDependencies } from "./cycle.ts";
-import { createRun, getRun, updateRun } from "./runs.ts";
+import { createRun, getRun, updateRun, type RunRow } from "./runs.ts";
 
 export type QueueEntry = { runId: number; repositoryId: number; number: number };
 
@@ -31,7 +31,22 @@ export class AgentQueue {
     if (existing) return { runId: existing.runId, repositoryId, number };
 
     const runId = createRun(this.#db, repositoryId, number, "review", rehearsal, new Date().toISOString());
-    const entry = { runId, repositoryId, number };
+    return this.#push({ runId, repositoryId, number });
+  }
+
+  revise(parent: RunRow, message: string): QueueEntry | null {
+    const busy = [this.#running, ...this.#waiting].some(
+      (entry) => entry !== null && entry.repositoryId === parent.repositoryId && entry.number === parent.number,
+    );
+    if (busy) return null;
+    const runId = createRun(this.#db, parent.repositoryId, parent.number, parent.mode, parent.rehearsal, new Date().toISOString(), {
+      parentRunId: parent.id,
+      personNote: message,
+    });
+    return this.#push({ runId, repositoryId: parent.repositoryId, number: parent.number });
+  }
+
+  #push(entry: QueueEntry): QueueEntry {
     this.#waiting.push(entry);
     this.#changed();
     if (this.#running === null) this.#idle = this.#pump();

@@ -68,6 +68,28 @@ export const REVIEW_SCHEMA = {
   required: ["summary", "verdict", "reason", "comments", "threads"],
 } as const;
 
+export const REVISION_SCHEMA = {
+  ...REVIEW_SCHEMA,
+  properties: { ...REVIEW_SCHEMA.properties, reply_to_person: { type: "string" } },
+  required: [...REVIEW_SCHEMA.required, "reply_to_person"],
+} as const;
+
+export function readRevision(value: unknown): { answer: ReviewAnswer; reply: string } | null {
+  const answer = readReview(value);
+  if (answer === null) return null;
+  const raw = value as Record<string, unknown>;
+  const reply = typeof raw["reply_to_person"] === "string" ? raw["reply_to_person"].trim() : "";
+  return { answer, reply };
+}
+
+export function publishDecision(
+  approved: readonly { blocking: boolean }[],
+  threads: readonly ThreadVerdict[],
+): "request_changes" | "approve" {
+  const openThread = threads.some((thread) => thread.status === "still_open" && thread.blocking);
+  return openThread || approved.some((comment) => comment.blocking) ? "request_changes" : "approve";
+}
+
 export const VERIFY_SCHEMA = {
   type: "object",
   properties: {
