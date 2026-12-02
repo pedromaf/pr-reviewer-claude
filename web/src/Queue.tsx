@@ -45,7 +45,8 @@ const MINE_TABS: { rule: string; label: MessageKey; color: string }[] = [
   { rule: "my_pull_request_conflict", label: "tabMyConflict", color: "red" },
   { rule: "my_pull_request_changes_sent", label: "tabMyChangesSent", color: "blue" },
   { rule: "my_pull_request_awaiting_review", label: "tabMyAwaiting", color: "default" },
-  { rule: "my_pull_request", label: "tabMyClear", color: "green" },
+  { rule: "my_pull_request_approved", label: "tabMyApproved", color: "green" },
+  { rule: "my_pull_request_no_reviewer", label: "tabMyNoReviewer", color: "purple" },
 ];
 
 const TABS: { key: string; label: MessageKey; color: string }[] = [
@@ -55,7 +56,7 @@ const TABS: { key: string; label: MessageKey; color: string }[] = [
 
 function tabOf(item: QueueItem): string {
   if (item.classification.state !== "mine") return item.classification.state;
-  return MINE_TABS.some((tab) => tab.rule === item.classification.rule) ? item.classification.rule : "my_pull_request";
+  return MINE_TABS.some((tab) => tab.rule === item.classification.rule) ? item.classification.rule : "my_pull_request_no_reviewer";
 }
 
 export const WAITING_LABEL: Record<WaitingOn, MessageKey> = {
@@ -78,7 +79,8 @@ const RULE_LABEL: Record<string, MessageKey> = {
   my_pull_request_conflict: "ruleMyConflict",
   my_pull_request_changes_sent: "ruleMyChangesSent",
   my_pull_request_awaiting_review: "ruleMyAwaiting",
-  my_pull_request: "ruleMine",
+  my_pull_request_approved: "ruleMyApproved",
+  my_pull_request_no_reviewer: "ruleMyNoReviewer",
 };
 
 export function reason(classification: Classification, t: Translate): string {

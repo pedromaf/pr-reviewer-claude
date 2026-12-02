@@ -76,6 +76,22 @@ describe("classify", () => {
     expect(result.detail).toEqual({ reviewer: "Reviewer" });
   });
 
+  it("tells an approved pull request of mine from one nobody was asked to review", () => {
+    const approved = [{ userRef: "r1", name: "Reviewer", verdict: "approved" as const, participatedAt: "2026-12-02T10:00:00Z" }];
+
+    expect(classify(input({ authorRef: ME, reviewers: approved }))).toMatchObject({
+      state: "mine",
+      waitingOn: "other_reviewer",
+      rule: "my_pull_request_approved",
+      detail: { reviewer: "Reviewer" },
+    });
+    expect(classify(input({ authorRef: ME, reviewers: [] }))).toMatchObject({
+      state: "mine",
+      waitingOn: "me",
+      rule: "my_pull_request_no_reviewer",
+    });
+  });
+
   it("separates a stacked pull request and says where it points", () => {
     const result = classify(input({ targetBranch: "qa" }));
 
