@@ -231,6 +231,11 @@ export type AgentSettings = {
   effort: string;
   timeoutMinutes: number;
   rehearsal: boolean;
+  authorRehearsal: boolean;
+  authorTimeoutMinutes: number;
+  testTimeoutMinutes: number;
+  commitName: string;
+  commitEmail: string;
 };
 
 export type ModelInfo = {
@@ -247,7 +252,11 @@ export type AgentView = {
   settings: AgentSettings;
   catalog: { models: ModelInfo[]; checkedAt: string } | null;
   readiness: AgentReadiness[];
-  limits: { timeoutMinutes: { min: number; max: number } };
+  limits: {
+    timeoutMinutes: { min: number; max: number };
+    authorTimeoutMinutes: { min: number; max: number };
+    testTimeoutMinutes: { min: number; max: number };
+  };
 };
 
 export type AgentProblem = "binary_missing" | "binary_unusable" | "not_logged_in" | "not_subscription" | "login_expiring";
@@ -327,13 +336,68 @@ export type EnvironmentInput = {
   testCommand: string;
   focusedCommand: string | null;
   junitPath: string | null;
+  instructions: string | null;
 };
 
 export type AgentEnvironment = EnvironmentInput & { repositoryId: number; updatedAt: string };
 
+export type AuthorStatus = "queued" | "running" | "needs_you" | "done" | "unable" | "stale" | "failed" | "cancelled";
+
+export type SuiteRecord = { code: number; timedOut: boolean; failing: string[] | null; total: number | null; output: string };
+
+export type AuthorRun = {
+  id: number;
+  repositoryId: number;
+  number: number;
+  status: AuthorStatus;
+  rehearsal: boolean;
+  startHead: string | null;
+  resultHead: string | null;
+  branch: string | null;
+  work: { mergedBase: boolean; conflict: boolean; threads: number } | null;
+  baseline: SuiteRecord | null;
+  final: SuiteRecord | null;
+  commits: { sha: string; message: string }[];
+  summary: string | null;
+  reason: string | null;
+  error: string | null;
+  model: string | null;
+  costUsd: number | null;
+  pausedAt: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  appliedAt: string | null;
+};
+
+export type AuthorReply = {
+  id: number;
+  threadId: string;
+  path: string | null;
+  line: number | null;
+  outcome: "fixed" | "disagree" | "question";
+  body: string;
+  status: "draft" | "dropped" | "posted" | "failed";
+  choice: "pending" | "approved" | "rejected";
+  note: string | null;
+  externalId: string | null;
+};
+
+export type AuthorEvent = { id: number; at: string; pass: string; kind: string; detail: string | null };
+
+export type AuthorView = {
+  environment: boolean;
+  run: AuthorRun | null;
+  position: "running" | "paused" | number | null;
+  events: AuthorEvent[];
+  replies: AuthorReply[];
+};
+
+export type QueueKind = "agent" | "author";
+
 export type NotificationItem = {
   id: number;
-  kind: "needs_you" | "queue_done" | "to_review";
+  kind: "needs_you" | "queue_done" | "to_review" | "author_needs_you" | "author_unable" | "author_done";
   repositoryId: number | null;
   number: number | null;
   label: string | null;
@@ -449,6 +513,19 @@ export const api = {
   stopAllAgent: () => request<unknown>("/agent/queue/stop-all", { method: "POST" }),
   reorderQueue: (runIds: number[]) => request<unknown>("/agent/queue/order", { method: "PUT", body: JSON.stringify({ runIds }) }),
   cancelRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/cancel`, { method: "POST" }),
+  queueControls: (kind: QueueKind) => ({
+    pause: (runId: number) => request<unknown>(`/${kind}/runs/${runId}/pause`, { method: "POST" }),
+    resume: (runId: number) => request<unknown>(`/${kind}/runs/${runId}/resume`, { method: "POST" }),
+    cancel: (runId: number) => request<unknown>(`/${kind}/runs/${runId}/cancel`, { method: "POST" }),
+    stopAll: () => request<unknown>(`/${kind}/queue/stop-all`, { method: "POST" }),
+    reorder: (runIds: number[]) => request<unknown>(`/${kind}/queue/order`, { method: "PUT", body: JSON.stringify({ runIds }) }),
+  }),
+  authorQueue: () => request<AgentQueueSnapshot>("/author/queue"),
+  startAuthor: (repositoryId: number, number: number) => request<unknown>(`/pull-requests/${repositoryId}/${number}/author`, { method: "POST" }),
+  authorView: (repositoryId: number, number: number) => request<AuthorView>(`/pull-requests/${repositoryId}/${number}/author`),
+  chooseAuthorReply: (id: number, choice: AuthorReply["choice"], body: string | null) =>
+    request<{ reply: AuthorReply }>(`/author/replies/${id}`, { method: "PATCH", body: JSON.stringify({ choice, body }) }),
+  publishAuthor: (runId: number) => request<unknown>(`/author/runs/${runId}/publish`, { method: "POST" }),
   setPolicy: (repositoryId: number, key: PolicyKey, value: PolicyValue) =>
     request<{ policies: PolicySetting[] }>("/rules/policies", {
       method: "PUT",

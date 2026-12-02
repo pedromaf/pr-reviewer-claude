@@ -122,6 +122,8 @@ function Shell(): ReactElement {
   const [stopped, setStopped] = useState(false);
   const [agentTick, setAgentTick] = useState(0);
   const [agentQueue, setAgentQueue] = useState<AgentQueueSnapshot | null>(null);
+  const [authorQueue, setAuthorQueue] = useState<AgentQueueSnapshot | null>(null);
+  const [authorTick, setAuthorTick] = useState(0);
   const [notices, setNotices] = useState<{ items: NotificationItem[]; unread: number }>({ items: [], unread: 0 });
 
   const loadNotices = useCallback((): void => {
@@ -177,6 +179,16 @@ function Shell(): ReactElement {
     void load();
     const source = new EventSource("/api/stream");
     void api.agentQueue().then(setAgentQueue).catch(() => undefined);
+    void api.authorQueue().then(setAuthorQueue).catch(() => undefined);
+    let authorRunId: number | null = null;
+    source.addEventListener("author", (event) => {
+      const snapshot = JSON.parse(event.data) as AgentQueueSnapshot;
+      const current = snapshot.running?.runId ?? null;
+      if (authorRunId !== null && authorRunId !== current) void load();
+      authorRunId = current;
+      setAuthorQueue(snapshot);
+      setAuthorTick((tick) => tick + 1);
+    });
     loadNotices();
     source.addEventListener("notifications", () => loadNotices());
     let runningRunId: number | null = null;
@@ -267,6 +279,19 @@ function Shell(): ReactElement {
   const stopAgent = async (repositoryId: number, number: number): Promise<void> => {
     const entry = queueEntry(agentQueue, repositoryId, number);
     if (entry !== null) await api.cancelRun(entry.runId).catch(() => undefined);
+  };
+
+  const workWithAgent = async (repositoryId: number, number: number): Promise<void> => {
+    try {
+      await api.startAuthor(repositoryId, number);
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const stopAuthor = async (repositoryId: number, number: number): Promise<void> => {
+    const entry = queueEntry(authorQueue, repositoryId, number);
+    if (entry !== null) await api.queueControls("author").cancel(entry.runId).catch(() => undefined);
   };
 
   const updating = !stopped && (busy || acting || status?.busy === true);
@@ -413,6 +438,7 @@ function Shell(): ReactElement {
               number={opened.number}
               version={status?.lastRunAt ?? null}
               agentTick={agentTick}
+              authorTick={authorTick}
               onBack={() => setOpened(null)}
               onAct={act}
             />
@@ -457,17 +483,34 @@ function Shell(): ReactElement {
                           onReview: (item) => void reviewWithAgent(item.repositoryId, item.number),
                           onStop: (item) => void stopAgent(item.repositoryId, item.number),
                         }
-                      : undefined
+                      : {
+                          eligible: (item) => item.classification.state === "mine" && !item.draft,
+                          label: "authorStart",
+                          position: (item) => queuePosition(authorQueue, item.repositoryId, item.number),
+                          onReview: (item) => void workWithAgent(item.repositoryId, item.number),
+                          onStop: (item) => void stopAuthor(item.repositoryId, item.number),
+                        }
                   }
                 />
               )}
             </Space>
           ) : view === "agent" ? (
-            <AgentQueue
-              snapshot={agentQueue}
-              items={items}
-              onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
-            />
+            <Space direction="vertical" size="large" style={{ width: "100%" }}>
+              <AgentQueue
+                kind="agent"
+                title={t("queueReviews")}
+                snapshot={agentQueue}
+                items={items}
+                onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
+              />
+              <AgentQueue
+                kind="author"
+                title={t("queueMine")}
+                snapshot={authorQueue}
+                items={items}
+                onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
+              />
+            </Space>
           ) : view === "notices" ? (
             <Notices items={items} />
           ) : view === "activity" ? (

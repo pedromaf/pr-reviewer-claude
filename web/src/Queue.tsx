@@ -140,6 +140,8 @@ export function Queue({
 }
 
 export type AgentColumn = {
+  eligible?: (item: QueueItem) => boolean;
+  label?: MessageKey;
   position: (item: QueueItem) => "running" | "paused" | number | null;
   onReview: (item: QueueItem) => void;
   onStop: (item: QueueItem) => void;
@@ -216,7 +218,8 @@ function columns(t: Translate, muted: string, agent?: AgentColumn): ColumnsType<
             align: "center" as const,
             render: (_value: unknown, item: QueueItem) => (
               <RowAgent
-                eligible={item.classification.state === "awaiting_review"}
+                eligible={agent.eligible?.(item) ?? item.classification.state === "awaiting_review"}
+                {...(agent.label === undefined ? {} : { label: agent.label })}
                 position={agent.position(item)}
                 onReview={() => agent.onReview(item)}
                 onStop={() => agent.onStop(item)}

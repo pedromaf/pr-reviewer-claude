@@ -17,7 +17,14 @@ import { deleteEnvironment, getEnvironment, readEnvironmentInput, saveEnvironmen
 import { authorRoutes, type AuthorQueue } from "./authorApi.ts";
 import { publishRun, PublishError } from "../agent/cycle.ts";
 import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
-import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
+import {
+  AUTHOR_TIMEOUT_MAX_MINUTES,
+  TEST_TIMEOUT_MAX_MINUTES,
+  TIMEOUT_MAX_MINUTES,
+  TIMEOUT_MIN_MINUTES,
+  readAgentSettings,
+  writeAgentSettings,
+} from "../agent/settings.ts";
 import type { Config } from "../config.ts";
 import { currentVersion, type Database } from "../db/database.ts";
 import {
@@ -137,7 +144,11 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       settings,
       catalog,
       readiness: readiness(settings, catalog),
-      limits: { timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES } },
+      limits: {
+        timeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TIMEOUT_MAX_MINUTES },
+        authorTimeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: AUTHOR_TIMEOUT_MAX_MINUTES },
+        testTimeoutMinutes: { min: TIMEOUT_MIN_MINUTES, max: TEST_TIMEOUT_MAX_MINUTES },
+      },
     };
   };
 

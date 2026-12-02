@@ -13,12 +13,21 @@ export function notificationTitle(item: NotificationItem, t: Translate): string 
       return t(item.detail["reason"] === "updated" ? "notifToReviewUpdated" : "notifToReviewNew");
     case "queue_done":
       return t("notifQueueDone");
+    case "author_needs_you":
+      return t("notifAuthorNeedsYou");
+    case "author_unable":
+      return t("notifAuthorUnable");
+    case "author_done":
+      return t(item.detail["rehearsal"] === 1 ? "notifAuthorRehearsal" : "notifAuthorDone");
   }
 }
 
 export function notificationBody(item: NotificationItem, t: Translate): string {
   if (item.kind === "queue_done") {
     return t("notifQueueDoneDetail", { total: item.detail["total"] ?? 0, needsYou: item.detail["needsYou"] ?? 0 });
+  }
+  if (item.kind === "author_unable" && typeof item.detail["reason"] === "string" && item.detail["reason"] !== "") {
+    return `${item.label ?? ""} — ${item.detail["reason"]}`;
   }
   return item.label ?? "";
 }

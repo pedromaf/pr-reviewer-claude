@@ -40,6 +40,8 @@ import {
   type PullRequestPage as PageData,
 } from "./api.ts";
 import { AgentPanel, ReviewButton, agentPosition } from "./AgentPanel.tsx";
+import { AuthorPanel } from "./AuthorPanel.tsx";
+import type { AuthorView } from "./api.ts";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Snippet } from "./Snippet.tsx";
 import { useTranslate, type MessageKey } from "./i18n.ts";
@@ -80,6 +82,7 @@ export function PullRequestPage({
   number,
   version,
   agentTick,
+  authorTick,
   onBack,
   onAct,
 }: {
@@ -87,6 +90,7 @@ export function PullRequestPage({
   number: number;
   version: string | null;
   agentTick: number;
+  authorTick: number;
   onBack: () => void;
   onAct: (repositoryId: number, number: number, action: ActionName) => Promise<boolean>;
 }): ReactElement {
@@ -120,6 +124,19 @@ export function PullRequestPage({
     void loadAgent();
   }, [loadAgent, agentTick]);
 
+  const [author, setAuthor] = useState<AuthorView | null>(null);
+  const loadAuthor = useCallback(async (): Promise<void> => {
+    try {
+      setAuthor(await api.authorView(repositoryId, number));
+    } catch {
+      return;
+    }
+  }, [repositoryId, number]);
+
+  useEffect(() => {
+    void loadAuthor();
+  }, [loadAuthor, authorTick]);
+
   const back = (
     <Button icon={<ArrowLeftOutlined />} onClick={onBack}>
       {t("back")}
@@ -139,6 +156,20 @@ export function PullRequestPage({
   };
 
   const position = agentPosition(agent, repositoryId, number);
+  const mine = item.classification.state === "mine";
+  const startAuthor = async (): Promise<void> => {
+    try {
+      await api.startAuthor(repositoryId, number);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+    await loadAuthor();
+  };
+  const stopAuthor = async (): Promise<void> => {
+    const run = author?.run;
+    if (run !== null && run !== undefined) await api.queueControls("author").cancel(run.id).catch(() => undefined);
+    await loadAuthor();
+  };
   const review = async (): Promise<void> => {
     try {
       await api.review(repositoryId, number);
@@ -185,12 +216,23 @@ export function PullRequestPage({
           </Flex>
 
           <Flex gap={8} wrap>
-            <ReviewButton
-              eligible={item.classification.state === "awaiting_review"}
-              position={position}
-              onReview={() => void review()}
-              onStop={() => void stop()}
-            />
+            {mine ? (
+              <ReviewButton
+                eligible={!item.draft}
+                position={author?.position ?? null}
+                label="authorStart"
+                notEligible="authorNotEligible"
+                onReview={() => void startAuthor()}
+                onStop={() => void stopAuthor()}
+              />
+            ) : (
+              <ReviewButton
+                eligible={item.classification.state === "awaiting_review"}
+                position={position}
+                onReview={() => void review()}
+                onStop={() => void stop()}
+              />
+            )}
             <Button icon={<ExportOutlined />} href={item.url} target="_blank" rel="noreferrer">
               {t("openInProvider")}
             </Button>
@@ -219,7 +261,11 @@ export function PullRequestPage({
         <Col xs={24} xl={16}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
             <Section id="agent" title={t("agentSection")}>
-              {agent === null ? null : <AgentPanel agent={agent} onChanged={() => void Promise.all([loadAgent(), load()])} />}
+              {mine ? (
+                author === null ? null : <AuthorPanel view={author} onChanged={() => void Promise.all([loadAuthor(), load()])} />
+              ) : agent === null ? null : (
+                <AgentPanel agent={agent} onChanged={() => void Promise.all([loadAgent(), load()])} />
+              )}
             </Section>
 
             <Section id="description" title={t("prDescription")}>

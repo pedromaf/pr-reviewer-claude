@@ -64,11 +64,13 @@ export function RowAgent({
   position,
   onReview,
   onStop,
+  label = "agentReview",
 }: {
   eligible: boolean;
   position: Position;
   onReview: () => void;
   onStop: () => void;
+  label?: MessageKey;
 }): ReactElement | null {
   const { t } = useTranslate();
 
@@ -98,11 +100,11 @@ export function RowAgent({
   if (!eligible) return null;
 
   return (
-    <Tooltip title={t("agentReview")}>
+    <Tooltip title={t(label)}>
       <Button
         size="small"
         icon={<CaretRightOutlined />}
-        aria-label={t("agentReview")}
+        aria-label={t(label)}
         onClick={(event) => {
           event.stopPropagation();
           onReview();
@@ -126,11 +128,15 @@ export function ReviewButton({
   position,
   onReview,
   onStop,
+  label = "agentReview",
+  notEligible = "agentNotEligible",
 }: {
   eligible: boolean;
   position: Position;
   onReview: () => void;
   onStop: () => void;
+  label?: MessageKey;
+  notEligible?: MessageKey;
 }): ReactElement {
   const { t } = useTranslate();
 
@@ -154,10 +160,10 @@ export function ReviewButton({
 
   const button = (
     <Button type="primary" icon={<CaretRightOutlined />} disabled={!eligible} onClick={onReview}>
-      {t("agentReview")}
+      {t(label)}
     </Button>
   );
-  return eligible ? button : <Tooltip title={t("agentNotEligible")}><span>{button}</span></Tooltip>;
+  return eligible ? button : <Tooltip title={t(notEligible)}><span>{button}</span></Tooltip>;
 }
 
 export function AgentPanel({ agent, onChanged }: { agent: PullRequestAgent; onChanged: () => void }): ReactElement {
