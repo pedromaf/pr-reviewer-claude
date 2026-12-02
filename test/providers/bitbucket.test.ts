@@ -467,8 +467,8 @@ describe("submitReview", () => {
       verdict: "changes_requested",
       body: null,
       comments: [
-        { path: "src/a.ts", line: 3, body: "Inline." },
-        { path: null, line: null, body: "General." },
+        { path: "src/a.ts", line: 3, body: "Inline.", inReplyTo: null },
+        { path: null, line: null, body: "General.", inReplyTo: "55" },
       ],
     });
 
@@ -481,6 +481,7 @@ describe("submitReview", () => {
     });
     expect(seen[0]).toContain('"inline":{"path":"src/a.ts","to":3}');
     expect(seen[1]).not.toContain("inline");
+    expect(seen[1]).toContain('"parent":{"id":55}');
     expect(seen.at(-1)).toContain("POST /repositories/acme/app/pullrequests/42/request-changes");
   });
 });

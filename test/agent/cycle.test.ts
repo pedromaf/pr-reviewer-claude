@@ -55,6 +55,7 @@ type Answers = {
   freshHead?: string;
   reviewers?: { user: { ref: string; name: string }; verdict: "approved" | "changes_requested" | null; updatedAt: null }[];
   mergeRefused?: boolean;
+  comments?: PullRequestDetail["comments"];
 };
 
 function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
@@ -72,14 +73,17 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
 
   const passes: string[] = [];
   const calls: string[] = [];
+  const replies: (string | null)[] = [];
+  const prepared: unknown[] = [];
   const provider = {
     gitCredentials: () => ({ username: "x", token: "t" }),
     cloneUrl: () => "url",
-    pullRequestDetail: async () => detail(),
+    pullRequestDetail: async () => ({ ...detail(), comments: answers.comments ?? [] }),
     features: { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit"] },
     getPullRequest: async () => ({ ...detail().pullRequest, head: answers.freshHead ?? "abc123", reviewers: answers.reviewers ?? [] }),
     submitReview: async (_repository: string, _number: number, submission: { comments: unknown[]; verdict: string | null }) => {
       calls.push(`submit:${submission.comments.length}:${submission.verdict}`);
+      replies.push(...(submission.comments as { inReplyTo: string | null }[]).map((comment) => comment.inReplyTo));
       return { comments: submission.comments.map((_c, i) => ({ externalId: String(100 + i), error: null })), verdictError: null };
     },
     merge: async () => {
@@ -94,7 +98,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
     mirror: async () => "mirror",
     head: async (_mirror, head) => head,
     merge: async () => ({ conflict: "clean", commitsBehind: 0 }),
-    prepare: async () => ({
+    prepare: async (input) => (prepared.push(input), {
       checkout: "C:/data/worktrees/1/app",
       context: "C:/data/agent-runs/1",
       changedFiles: new Set(["src/app.ts"]),
@@ -117,7 +121,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
     ...overrides,
   };
   const runId = createRun(db, repositoryId, 7, "review", true, NOW);
-  return { db, runId, repositoryId, passes, dependencies, calls };
+  return { db, runId, repositoryId, passes, dependencies, calls, replies, prepared };
 }
 
 const blocking = { path: "src/app.ts", line: 3, body: "Breaks on an empty list.", blocking: true, evidence: "const first = items[0].name;" };
@@ -315,5 +319,42 @@ describe("reviewCycle, for real", () => {
 
     expect(calls).toEqual([]);
     expect(getRun(db, runId)?.status).toBe("needs_you");
+  });
+});
+
+describe("reviewCycle, a second review", () => {
+  it("hands the agent its earlier threads and others' comments, and answers in the thread", async () => {
+    const thread = [
+      { id: "c1", parentId: null, author: { ref: "me", name: "Me" }, body: "Crashes on an empty list.", createdAt: "1", updatedAt: null, inline: { path: "src/app.ts", from: null, to: 3, outdated: false }, resolved: false },
+      { id: "c2", parentId: "c1", author: { ref: "author", name: "Author" }, body: "It cannot be empty here.", createdAt: "2", updatedAt: null, inline: null, resolved: false },
+      { id: "c9", parentId: null, author: { ref: "someone", name: "Someone" }, body: "Rename this.", createdAt: "3", updatedAt: null, inline: null, resolved: false },
+    ];
+    const context = setup({
+      comments: thread,
+      review: {
+        summary: "",
+        verdict: "request_changes",
+        reason: "",
+        comments: [],
+        threads: [{ id: "c1", status: "still_open", blocking: true, reply: "It can: the list comes from a filter on line 3." }],
+      },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
+    const { db, repositoryId, dependencies } = context;
+    db.prepare("INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 7, 'me', 'Me', 'changes_requested', ?)").run(repositoryId, NOW);
+    db.prepare("INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict) VALUES (?, 7, ?, 'old111', 'author', 'changes_requested')").run(repositoryId, NOW);
+    writeAgentSettings(db, { rehearsal: false }, NOW);
+    const runId = createRun(db, repositoryId, 7, "review", false, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    const input = context.prepared[0] as { previous: { reviewedHead: string; threads: { id: string; replies: { byAuthor: boolean }[] }[] }; others: { id: string }[] };
+    expect(getRun(db, runId)).toMatchObject({ mode: "rereview", decision: "request_changes", status: "done" });
+    expect(input.previous.reviewedHead).toBe("old111");
+    expect(input.previous.threads.map((item) => [item.id, item.replies.map((reply) => reply.byAuthor)])).toEqual([["c1", [true]]]);
+    expect(input.others.map((item) => item.id)).toEqual(["c9"]);
+    expect(context.replies).toEqual(["c1"]);
+    expect(runComments(db, runId)).toMatchObject([{ inReplyTo: "c1", threadStatus: "still_open", status: "posted" }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM review_comment").get()).toEqual({ n: 0 });
   });
 });

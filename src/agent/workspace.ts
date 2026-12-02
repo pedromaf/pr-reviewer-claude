@@ -6,10 +6,11 @@ import { git, runGit } from "../git/git.ts";
 import { resolveRef } from "../git/mirror.ts";
 import { parseDiff } from "../git/snippet.ts";
 import { CONTEXT_FILES } from "./prompts.ts";
+import type { Thread } from "./threads.ts";
 
 export type PreviousReview = {
   reviewedHead: string | null;
-  comments: { path: string | null; line: number | null; body: string }[];
+  threads: Thread[];
 };
 
 export type WorkspaceInput = {
@@ -22,6 +23,7 @@ export type WorkspaceInput = {
   runId: number;
   pullRequest: Record<string, unknown>;
   previous: PreviousReview | null;
+  others: Thread[];
 };
 
 export type Workspace = {
@@ -61,6 +63,7 @@ export async function prepareWorkspace(input: WorkspaceInput): Promise<Workspace
 
   await writeFile(join(context, CONTEXT_FILES.pullRequest), JSON.stringify(input.pullRequest, null, 2));
   await writeFile(join(context, CONTEXT_FILES.diff), capped(diff));
+  await writeFile(join(context, CONTEXT_FILES.others), JSON.stringify(input.others, null, 2));
 
   if (input.previous !== null) {
     await writeFile(join(context, CONTEXT_FILES.previous), JSON.stringify(input.previous, null, 2));

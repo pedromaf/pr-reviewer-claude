@@ -19,7 +19,10 @@ import { reviewInstructions, reviewPrompt, VERIFY_INSTRUCTIONS, verifyPrompt } f
 import {
   anchorProblem,
   decide,
+  items,
   judge,
+  missingReplies,
+  onlyKnownThreads,
   readChecks,
   readReview,
   REVIEW_SCHEMA,
@@ -30,6 +33,7 @@ import { runAgent, type RunOptions, type RunOutcome } from "./runner.ts";
 import { addRunEvent, getRun, markComment, runComments, saveComments, updateRun, type Pass, type RunStatus } from "./runs.ts";
 import { readAgentSettings } from "./settings.ts";
 import type { AgentEvent } from "./stream.ts";
+import { answeredByOthers, buildThreads } from "./threads.ts";
 import { prepareWorkspace, type PreviousReview, type Workspace } from "./workspace.ts";
 
 export type CycleDependencies = {
@@ -110,15 +114,8 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     updateRun(db, runId, { head, mode });
     note("prepare", "checkout", head.slice(0, 12));
 
-    const previous: PreviousReview | null =
-      mode === "review"
-        ? null
-        : {
-            reviewedHead: item.reviewedHead,
-            comments: detail.comments
-              .filter((comment) => comment.parentId === null && comment.author.ref === connection.identityRef)
-              .map((comment) => ({ path: comment.inline?.path ?? null, line: comment.inline?.to ?? null, body: comment.body })),
-          };
+    const threads = buildThreads(detail.comments, connection.identityRef, detail.pullRequest.author.ref);
+    const previous: PreviousReview | null = mode === "review" ? null : { reviewedHead: item.reviewedHead, threads: threads.mine };
 
     workspace = await (dependencies.prepare ?? prepareWorkspace)({
       dataDir: dependencies.dataDir,
@@ -136,6 +133,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         description: detail.description,
       },
       previous,
+      others: threads.others,
     });
     const space = workspace;
 
@@ -176,20 +174,24 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       }
     };
 
-    const answer = readReview(
+    const read = readReview(
       await invoke("review", REVIEW_SCHEMA, reviewInstructions(mode, instructionsFor(db, item.repositoryId)), reviewPrompt(mode)),
     );
-    if (answer === null) throw new Stop("failed", "the review answer could not be read");
+    if (read === null) throw new Stop("failed", "the review answer could not be read");
+    const answer = onlyKnownThreads(read, new Set(mode === "rereview" ? threads.mine.map((thread) => thread.id) : []));
 
-    const anchors = answer.comments.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
+    const drafts = items(answer);
+    const anchors = drafts.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
     let checks = null;
-    if (answer.comments.some((_comment, index) => anchors[index] === null)) {
-      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(answer.comments)));
+    if (drafts.some((_comment, index) => anchors[index] === null)) {
+      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts)));
       if (checks === null) throw new Stop("failed", "the second pass answer could not be read");
     }
 
-    const judged = judge(answer.comments, anchors, checks);
-    const decision = decide(answer, judged);
+    const judged = judge(drafts, anchors, checks);
+    const missing = missingReplies(answer, answeredByOthers(threads.mine));
+    if (missing.length > 0) note("decide", "missing_reply", missing.join(", "));
+    const decision = decide(answer, judged, missing);
     saveComments(db, runId, judged);
     note("decide", decision, `${judged.filter((comment) => comment.status !== "dropped").length} of ${judged.length} comments stand`);
 
@@ -249,11 +251,11 @@ async function act(action: Action): Promise<void> {
   if (!sameCommit(fresh.head, head)) throw new Stop("stale", "new commits arrived during the review; nothing was posted");
 
   const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
-  const toPost = decision === "approve" ? [] : standing;
+  const toPost = decision === "approve" ? standing.filter((comment) => comment.inReplyTo !== null) : standing;
   const verdict = decision === "approve" ? "approved" : "changes_requested";
   const result = await provider.submitReview(item.repository, item.number, {
     head,
-    comments: toPost.map((comment) => ({ path: comment.path, line: comment.line, body: comment.body })),
+    comments: toPost.map((comment) => ({ path: comment.path, line: comment.line, body: comment.body, inReplyTo: comment.inReplyTo })),
     verdict,
     body: provider.features.reviewBody && action.summary !== "" ? action.summary : null,
   });
@@ -264,7 +266,7 @@ async function act(action: Action): Promise<void> {
     if (outcome?.externalId != null) {
       posted++;
       markComment(db, comment.id, "posted", outcome.externalId, null);
-      recordPostedComment(db, item.repositoryId, item.number, { ...comment, externalId: outcome.externalId }, at());
+      if (comment.inReplyTo === null) recordPostedComment(db, item.repositoryId, item.number, { ...comment, externalId: outcome.externalId }, at());
     } else {
       markComment(db, comment.id, "failed", null, outcome?.error ?? "not posted");
     }

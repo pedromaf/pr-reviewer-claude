@@ -95,11 +95,22 @@ export function addRunEvent(db: Database, runId: number, pass: Pass, kind: strin
 
 export function saveComments(db: Database, runId: number, comments: JudgedComment[]): void {
   const insert = db.prepare(
-    `INSERT INTO agent_comment (run_id, path, line, body, blocking, evidence, status, note)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO agent_comment (run_id, path, line, body, blocking, evidence, status, note, in_reply_to, thread_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const comment of comments) {
-    insert.run(runId, comment.path, comment.line, comment.body, comment.blocking ? 1 : 0, comment.evidence, comment.status, comment.note);
+    insert.run(
+      runId,
+      comment.path,
+      comment.line,
+      comment.body,
+      comment.blocking ? 1 : 0,
+      comment.evidence,
+      comment.status,
+      comment.note,
+      comment.inReplyTo,
+      comment.threadStatus,
+    );
   }
 }
 
@@ -135,6 +146,8 @@ export function runComments(db: Database, runId: number): RunComment[] {
     evidence: string | null;
     status: JudgedComment["status"];
     note: string | null;
+    in_reply_to: string | null;
+    thread_status: JudgedComment["threadStatus"];
   }[];
   return rows.map((row) => ({
     id: row.id,
@@ -145,6 +158,8 @@ export function runComments(db: Database, runId: number): RunComment[] {
     evidence: row.evidence ?? "",
     status: row.status,
     note: row.note,
+    inReplyTo: row.in_reply_to,
+    threadStatus: row.thread_status,
   }));
 }
 

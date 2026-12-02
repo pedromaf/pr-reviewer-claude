@@ -23,6 +23,12 @@ const DECISION: Record<NonNullable<AgentRun["decision"]>, { rehearsal: MessageKe
   needs_you: { rehearsal: "decisionNeedsYou", real: "decisionNeedsYou", color: "gold" },
 };
 
+const THREAD: Record<NonNullable<AgentComment["threadStatus"]>, { label: MessageKey; color: string }> = {
+  fixed: { label: "threadFixed", color: "green" },
+  author_right: { label: "threadAuthorRight", color: "cyan" },
+  still_open: { label: "threadStillOpen", color: "orange" },
+};
+
 const COMMENT: Record<AgentComment["status"], { label: MessageKey; color: string }> = {
   kept: { label: "commentKept", color: "blue" },
   fixed: { label: "commentFixed", color: "purple" },
@@ -144,9 +150,18 @@ function CommentList({ title, comments, muted = false }: { title: string; commen
           <List.Item>
             <Flex vertical gap={4} style={{ width: "100%", opacity: muted ? 0.7 : 1 }}>
               <Flex gap={6} align="center" wrap>
-                <Typography.Text style={{ fontFamily: "monospace", fontSize: 12 }}>
-                  {comment.path === null ? t("agentWholePullRequest") : `${comment.path}${comment.line === null ? "" : `:${comment.line}`}`}
+                <Typography.Text style={{ fontFamily: comment.inReplyTo === null ? "monospace" : undefined, fontSize: 12 }}>
+                  {comment.inReplyTo !== null
+                    ? t("agentReplyInThread")
+                    : comment.path === null
+                      ? t("agentWholePullRequest")
+                      : `${comment.path}${comment.line === null ? "" : `:${comment.line}`}`}
                 </Typography.Text>
+                {comment.threadStatus === null ? null : (
+                  <Tag color={THREAD[comment.threadStatus].color} style={{ marginInlineEnd: 0 }}>
+                    {t(THREAD[comment.threadStatus].label)}
+                  </Tag>
+                )}
                 {comment.blocking ? <Tag color="red" style={{ marginInlineEnd: 0 }}>{t("blockingTag")}</Tag> : null}
                 <Tag color={COMMENT[comment.status].color} style={{ marginInlineEnd: 0 }}>
                   {t(COMMENT[comment.status].label)}
