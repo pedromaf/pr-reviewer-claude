@@ -58,6 +58,7 @@ const RULE_LABEL: Record<string, MessageKey> = {
   unreviewed: "ruleUnreviewed",
   my_pull_request_changes_requested: "ruleMyChangesRequested",
   my_pull_request_conflict: "ruleMyConflict",
+  my_pull_request_changes_sent: "ruleMyChangesSent",
   my_pull_request_awaiting_review: "ruleMyAwaiting",
   my_pull_request: "ruleMine",
 };

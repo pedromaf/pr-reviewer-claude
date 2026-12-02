@@ -49,6 +49,24 @@ describe("classify", () => {
     expect(result.detail).toEqual({ reviewer: "Reviewer" });
   });
 
+  it("hands my pull request back to the reviewer once I pushed after their change request", () => {
+    const reviewers = [{ userRef: "r1", name: "Reviewer", verdict: "changes_requested" as const, participatedAt: "2026-12-02T17:46:58Z" }];
+
+    expect(classify(input({ authorRef: ME, reviewers, headCommittedAt: "2026-12-02T15:35:22-03:00" }))).toMatchObject({
+      state: "mine",
+      waitingOn: "other_reviewer",
+      rule: "my_pull_request_changes_sent",
+      detail: { reviewer: "Reviewer" },
+    });
+    expect(classify(input({ authorRef: ME, reviewers, headCommittedAt: "2026-12-02T14:00:00-03:00" }))).toMatchObject({
+      waitingOn: "me",
+      rule: "my_pull_request_changes_requested",
+    });
+    expect(
+      classify(input({ authorRef: ME, reviewers, headCommittedAt: "2026-12-02T19:00:00Z", headSource: "sync", reviewedHead: "aaaa" })),
+    ).toMatchObject({ waitingOn: "me", rule: "my_pull_request_changes_requested" });
+  });
+
   it("says who my own pull request is waiting on", () => {
     const result = classify(
       input({ authorRef: ME, reviewers: [{ userRef: "r1", name: "Reviewer", verdict: null, participatedAt: null }] }),
