@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 import { killTree } from "./cli.ts";
+import type { Profile } from "./invocation.ts";
 import { initViolation, parseLine, type AgentEvent, type ResultEvent } from "./stream.ts";
 
 export type RunStatus = "done" | "failed" | "stopped" | "paused" | "timed_out" | "refused";
@@ -21,6 +22,7 @@ export type RunOptions = {
   timeoutMs: number;
   signal?: AbortSignal;
   onEvent?: (event: AgentEvent) => void;
+  profile?: Profile;
 };
 
 const STDERR_TAIL = 2000;
@@ -62,7 +64,7 @@ export function runAgent(options: RunOptions): Promise<RunOutcome> {
       if (ending !== null) return;
       for (const event of parseLine(line)) {
         if (event.kind === "init") {
-          const violation = initViolation(event);
+          const violation = initViolation(event, options.profile);
           if (violation !== null) {
             end("refused", violation);
             return;

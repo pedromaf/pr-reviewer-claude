@@ -156,6 +156,38 @@ describe("buildArguments", () => {
   });
 });
 
+describe("buildArguments for the author agent", () => {
+  const server = { command: "node", args: ["server.mjs"], env: { PRR_RUN: "1" } };
+  const args = buildArguments({
+    model: "opus",
+    effort: "high",
+    sessionId: "s-1",
+    schema: {},
+    instructions: "Fix.",
+    directories: ["context"],
+    profile: "author",
+    testServer: server,
+  });
+
+  it("lets it edit inside its working directories and run tests through the app, nothing else", () => {
+    expect(args).toContain("--restricted");
+    expect(args).not.toContain("--safe-mode");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,Edit,Write");
+    expect(args[args.indexOf("--permission-mode") + 1]).toBe("acceptEdits");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("mcp__prr__run_tests");
+    expect(JSON.parse(args[args.indexOf("--mcp-config") + 1]!)).toEqual({ mcpServers: { prr: { type: "stdio", ...server } } });
+    expect(args).toContain("--strict-mcp-config");
+    const joined = args.join(" ");
+    for (const forbidden of ["--bare", "bypassPermissions", "dangerously", "Bash", "PowerShell", "WebFetch"]) {
+      expect(joined).not.toContain(forbidden);
+    }
+  });
+
+  it("refuses to start without its test server", () => {
+    expect(() => buildArguments({ model: "opus", effort: null, sessionId: "s", schema: {}, instructions: "x", profile: "author" })).toThrow(/test server/);
+  });
+});
+
 describe("initViolation", () => {
   const init = { kind: "init" as const, tools: ["Read", "Glob", "Grep", "StructuredOutput"], mcpServers: [], apiKeySource: "none", model: null, sessionId: null };
 
@@ -167,6 +199,15 @@ describe("initViolation", () => {
     expect(initViolation({ ...init, tools: [...init.tools, "WebFetch"] })).toMatch(/WebFetch/);
     expect(initViolation({ ...init, mcpServers: ["tracker"] })).toMatch(/tracker/);
     expect(initViolation({ ...init, apiKeySource: "ANTHROPIC_API_KEY" })).toMatch(/API key/);
+  });
+
+  it("gives the author agent its editing tools and the app's test server, and nothing more", () => {
+    const author = { ...init, tools: ["Edit", "Glob", "Grep", "Read", "Write", "StructuredOutput", "mcp__prr__run_tests"], mcpServers: ["prr"] };
+    expect(initViolation(author, "author")).toBeNull();
+    expect(initViolation(author)).toMatch(/Edit/);
+    expect(initViolation({ ...author, mcpServers: ["prr", "tracker"] }, "author")).toMatch(/tracker/);
+    expect(initViolation({ ...author, tools: [...author.tools, "Bash"] }, "author")).toMatch(/Bash/);
+    expect(initViolation({ ...author, tools: author.tools.filter((tool) => !tool.startsWith("mcp__")), mcpServers: [] }, "author")).toMatch(/test tool/);
   });
 });
 
