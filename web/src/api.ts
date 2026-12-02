@@ -320,6 +320,17 @@ export type PullRequestAgent = {
   queue: AgentQueueSnapshot;
 };
 
+export type NotificationItem = {
+  id: number;
+  kind: "needs_you" | "queue_done" | "to_review";
+  repositoryId: number | null;
+  number: number | null;
+  label: string | null;
+  detail: Record<string, string | number>;
+  createdAt: string;
+  readAt: string | null;
+};
+
 export type SyncResult = { number: number; ok: boolean; detail: string };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -391,6 +402,10 @@ export const api = {
   pullRequestAgent: (repositoryId: number, number: number) =>
     request<PullRequestAgent>(`/pull-requests/${repositoryId}/${number}/agent`),
   agentQueue: () => request<AgentQueueSnapshot>("/agent/queue"),
+  notifications: () => request<{ items: NotificationItem[]; unread: number }>("/notifications"),
+  readNotification: (id: number) => request<unknown>(`/notifications/${id}/read`, { method: "POST" }),
+  readAllNotifications: () => request<unknown>("/notifications/read-all", { method: "POST" }),
+  setUiLocale: (locale: "en" | "pt-BR") => request<unknown>("/ui-locale", { method: "PUT", body: JSON.stringify({ locale }) }),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
   chooseComment: (id: number, choice: "pending" | "approved" | "rejected", body: string | null) =>
