@@ -300,7 +300,9 @@ export class BitbucketProvider implements Provider {
     const comments: SubmissionResult["comments"] = [];
     for (const comment of submission.comments) {
       const body: Record<string, unknown> = { content: { raw: comment.body } };
-      if (comment.path !== null) {
+      if (comment.inReplyTo !== null) {
+        body["parent"] = { id: Number(comment.inReplyTo) };
+      } else if (comment.path !== null) {
         body["inline"] = comment.line === null ? { path: comment.path } : { path: comment.path, to: comment.line };
       }
       try {

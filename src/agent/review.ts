@@ -2,12 +2,23 @@ export type Mode = "review" | "rereview";
 
 export type Decision = "request_changes" | "approve" | "needs_you";
 
+export type ThreadStatus = "fixed" | "author_right" | "still_open";
+
 export type DraftComment = {
   path: string | null;
   line: number | null;
   body: string;
   blocking: boolean;
   evidence: string;
+  inReplyTo: string | null;
+  threadStatus: ThreadStatus | null;
+};
+
+export type ThreadVerdict = {
+  id: string;
+  status: ThreadStatus;
+  blocking: boolean;
+  reply: string | null;
 };
 
 export type ReviewAnswer = {
@@ -15,11 +26,35 @@ export type ReviewAnswer = {
   verdict: "approve" | "request_changes" | "unclear";
   reason: string;
   comments: DraftComment[];
+  threads: ThreadVerdict[];
 };
 
 export type Check = { index: number; outcome: "keep" | "drop" | "fix"; body: string | null; reason: string };
 
 export type JudgedComment = DraftComment & { status: "kept" | "dropped" | "fixed"; note: string | null };
+
+const COMMENT_ITEM = {
+  type: "object",
+  properties: {
+    path: { type: ["string", "null"] },
+    line: { type: ["integer", "null"] },
+    body: { type: "string" },
+    blocking: { type: "boolean" },
+    evidence: { type: "string" },
+  },
+  required: ["path", "line", "body", "blocking", "evidence"],
+} as const;
+
+const THREAD_ITEM = {
+  type: "object",
+  properties: {
+    id: { type: "string" },
+    status: { type: "string", enum: ["fixed", "author_right", "still_open"] },
+    blocking: { type: "boolean" },
+    reply: { type: ["string", "null"] },
+  },
+  required: ["id", "status", "blocking", "reply"],
+} as const;
 
 export const REVIEW_SCHEMA = {
   type: "object",
@@ -27,22 +62,10 @@ export const REVIEW_SCHEMA = {
     summary: { type: "string" },
     verdict: { type: "string", enum: ["approve", "request_changes", "unclear"] },
     reason: { type: "string" },
-    comments: {
-      type: "array",
-      items: {
-        type: "object",
-        properties: {
-          path: { type: ["string", "null"] },
-          line: { type: ["integer", "null"] },
-          body: { type: "string" },
-          blocking: { type: "boolean" },
-          evidence: { type: "string" },
-        },
-        required: ["path", "line", "body", "blocking", "evidence"],
-      },
-    },
+    comments: { type: "array", items: COMMENT_ITEM },
+    threads: { type: "array", items: THREAD_ITEM },
   },
-  required: ["summary", "verdict", "reason", "comments"],
+  required: ["summary", "verdict", "reason", "comments", "threads"],
 } as const;
 
 export const VERIFY_SCHEMA = {
@@ -82,7 +105,18 @@ export function readReview(value: unknown): ReviewAnswer | null {
       body: comment["body"].trim(),
       blocking: comment["blocking"] === true,
       evidence: typeof comment["evidence"] === "string" ? comment["evidence"] : "",
+      inReplyTo: null,
+      threadStatus: null,
     });
+  }
+
+  const threads: ThreadVerdict[] = [];
+  for (const entry of Array.isArray(raw["threads"]) ? (raw["threads"] as unknown[]) : []) {
+    const thread = entry as Record<string, unknown> | null;
+    const status = thread?.["status"];
+    if (typeof thread?.["id"] !== "string" || (status !== "fixed" && status !== "author_right" && status !== "still_open")) continue;
+    const reply = typeof thread["reply"] === "string" && thread["reply"].trim() !== "" ? thread["reply"].trim() : null;
+    threads.push({ id: thread["id"], status, blocking: status === "still_open" && thread["blocking"] === true, reply });
   }
 
   return {
@@ -90,6 +124,7 @@ export function readReview(value: unknown): ReviewAnswer | null {
     verdict,
     reason: typeof raw["reason"] === "string" ? raw["reason"] : "",
     comments,
+    threads,
   };
 }
 
@@ -109,6 +144,32 @@ export function readChecks(value: unknown): Check[] | null {
       },
     ];
   });
+}
+
+export function onlyKnownThreads(answer: ReviewAnswer, known: ReadonlySet<string>): ReviewAnswer {
+  return { ...answer, threads: answer.threads.filter((thread) => known.has(thread.id)) };
+}
+
+export function items(answer: ReviewAnswer): DraftComment[] {
+  const replies: DraftComment[] = answer.threads
+    .filter((thread) => thread.reply !== null)
+    .map((thread) => ({
+      path: null,
+      line: null,
+      body: thread.reply!,
+      blocking: thread.status === "still_open" && thread.blocking,
+      evidence: "",
+      inReplyTo: thread.id,
+      threadStatus: thread.status,
+    }));
+  return [...answer.comments, ...replies];
+}
+
+export function missingReplies(answer: ReviewAnswer, answeredByOthers: ReadonlySet<string>): string[] {
+  return answer.threads
+    .filter((thread) => thread.reply === null)
+    .filter((thread) => thread.status === "author_right" || (thread.status === "still_open" && answeredByOthers.has(thread.id)))
+    .map((thread) => thread.id);
 }
 
 export type AnchorSource = {
@@ -147,9 +208,13 @@ export function judge(comments: DraftComment[], anchors: (string | null)[], chec
   });
 }
 
-export function decide(answer: ReviewAnswer, judged: JudgedComment[]): Decision {
-  const standing = judged.filter((comment) => comment.status !== "dropped");
-  if (standing.some((comment) => comment.blocking)) return "request_changes";
+export function decide(answer: ReviewAnswer, judged: JudgedComment[], missing: readonly string[] = []): Decision {
+  if (missing.length > 0) return "needs_you";
+  if (judged.some((comment) => comment.inReplyTo !== null && comment.status === "dropped")) return "needs_you";
+
+  const standing = judged.filter((comment) => comment.inReplyTo === null && comment.status !== "dropped");
+  const openThread = answer.threads.some((thread) => thread.status === "still_open" && thread.blocking);
+  if (openThread || standing.some((comment) => comment.blocking)) return "request_changes";
   if (answer.verdict !== "approve") return "needs_you";
   if (standing.length > 0) return "needs_you";
   return "approve";

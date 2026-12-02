@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { reviewInstructions } from "../../src/agent/prompts.ts";
-import { anchorProblem, decide, judge, readChecks, readReview, type DraftComment, type ReviewAnswer } from "../../src/agent/review.ts";
+import {
+  anchorProblem,
+  decide,
+  items,
+  judge,
+  missingReplies,
+  onlyKnownThreads,
+  readChecks,
+  readReview,
+  type DraftComment,
+  type ReviewAnswer,
+} from "../../src/agent/review.ts";
+import { answeredByOthers, buildThreads } from "../../src/agent/threads.ts";
 
 const comment = (overrides: Partial<DraftComment> = {}): DraftComment => ({
   path: "src/app.ts",
@@ -9,6 +21,8 @@ const comment = (overrides: Partial<DraftComment> = {}): DraftComment => ({
   body: "This breaks when the list is empty.",
   blocking: true,
   evidence: "const first = items[0].name;",
+  inReplyTo: null,
+  threadStatus: null,
   ...overrides,
 });
 
@@ -17,6 +31,7 @@ const answer = (verdict: ReviewAnswer["verdict"], comments: DraftComment[] = [])
   verdict,
   reason: "r",
   comments,
+  threads: [],
 });
 
 describe("readReview", () => {
@@ -33,9 +48,10 @@ describe("readReview", () => {
     });
 
     expect(read?.comments).toEqual([
-      { path: "a.ts", line: 2, body: "point", blocking: true, evidence: "x" },
-      { path: null, line: null, body: "general", blocking: false, evidence: "" },
+      { path: "a.ts", line: 2, body: "point", blocking: true, evidence: "x", inReplyTo: null, threadStatus: null },
+      { path: null, line: null, body: "general", blocking: false, evidence: "", inReplyTo: null, threadStatus: null },
     ]);
+    expect(read?.threads).toEqual([]);
   });
 
   it("refuses an answer without a known verdict", () => {
@@ -128,6 +144,113 @@ describe("reviewInstructions", () => {
   });
 
   it("checks fixes in the code on a second review", () => {
-    expect(reviewInstructions("rereview", [])).toContain("Check in the code, not in replies or resolved flags");
+    expect(reviewInstructions("rereview", [])).toContain("Judge fixes in the code, never by replies or resolved flags");
+  });
+});
+
+describe("second reviews", () => {
+  const second = (threads: ReviewAnswer["threads"], comments: DraftComment[] = [], verdict: ReviewAnswer["verdict"] = "approve"): ReviewAnswer => ({
+    summary: "",
+    verdict,
+    reason: "",
+    comments,
+    threads,
+  });
+  const kept = (list: DraftComment[]) => judge(list, list.map(() => null), list.map((_c, index) => ({ index, outcome: "keep" as const, body: null, reason: "" })));
+
+  it("reads each earlier thread's status and only trusts blocking on open ones", () => {
+    const read = readReview({
+      verdict: "request_changes",
+      comments: [],
+      threads: [
+        { id: "1", status: "fixed", blocking: true, reply: null },
+        { id: "2", status: "still_open", blocking: true, reply: " Still there. " },
+        { id: "3", status: "maybe", blocking: true, reply: null },
+      ],
+    });
+
+    expect(read?.threads).toEqual([
+      { id: "1", status: "fixed", blocking: false, reply: null },
+      { id: "2", status: "still_open", blocking: true, reply: "Still there." },
+    ]);
+  });
+
+  it("ignores threads the agent made up", () => {
+    const answer = second([{ id: "1", status: "fixed", blocking: false, reply: null }, { id: "99", status: "author_right", blocking: false, reply: "ok" }]);
+
+    expect(onlyKnownThreads(answer, new Set(["1"])).threads.map((thread) => thread.id)).toEqual(["1"]);
+  });
+
+  it("turns replies into items to check and post in their thread", () => {
+    const list = items(second([{ id: "7", status: "author_right", blocking: false, reply: "You are right." }]));
+
+    expect(list).toEqual([
+      { path: null, line: null, body: "You are right.", blocking: false, evidence: "", inReplyTo: "7", threadStatus: "author_right" },
+    ]);
+  });
+
+  it("approves when every earlier point is fixed or the author was right", () => {
+    const answer = second([
+      { id: "1", status: "fixed", blocking: false, reply: null },
+      { id: "2", status: "author_right", blocking: false, reply: "Fair point, I checked and you are right." },
+    ]);
+
+    expect(decide(answer, kept(items(answer)))).toBe("approve");
+  });
+
+  it("keeps asking for changes while a blocking point stays open, replying where the author answered", () => {
+    const answer = second([{ id: "2", status: "still_open", blocking: true, reply: "It still crashes on an empty list: line 3 reads items[0]." }], [], "request_changes");
+
+    expect(decide(answer, kept(items(answer)))).toBe("request_changes");
+  });
+
+  it("hands over when a reply did not survive the check", () => {
+    const answer = second([{ id: "2", status: "author_right", blocking: false, reply: "You are right." }]);
+    const judged = judge(items(answer), [null], [{ index: 0, outcome: "drop", body: null, reason: "the author is not right" }]);
+
+    expect(decide(answer, judged)).toBe("needs_you");
+  });
+
+  it("hands over when a reply the author is owed is missing", () => {
+    const answer = second([
+      { id: "1", status: "author_right", blocking: false, reply: null },
+      { id: "2", status: "still_open", blocking: true, reply: null },
+      { id: "3", status: "still_open", blocking: true, reply: null },
+    ]);
+
+    const missing = missingReplies(answer, new Set(["2"]));
+
+    expect(missing).toEqual(["1", "2"]);
+    expect(decide(answer, [], missing)).toBe("needs_you");
+  });
+});
+
+describe("buildThreads", () => {
+  const comment = (id: string, author: string, parentId: string | null, body = id) => ({
+    id,
+    parentId,
+    author: { ref: author, name: author.toUpperCase() },
+    body,
+    createdAt: `2026-12-01T00:00:0${id}Z`,
+    updatedAt: null,
+    inline: parentId === null ? { path: "a.ts", from: null, to: 3, outdated: false } : null,
+    resolved: false,
+  });
+
+  it("gathers every reply under its root, deep ones included, and tells whose thread it is", () => {
+    const threads = buildThreads(
+      [comment("1", "me", null), comment("2", "author", "1"), comment("3", "me", "2"), comment("4", "other", null), comment("5", "author", "4")],
+      "me",
+      "author",
+    );
+
+    expect(threads.mine).toHaveLength(1);
+    expect(threads.mine[0]).toMatchObject({ id: "1", path: "a.ts", line: 3 });
+    expect(threads.mine[0]!.replies.map((reply) => [reply.author, reply.byAuthor, reply.byMe])).toEqual([
+      ["AUTHOR", true, false],
+      ["ME", false, true],
+    ]);
+    expect(threads.others.map((thread) => thread.id)).toEqual(["4"]);
+    expect([...answeredByOthers(threads.mine)]).toEqual(["1"]);
   });
 });

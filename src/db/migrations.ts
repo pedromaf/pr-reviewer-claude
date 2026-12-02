@@ -238,4 +238,12 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    name: "0007-agent-replies",
+    sql: `
+      ALTER TABLE agent_comment ADD COLUMN in_reply_to TEXT;
+      ALTER TABLE agent_comment ADD COLUMN thread_status TEXT
+        CHECK (thread_status IN ('fixed', 'author_right', 'still_open'));
+    `,
+  },
 ];

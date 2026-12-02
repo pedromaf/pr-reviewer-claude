@@ -171,7 +171,7 @@ export type ProviderFeatures = {
 
 export type ReviewSubmission = {
   head: string;
-  comments: { path: string | null; line: number | null; body: string }[];
+  comments: { path: string | null; line: number | null; body: string; inReplyTo: string | null }[];
   verdict: Verdict | null;
   body: string | null;
 };

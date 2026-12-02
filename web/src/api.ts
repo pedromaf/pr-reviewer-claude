@@ -301,6 +301,8 @@ export type AgentComment = {
   status: "kept" | "dropped" | "fixed" | "posted" | "failed";
   note: string | null;
   snippet: SnippetLine[] | null;
+  inReplyTo: string | null;
+  threadStatus: "fixed" | "author_right" | "still_open" | null;
 };
 
 export type PullRequestAgent = {
