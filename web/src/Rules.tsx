@@ -35,6 +35,7 @@ import {
   type Rules as RulesData,
 } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
+import { AgentEnvironmentCard } from "./AgentEnvironment.tsx";
 import { NumberField } from "./NumberField.tsx";
 
 const ANY_BRANCH = "";
@@ -196,6 +197,8 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
         onChanged={() => void load()}
         onError={fail}
       />
+
+      <AgentEnvironmentCard key={repository.id} repository={repository} />
     </Space>
   );
 }

@@ -283,4 +283,20 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX notification_unread ON notification (read_at, kind, repository_id, number);
     `,
   },
+  {
+    name: "0011-agent-environment",
+    sql: `
+      CREATE TABLE agent_environment (
+        repository_id   INTEGER PRIMARY KEY REFERENCES repository(id) ON DELETE CASCADE,
+        compose         TEXT    NOT NULL,
+        service         TEXT    NOT NULL,
+        setup_command   TEXT,
+        setup_triggers  TEXT,
+        test_command    TEXT    NOT NULL,
+        focused_command TEXT,
+        junit_path      TEXT,
+        updated_at      TEXT    NOT NULL
+      );
+    `,
+  },
 ];

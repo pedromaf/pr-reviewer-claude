@@ -320,6 +320,18 @@ export type PullRequestAgent = {
   queue: AgentQueueSnapshot;
 };
 
+export type EnvironmentInput = {
+  compose: string;
+  service: string;
+  setupCommand: string | null;
+  setupTriggers: string[];
+  testCommand: string;
+  focusedCommand: string | null;
+  junitPath: string | null;
+};
+
+export type AgentEnvironment = EnvironmentInput & { repositoryId: number; updatedAt: string };
+
 export type NotificationItem = {
   id: number;
   kind: "needs_you" | "queue_done" | "to_review";
@@ -406,6 +418,22 @@ export const api = {
   readNotification: (id: number) => request<unknown>(`/notifications/${id}/read`, { method: "POST" }),
   readAllNotifications: () => request<unknown>("/notifications/read-all", { method: "POST" }),
   clearNotifications: () => request<unknown>("/notifications", { method: "DELETE" }),
+  environment: (repositoryId: number) => request<{ environment: AgentEnvironment | null }>(`/repositories/${repositoryId}/environment`),
+  deleteEnvironment: (repositoryId: number) => request<unknown>(`/repositories/${repositoryId}/environment`, { method: "DELETE" }),
+  saveEnvironment: async (
+    repositoryId: number,
+    input: EnvironmentInput,
+  ): Promise<{ environment: AgentEnvironment | null; error: string | null; problems: string[] }> => {
+    const response = await fetch(`/api/repositories/${repositoryId}/environment`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    });
+    const body = (await response.json().catch(() => ({}))) as { environment?: AgentEnvironment; error?: string; problems?: string[] };
+    if (response.status === 422) return { environment: null, error: body.error ?? null, problems: body.problems ?? [] };
+    if (!response.ok) throw new Error(body.error ?? `Request failed with ${response.status}`);
+    return { environment: body.environment ?? null, error: null, problems: [] };
+  },
   setUiLocale: (locale: "en" | "pt-BR") => request<unknown>("/ui-locale", { method: "PUT", body: JSON.stringify({ locale }) }),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),

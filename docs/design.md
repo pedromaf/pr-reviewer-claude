@@ -431,6 +431,16 @@ Answers go **in the thread**, never as a loose new comment: `submitReview` takes
 
 After an approval, if the repository lets the reviewer merge, the app fetches again, re-checks the conflict, counts approvals from the provider's current answer (not the stored one) against the repository's minimum, and merges. A provider refusing the merge — a branch rule asking for more approvals, for example — leaves the run done with the merge held and the reason logged; it is not a failure.
 
+## The author agent
+
+The second agent works on **my own** pull requests: it resolves conflicts with the base, addresses reviewers' comments and keeps the branch current, while I keep working on my own clone. Everything it touches is its own: a clone in the data folder, never the project folder, and its own test environment, never mine. When it cannot work on a pull request, it says why and leaves it to me.
+
+**Tests are not optional, and the code it writes never runs on this machine.** Running tests means running code the agent just edited — a test, a `package.json` script, a composer script. Run on the host, that is a shell by another name and the confinement above stops meaning anything. So the code runs in Docker, always; without Docker or without an environment for the repository, the pull request is turned down with the reason.
+
+**The environment is data, kept per repository** (`agent_environment`, the "Agent environment" card in Rules): a docker-compose file kept by the app rather than the repository, the service the commands run in, an optional prepare command with the files that trigger it (lockfiles), the full-suite command, an optional focused command that receives the agent's filter as `"$1"` — passed as an argument, never spliced into the shell line — and an optional JUnit report path. With the report, tests that were already failing before the change do not hold the push; without it, the exit code decides.
+
+**The compose file is checked mechanically on save**, from what `docker compose config --format json` resolves (client side, no daemon needed), with the agent's own project name (`prr-<connection>-<repository>`) and the checkout in `AGENT_CHECKOUT`. Refused: bind mounts other than the checkout, the Docker socket, `privileged`, published ports, `container_name`, `network_mode: host` or `container:`, host `pid`/`ipc`/`uts`/`userns_mode`, `cap_add`, devices, `security_opt`, `volumes_from`, `build`, secrets and configs, and volumes or networks that are external, carry `driver_opts` or are named outside the project. `env_file`, `extends` and `include` vanish into the resolved file, so they are refused on the raw text. This is what keeps the agent's containers off my containers, my database volume and my disk — in code, not by trust. Docker itself is run with a short allow-list of environment variables, so interpolation cannot pull a token from mine.
+
 ## Schema notes
 
 Things that are easy to get wrong later, recorded here rather than in the code.

@@ -5,6 +5,15 @@ import { checkAgent } from "../agent/check.ts";
 import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
 import type { AgentQueue } from "../agent/queue.ts";
 import { UI_LOCALE_KEY, type Notifications } from "../service/notifications.ts";
+import {
+  checkoutDirectory,
+  composeProblems,
+  environmentDirectory,
+  projectName,
+  resolveCompose,
+  writeComposeFile,
+} from "../environment/compose.ts";
+import { deleteEnvironment, getEnvironment, readEnvironmentInput, saveEnvironment } from "../environment/store.ts";
 import { publishRun, PublishError } from "../agent/cycle.ts";
 import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
 import { TIMEOUT_MAX_MINUTES, TIMEOUT_MIN_MINUTES, readAgentSettings, writeAgentSettings } from "../agent/settings.ts";
@@ -65,10 +74,11 @@ export type ApiDependencies = {
   agentModels?: (binary: string) => Promise<ModelInfo[]>;
   agentQueue?: AgentQueue;
   notifications?: Notifications;
+  composeResolver?: typeof resolveCompose;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, composeResolver, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
 
@@ -425,6 +435,50 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     poller.setFocus(repositoryId);
     await poller.refreshNow();
     return c.json({ ok: true, detail: result.detail });
+  });
+
+  const environmentFor = (repositoryId: number) => {
+    const repository = listRepositories(db).find((candidate) => candidate.id === repositoryId);
+    if (repository === undefined) return null;
+    const directory = environmentDirectory(config.dataDir, repository.connectionId, repository.name);
+    return {
+      repository,
+      directory,
+      compose: (file: string) => ({
+        project: projectName(repository.connectionId, repository.id),
+        file,
+        checkout: checkoutDirectory(config.dataDir, repository.connectionId, repository.name),
+      }),
+    };
+  };
+
+  api.get("/repositories/:id/environment", (c) => {
+    const id = Number(c.req.param("id"));
+    if (environmentFor(id) === null) return c.json({ error: "Unknown repository." }, 404);
+    return c.json({ environment: getEnvironment(db, id) });
+  });
+
+  api.put("/repositories/:id/environment", async (c) => {
+    const id = Number(c.req.param("id"));
+    const target = environmentFor(id);
+    if (target === null) return c.json({ error: "Unknown repository." }, 404);
+    const input = readEnvironmentInput((await c.req.json()) as Record<string, unknown>);
+    if (typeof input === "string") return c.json({ error: input }, 400);
+
+    const compose = target.compose(writeComposeFile(target.directory, "compose.check.yml", input.compose));
+    const resolved = await (composeResolver ?? resolveCompose)(compose);
+    if (resolved.error !== null) return c.json({ error: resolved.error, problems: [] }, 422);
+    const problems = composeProblems(input.compose, resolved.config, compose, input.service);
+    if (problems.length > 0) return c.json({ error: "The environment was not saved.", problems }, 422);
+
+    return c.json({ environment: saveEnvironment(db, id, input, new Date().toISOString()) });
+  });
+
+  api.delete("/repositories/:id/environment", (c) => {
+    const id = Number(c.req.param("id"));
+    if (environmentFor(id) === null) return c.json({ error: "Unknown repository." }, 404);
+    deleteEnvironment(db, id);
+    return c.json({ ok: true });
   });
 
   api.get("/rules", (c) =>
