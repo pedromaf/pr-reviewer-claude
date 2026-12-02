@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { Alert, App as AntApp, Button, Card, Descriptions, Flex, Input, Select, Switch, Tag, Typography } from "antd";
-import { RobotOutlined, SafetyCertificateOutlined } from "@ant-design/icons";
+import { CodeOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined } from "@ant-design/icons";
 
 import {
   api,
@@ -96,140 +96,150 @@ export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactEl
     }
   };
 
+  const loading = settings === null || view === null;
+  const title = (icon: ReactNode, text: string): ReactNode => (
+    <Flex gap={8} align="center">
+      {icon}
+      <Typography.Text strong>{text}</Typography.Text>
+    </Flex>
+  );
+
   return (
-    <Card
-      size="small"
-      loading={settings === null}
-      title={
-        <Flex gap={8} align="center">
-          <RobotOutlined />
-          <Typography.Text strong>{t("agentTitle")}</Typography.Text>
-        </Flex>
-      }
-    >
-      {settings === null || view === null ? null : (
-        <Flex vertical gap={4}>
-          <Typography.Paragraph type="secondary">{t("agentHint")}</Typography.Paragraph>
-
-          <Row label={t("agentRehearsal")} hint={t("agentRehearsalHint")}>
-            <Switch
-              checked={settings.rehearsal}
-              checkedChildren={t("policyOn")}
-              unCheckedChildren={t("policyOff")}
-              onChange={(rehearsal) => void save({ rehearsal })}
-            />
-          </Row>
-          {view.catalog === null ? <Alert type="info" showIcon message={t("agentModelsUnknown")} /> : null}
-          {view.readiness.includes("model_unavailable") ? (
-            <Alert type="error" showIcon message={t("agentModelGone", { model: settings.model })} />
-          ) : null}
-          {view.readiness.includes("effort_unavailable") ? (
-            <Alert type="error" showIcon message={t("agentEffortGone", { model: settings.model, effort: effortLabel(settings.effort, t) })} />
-          ) : null}
-          <Row label={t("agentModel")} hint={t("agentModelHint")}>
-            <ModelPicker
-              view={view}
-              onChange={(model) => {
-                const chosen = view.catalog?.models.find((candidate) => candidate.value === model);
-                void save({ model, effort: nextEffort(settings.effort, chosen) });
-              }}
-            />
-          </Row>
-          <Row label={t("agentEffort")} hint={t("agentEffortHint")}>
-            <EffortPicker view={view} onChange={(effort) => void save({ effort })} />
-          </Row>
-          <Row label={t("agentTimeout")} hint={t("agentTimeoutHint")}>
-            <NumberField
-              value={settings.timeoutMinutes}
-              min={view.limits.timeoutMinutes.min}
-              max={view.limits.timeoutMinutes.max}
-              suffix={t("minutes")}
-              onCommit={(timeoutMinutes) => void save({ timeoutMinutes })}
-            />
-          </Row>
-          <Typography.Text strong style={{ paddingTop: 12 }}>
-            {t("authorSettingsTitle")}
-          </Typography.Text>
-          <Typography.Paragraph type="secondary" style={{ marginBottom: 4 }}>
-            {t("authorSettingsHint")}
-          </Typography.Paragraph>
-          <Row label={t("authorRehearsalLabel")} hint={t("authorRehearsalHint")}>
-            <Switch
-              checked={settings.authorRehearsal}
-              checkedChildren={t("policyOn")}
-              unCheckedChildren={t("policyOff")}
-              onChange={(authorRehearsal) => void save({ authorRehearsal })}
-            />
-          </Row>
-          <Row label={t("authorTimeout")} hint={t("authorTimeoutHint")}>
-            <NumberField
-              value={settings.authorTimeoutMinutes}
-              min={view.limits.authorTimeoutMinutes.min}
-              max={view.limits.authorTimeoutMinutes.max}
-              suffix={t("minutes")}
-              onCommit={(authorTimeoutMinutes) => void save({ authorTimeoutMinutes })}
-            />
-          </Row>
-          <Row label={t("authorTestTimeout")} hint={t("authorTestTimeoutHint")}>
-            <NumberField
-              value={settings.testTimeoutMinutes}
-              min={view.limits.testTimeoutMinutes.min}
-              max={view.limits.testTimeoutMinutes.max}
-              suffix={t("minutes")}
-              onCommit={(testTimeoutMinutes) => void save({ testTimeoutMinutes })}
-            />
-          </Row>
-          <Row label={t("authorCommitIdentity")} hint={t("authorCommitIdentityHint")}>
-            <Flex gap={8} wrap>
-              <Input
-                key={`name:${settings.commitName}`}
-                style={{ width: 180 }}
-                defaultValue={settings.commitName}
-                placeholder={t("authorCommitName")}
-                onBlur={(event) => {
-                  if (event.target.value.trim() !== settings.commitName) void save({ commitName: event.target.value });
+    <>
+      <Card size="small" loading={loading} title={title(<SettingOutlined />, t("agentCommonTitle"))}>
+        {settings === null || view === null ? null : (
+          <Flex vertical gap={4}>
+            <Typography.Paragraph type="secondary">{t("agentCommonHint")}</Typography.Paragraph>
+            {view.catalog === null ? <Alert type="info" showIcon message={t("agentModelsUnknown")} /> : null}
+            {view.readiness.includes("model_unavailable") ? (
+              <Alert type="error" showIcon message={t("agentModelGone", { model: settings.model })} />
+            ) : null}
+            {view.readiness.includes("effort_unavailable") ? (
+              <Alert type="error" showIcon message={t("agentEffortGone", { model: settings.model, effort: effortLabel(settings.effort, t) })} />
+            ) : null}
+            <Row label={t("agentModel")} hint={t("agentModelHint")}>
+              <ModelPicker
+                view={view}
+                onChange={(model) => {
+                  const chosen = view.catalog?.models.find((candidate) => candidate.value === model);
+                  void save({ model, effort: nextEffort(settings.effort, chosen) });
                 }}
               />
+            </Row>
+            <Row label={t("agentEffort")} hint={t("agentEffortHint")}>
+              <EffortPicker view={view} onChange={(effort) => void save({ effort })} />
+            </Row>
+            <Row label={t("agentBinary")} hint={t("agentBinaryHint")}>
               <Input
-                key={`email:${settings.commitEmail}`}
-                style={{ width: 220 }}
-                defaultValue={settings.commitEmail}
-                placeholder={t("authorCommitEmail")}
-                onBlur={(event) => {
-                  if (event.target.value.trim() !== settings.commitEmail) void save({ commitEmail: event.target.value });
+                style={{ width: 240 }}
+                value={binary}
+                placeholder={t("agentBinaryPlaceholder")}
+                onChange={(event) => setBinary(event.target.value)}
+                onBlur={() => {
+                  if (binary.trim() !== settings.binary) void save({ binary });
+                }}
+                onPressEnter={() => {
+                  if (binary.trim() !== settings.binary) void save({ binary });
                 }}
               />
-            </Flex>
-          </Row>
-          <Row label={t("agentBinary")} hint={t("agentBinaryHint")}>
-            <Input
-              style={{ width: 240 }}
-              value={binary}
-              placeholder={t("agentBinaryPlaceholder")}
-              onChange={(event) => setBinary(event.target.value)}
-              onBlur={() => {
-                if (binary.trim() !== settings.binary) void save({ binary });
-              }}
-              onPressEnter={() => {
-                if (binary.trim() !== settings.binary) void save({ binary });
-              }}
-            />
-          </Row>
+            </Row>
 
-          <Flex vertical gap={12} style={{ paddingTop: 12, borderTop: "1px solid var(--ant-color-border-secondary)" }}>
-            <Flex gap={12} align="center" wrap>
-              <Button icon={<SafetyCertificateOutlined />} loading={checking} onClick={() => void test()}>
-                {t("agentTest")}
-              </Button>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t("agentTestHint")}
-              </Typography.Text>
+            <Flex vertical gap={12} style={{ paddingTop: 12, borderTop: "1px solid var(--ant-color-border-secondary)" }}>
+              <Flex gap={12} align="center" wrap>
+                <Button icon={<SafetyCertificateOutlined />} loading={checking} onClick={() => void test()}>
+                  {t("agentTest")}
+                </Button>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {t("agentTestHint")}
+                </Typography.Text>
+              </Flex>
+              {check === null ? null : <CheckResult check={check} />}
             </Flex>
-            {check === null ? null : <CheckResult check={check} />}
           </Flex>
-        </Flex>
-      )}
-    </Card>
+        )}
+      </Card>
+
+      <Card size="small" loading={loading} title={title(<RobotOutlined />, t("agentTitle"))}>
+        {settings === null || view === null ? null : (
+          <Flex vertical gap={4}>
+            <Typography.Paragraph type="secondary">{t("agentHint")}</Typography.Paragraph>
+            <Row label={t("agentRehearsal")} hint={t("agentRehearsalHint")}>
+              <Switch
+                checked={settings.rehearsal}
+                checkedChildren={t("policyOn")}
+                unCheckedChildren={t("policyOff")}
+                onChange={(rehearsal) => void save({ rehearsal })}
+              />
+            </Row>
+            <Row label={t("agentTimeout")} hint={t("agentTimeoutHint")}>
+              <NumberField
+                value={settings.timeoutMinutes}
+                min={view.limits.timeoutMinutes.min}
+                max={view.limits.timeoutMinutes.max}
+                suffix={t("minutes")}
+                onCommit={(timeoutMinutes) => void save({ timeoutMinutes })}
+              />
+            </Row>
+          </Flex>
+        )}
+      </Card>
+
+      <Card size="small" loading={loading} title={title(<CodeOutlined />, t("authorSettingsTitle"))}>
+        {settings === null || view === null ? null : (
+          <Flex vertical gap={4}>
+            <Typography.Paragraph type="secondary">{t("authorSettingsHint")}</Typography.Paragraph>
+            <Row label={t("authorRehearsalLabel")} hint={t("authorRehearsalHint")}>
+              <Switch
+                checked={settings.authorRehearsal}
+                checkedChildren={t("policyOn")}
+                unCheckedChildren={t("policyOff")}
+                onChange={(authorRehearsal) => void save({ authorRehearsal })}
+              />
+            </Row>
+            <Row label={t("authorTimeout")} hint={t("authorTimeoutHint")}>
+              <NumberField
+                value={settings.authorTimeoutMinutes}
+                min={view.limits.authorTimeoutMinutes.min}
+                max={view.limits.authorTimeoutMinutes.max}
+                suffix={t("minutes")}
+                onCommit={(authorTimeoutMinutes) => void save({ authorTimeoutMinutes })}
+              />
+            </Row>
+            <Row label={t("authorTestTimeout")} hint={t("authorTestTimeoutHint")}>
+              <NumberField
+                value={settings.testTimeoutMinutes}
+                min={view.limits.testTimeoutMinutes.min}
+                max={view.limits.testTimeoutMinutes.max}
+                suffix={t("minutes")}
+                onCommit={(testTimeoutMinutes) => void save({ testTimeoutMinutes })}
+              />
+            </Row>
+            <Row label={t("authorCommitIdentity")} hint={t("authorCommitIdentityHint")}>
+              <Flex gap={8} wrap>
+                <Input
+                  key={`name:${settings.commitName}`}
+                  style={{ width: 180 }}
+                  defaultValue={settings.commitName}
+                  placeholder={t("authorCommitName")}
+                  onBlur={(event) => {
+                    if (event.target.value.trim() !== settings.commitName) void save({ commitName: event.target.value });
+                  }}
+                />
+                <Input
+                  key={`email:${settings.commitEmail}`}
+                  style={{ width: 220 }}
+                  defaultValue={settings.commitEmail}
+                  placeholder={t("authorCommitEmail")}
+                  onBlur={(event) => {
+                    if (event.target.value.trim() !== settings.commitEmail) void save({ commitEmail: event.target.value });
+                  }}
+                />
+              </Flex>
+            </Row>
+          </Flex>
+        )}
+      </Card>
+    </>
   );
 }
 
