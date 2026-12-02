@@ -45,7 +45,7 @@ import type { AuthorView } from "./api.ts";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Snippet } from "./Snippet.tsx";
 import { useTranslate, type MessageKey } from "./i18n.ts";
-import { GitState, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
+import { GitState, authorHasWork, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, verdictColor, verdictLabel } from "./Queue.tsx";
 
 const GATE_REASON: Record<GateReason, MessageKey> = {
   draft_not_reviewed: "gateDraftNotReviewed",
@@ -218,7 +218,7 @@ export function PullRequestPage({
           <Flex gap={8} wrap>
             {mine ? (
               <ReviewButton
-                eligible={!item.draft}
+                eligible={authorHasWork(item)}
                 position={author?.position ?? null}
                 label="authorStart"
                 notEligible="authorNotEligible"
