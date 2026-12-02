@@ -157,7 +157,14 @@ function mine(input: ClassifyInput): Classification {
     };
   }
 
-  return { state: "mine", waitingOn: "me", rule: "my_pull_request", detail: null };
+  const approved = input.reviewers.filter(
+    (reviewer) => reviewer.userRef !== input.identityRef && reviewer.verdict === "approved",
+  );
+  if (approved.length > 0) {
+    return { state: "mine", waitingOn: "other_reviewer", rule: "my_pull_request_approved", detail: { reviewer: names(approved) } };
+  }
+
+  return { state: "mine", waitingOn: "me", rule: "my_pull_request_no_reviewer", detail: null };
 }
 
 function otherReviewers(input: ClassifyInput): ReviewerState[] {
