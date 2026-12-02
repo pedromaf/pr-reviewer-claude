@@ -520,7 +520,7 @@ describe("rules", () => {
 
     const response = await send(app, "POST", "/rules/instructions/copy", { from: repositoryId, to: other });
 
-    expect(await response.json()).toEqual({ copied: 2 });
+    expect(await response.json()).toEqual({ copied: 2, skipped: 0 });
     expect((await send(app, "POST", "/rules/instructions/copy", { from: other, to: other })).status).toBe(400);
   });
 });

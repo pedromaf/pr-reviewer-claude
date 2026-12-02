@@ -324,7 +324,7 @@ function Instructions({
     if (copyFrom === undefined) return;
     await run(async () => {
       const result = await api.copyInstructions(copyFrom, repository.id);
-      message.success(t("instructionsCopied", { n: result.copied }));
+      message.success(t(result.skipped === 0 ? "instructionsCopied" : "instructionsCopiedSkipped", { n: result.copied, skipped: result.skipped }));
     });
     setCopyFrom(undefined);
   };

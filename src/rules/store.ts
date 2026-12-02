@@ -96,12 +96,25 @@ export function createInstruction(db: Database, repositoryId: number, body: stri
   return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 }
 
-export function copyInstructions(db: Database, from: number, to: number, now: string): number {
-  const source = listInstructions(db).filter((item) => item.repositoryId === from);
+export function copyInstructions(
+  db: Database,
+  from: number,
+  to: number,
+  now: string,
+): { copied: number; skipped: number } {
+  const all = listInstructions(db);
+  const present = new Set(all.filter((item) => item.repositoryId === to).map((item) => item.body.trim()));
+  const source = all.filter((item) => item.repositoryId === from);
+  const copying = source.filter((item) => {
+    const body = item.body.trim();
+    if (present.has(body)) return false;
+    present.add(body);
+    return true;
+  });
 
   db.exec("BEGIN");
   try {
-    for (const item of source) {
+    for (const item of copying) {
       db.prepare(
         `INSERT INTO rule (type, scope, scope_id, body, enabled, created_at, updated_at)
          VALUES ('conduct', 'repository', ?, ?, ?, ?, ?)`,
@@ -112,7 +125,7 @@ export function copyInstructions(db: Database, from: number, to: number, now: st
     db.exec("ROLLBACK");
     throw error;
   }
-  return source.length;
+  return { copied: copying.length, skipped: source.length - copying.length };
 }
 
 export function updateInstruction(

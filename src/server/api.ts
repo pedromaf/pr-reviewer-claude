@@ -385,8 +385,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     if (from === null || to === null) return c.json({ error: "Unknown repository." }, 404);
     if (from.id === to.id) return c.json({ error: "Pick a different repository to copy from." }, 400);
 
-    const copied = copyInstructions(db, from.id, to.id, new Date().toISOString());
-    return c.json({ copied });
+    return c.json(copyInstructions(db, from.id, to.id, new Date().toISOString()));
   });
 
   api.patch("/rules/instructions/:id", async (c) => {

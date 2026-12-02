@@ -142,7 +142,7 @@ describe("rules in the database", () => {
     const off = createInstruction(db, repositoryId, "second", NOW);
     updateInstruction(db, off, { enabled: false }, NOW);
 
-    expect(copyInstructions(db, repositoryId, otherRepositoryId, NOW)).toBe(2);
+    expect(copyInstructions(db, repositoryId, otherRepositoryId, NOW)).toEqual({ copied: 2, skipped: 0 });
     expect(
       listInstructions(db)
         .filter((item) => item.repositoryId === otherRepositoryId)
@@ -211,5 +211,26 @@ describe("0005-rules-per-repository", () => {
     ]);
     expect(listInstructions(db)).toEqual([]);
     expect(db.prepare("SELECT * FROM repository WHERE id = 1").get()).not.toHaveProperty("base_branch");
+  });
+});
+
+describe("copying instructions twice", () => {
+  it("leaves out texts the target already has, so copies of copies do not pile up", () => {
+    const db = openDatabase(":memory:");
+    const connectionId = createConnection(
+      db,
+      { provider: "bitbucket", host: "h", workspace: "w", label: "l", identityRef: "me", identityName: null, token: "t" },
+      NOW,
+    );
+    const from = createRepository(db, { connectionId, name: "app" }, NOW);
+    const to = createRepository(db, { connectionId, name: "api" }, NOW);
+    createInstruction(db, from, "Write in Portuguese.", NOW);
+    createInstruction(db, from, "Be brief.", NOW);
+    createInstruction(db, from, "Be brief.", NOW);
+    createInstruction(db, to, "  Write in Portuguese.  ", NOW);
+
+    expect(copyInstructions(db, from, to, NOW)).toEqual({ copied: 1, skipped: 2 });
+    expect(copyInstructions(db, from, to, NOW)).toEqual({ copied: 0, skipped: 3 });
+    expect(instructionsFor(db, to).sort()).toEqual(["  Write in Portuguese.  ", "Be brief."].sort());
   });
 });
