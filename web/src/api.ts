@@ -391,7 +391,7 @@ export const api = {
   createInstruction: (repositoryId: number, body: string) =>
     request<{ id: number }>("/rules/instructions", { method: "POST", body: JSON.stringify({ repositoryId, body }) }),
   copyInstructions: (from: number, to: number) =>
-    request<{ copied: number }>("/rules/instructions/copy", { method: "POST", body: JSON.stringify({ from, to }) }),
+    request<{ copied: number; skipped: number }>("/rules/instructions/copy", { method: "POST", body: JSON.stringify({ from, to }) }),
   syncAll: (repositoryId: number) =>
     request<{ results: SyncResult[] }>(`/repositories/${repositoryId}/sync-all`, { method: "POST" }),
   updateInstruction: (id: number, changes: { body?: string; enabled?: boolean }) =>
