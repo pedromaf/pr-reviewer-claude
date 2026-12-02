@@ -121,18 +121,31 @@ function mine(input: ClassifyInput): Classification {
   const changes = input.reviewers.filter(
     (reviewer) => reviewer.userRef !== input.identityRef && reviewer.verdict === "changes_requested",
   );
+  const onlySynced = input.headSource === "sync" && sameCommit(input.reviewedHead, input.head);
+  const answered = onlySynced ? [] : changes.filter((reviewer) => isAfter(input.headCommittedAt, reviewer.participatedAt));
+  const open = changes.filter((reviewer) => !answered.includes(reviewer));
+  const names = (reviewers: ReviewerState[]): string => reviewers.map((r) => r.name ?? r.userRef).join(", ");
 
-  if (changes.length > 0) {
+  if (open.length > 0) {
     return {
       state: "mine",
       waitingOn: "me",
       rule: "my_pull_request_changes_requested",
-      detail: { reviewer: changes.map((r) => r.name ?? r.userRef).join(", ") },
+      detail: { reviewer: names(open) },
     };
   }
 
   if (input.conflict === "conflict") {
     return { state: "mine", waitingOn: "me", rule: "my_pull_request_conflict", detail: null };
+  }
+
+  if (answered.length > 0) {
+    return {
+      state: "mine",
+      waitingOn: "other_reviewer",
+      rule: "my_pull_request_changes_sent",
+      detail: { reviewer: names(answered) },
+    };
   }
 
   if (pending.length > 0) {

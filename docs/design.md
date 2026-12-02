@@ -460,6 +460,8 @@ The second agent works on **my own** pull requests: it resolves conflicts with t
 
 Pausing an author run and resuming it starts it over: its edits live in a clone the next item may reset, so the sessions cannot be continued the way the reviewer's are.
 
+**A change request I answered is the reviewer's turn.** On the provider, a reviewer's "changes requested" stays until that reviewer reviews again, so it cannot tell me whose turn it is. When the head of my pull request was committed after that reviewer last took part, the pull request waits on them ("changes sent"), not on me; a head that only came from syncing with the base does not count as an answer. Publishing an author run records the pushed head and its commit date at once, so the list moves without waiting for a sync.
+
 **Tests run through the app, not the agent.** The agent's single non-file tool is the app's MCP server (`src/author/testServer.ts`), launched by Claude Code with the repository's environment in one variable. It runs the focused command with the agent's filter as `"$1"`, or the full suite, in a throwaway container of the agent's project (`docker compose run --rm`), and returns the exit code, the failing tests from the JUnit report and the end of the output. The containers are taken down at the end of every item, never with `-v`.
 
 ## Schema notes

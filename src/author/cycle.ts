@@ -497,7 +497,13 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
   const at = (): string => new Date().toISOString();
   if (run.resultHead !== run.startHead) {
     await agentGit(clone, ["push", "--quiet", "origin", `${run.resultHead}:refs/heads/${run.branch}`], auth);
-    db.prepare("UPDATE pull_request SET head = ? WHERE repository_id = ? AND number = ?").run(run.resultHead, item.repositoryId, item.number);
+    const committedAt = (await agentGit(clone, ["log", "-1", "--format=%cI", run.resultHead], auth)).trim();
+    db.prepare("UPDATE pull_request SET head = ?, head_committed_at = ? WHERE repository_id = ? AND number = ?").run(
+      run.resultHead,
+      committedAt === "" ? at() : committedAt,
+      item.repositoryId,
+      item.number,
+    );
     writeEvent(db, item.repositoryId, item.number, "pushed", at(), `${run.commits.length} commits by the agent`);
     note("publish", "pushed", `${run.commits.length} commits`);
   }
