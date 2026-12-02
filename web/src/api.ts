@@ -535,8 +535,8 @@ export const api = {
     request<{ id: number }>("/rules/instructions", { method: "POST", body: JSON.stringify({ repositoryId, body }) }),
   copyInstructions: (from: number, to: number) =>
     request<{ copied: number; skipped: number }>("/rules/instructions/copy", { method: "POST", body: JSON.stringify({ from, to }) }),
-  syncAll: (repositoryId: number) =>
-    request<{ results: SyncResult[] }>(`/repositories/${repositoryId}/sync-all`, { method: "POST" }),
+  syncAll: (repositoryId: number, scope: "mine" | "others") =>
+    request<{ results: SyncResult[] }>(`/repositories/${repositoryId}/sync-all?scope=${scope}`, { method: "POST" }),
   updateInstruction: (id: number, changes: { body?: string; enabled?: boolean }) =>
     request<unknown>(`/rules/instructions/${id}`, { method: "PATCH", body: JSON.stringify(changes) }),
   deleteInstruction: (id: number) => request<unknown>(`/rules/instructions/${id}`, { method: "DELETE" }),

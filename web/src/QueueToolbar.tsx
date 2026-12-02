@@ -3,7 +3,7 @@ import { Button, Card, Divider, Flex, Popconfirm, Select, Typography } from "ant
 import { CaretRightOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 
 import type { QueueItem, Repository } from "./api.ts";
-import { useTranslate } from "./i18n.ts";
+import { useTranslate, type MessageKey } from "./i18n.ts";
 import { QueueSummary } from "./Queue.tsx";
 
 export function QueueToolbar({
@@ -17,6 +17,7 @@ export function QueueToolbar({
   onRefresh,
   canSyncAll,
   onSyncAll,
+  syncAllConfirm,
   reviewAll,
 }: {
   repositories: Repository[];
@@ -29,6 +30,7 @@ export function QueueToolbar({
   onRefresh: () => void;
   canSyncAll: boolean;
   onSyncAll: () => void;
+  syncAllConfirm: MessageKey;
   reviewAll?: { count: number; onReviewAll: () => void };
 }): ReactElement {
   const { t } = useTranslate();
@@ -65,7 +67,7 @@ export function QueueToolbar({
             </Popconfirm>
           )}
           {canSyncAll ? (
-            <Popconfirm title={t("syncAllConfirm")} onConfirm={onSyncAll} overlayStyle={{ maxWidth: 360 }}>
+            <Popconfirm title={t(syncAllConfirm)} onConfirm={onSyncAll} overlayStyle={{ maxWidth: 360 }}>
               <Button icon={<SyncOutlined />} disabled={refreshing}>
                 {t("syncAll")}
               </Button>
