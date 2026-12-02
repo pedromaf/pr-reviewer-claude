@@ -105,7 +105,7 @@ export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactEl
   );
 
   return (
-    <>
+    <Flex vertical gap="large">
       <Card size="small" loading={loading} title={title(<SettingOutlined />, t("agentCommonTitle"))}>
         {settings === null || view === null ? null : (
           <Flex vertical gap={4}>
@@ -239,7 +239,7 @@ export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactEl
           </Flex>
         )}
       </Card>
-    </>
+    </Flex>
   );
 }
 
