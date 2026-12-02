@@ -35,6 +35,7 @@ import {
   listConnections,
   listEvents,
   countEvents,
+  clearEvents,
   listPullRequestEvents,
   listQueue,
   listRepositories,
@@ -323,13 +324,32 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
 
   api.get("/queue", (c) => c.json({ items: listQueue(db).filter((item) => !item.draft), status: poller.status }));
 
+  const eventScope = (value: string | undefined): number | null | undefined => {
+    if (value === undefined || value === "") return null;
+    const id = Number.parseInt(value, 10);
+    return Number.isNaN(id) ? undefined : id;
+  };
+
   api.get("/events", (c) => {
+    const repositoryId = eventScope(c.req.query("repositoryId"));
+    if (repositoryId === undefined) return c.json({ error: "Unknown repository." }, 400);
     const limit = Number.parseInt(c.req.query("limit") ?? "100", 10);
     const offset = Number.parseInt(c.req.query("offset") ?? "0", 10);
     return c.json({
-      events: listEvents(db, Number.isNaN(limit) ? 100 : Math.min(Math.max(limit, 1), 200), Number.isNaN(offset) ? 0 : Math.max(offset, 0)),
-      total: countEvents(db),
+      events: listEvents(
+        db,
+        Number.isNaN(limit) ? 100 : Math.min(Math.max(limit, 1), 200),
+        Number.isNaN(offset) ? 0 : Math.max(offset, 0),
+        repositoryId,
+      ),
+      total: countEvents(db, repositoryId),
     });
+  });
+
+  api.delete("/events", (c) => {
+    const repositoryId = eventScope(c.req.query("repositoryId"));
+    if (repositoryId === undefined) return c.json({ error: "Unknown repository." }, 400);
+    return c.json({ deleted: clearEvents(db, repositoryId) });
   });
 
   api.put("/focus", async (c) => {

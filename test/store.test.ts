@@ -10,6 +10,7 @@ import {
   listConnections,
   listEvents,
   countEvents,
+  clearEvents,
   listQueue,
   listRepositories,
   recordMergeCheck,
@@ -17,6 +18,7 @@ import {
   setRepositoryActive,
 } from "../src/db/store.ts";
 import { setPolicy } from "../src/rules/store.ts";
+import { writeEvent } from "../src/service/records.ts";
 
 const NOW = "2026-11-26T12:00:00.000Z";
 const ME = "account:me";
@@ -289,6 +291,23 @@ describe("listQueue", () => {
     expect(countEvents(db)).toBe(5);
     expect(listEvents(db, 2, 0).map((event) => event.detail)).toEqual(["5", "4"]);
     expect(listEvents(db, 2, 4).map((event) => event.detail)).toEqual(["1"]);
+  });
+
+  it("filters and clears the activity of one repository, leaving the others", () => {
+    const owner = db.prepare("SELECT connection_id FROM repository WHERE id = ?").get(repositoryId) as { connection_id: number };
+    const otherId = createRepository(db, { connectionId: owner.connection_id, name: "other" }, NOW);
+    addPullRequest(db, repositoryId, { number: 1 });
+    addPullRequest(db, otherId, { number: 2 });
+    writeEvent(db, repositoryId, 1, "synced", NOW, null);
+    writeEvent(db, otherId, 2, "merged", NOW, null, "agent");
+
+    expect(countEvents(db, otherId)).toBe(1);
+    expect(listEvents(db, 10, 0, otherId)).toMatchObject([{ number: 2, type: "merged", actor: "agent", title: expect.any(String) }]);
+
+    expect(clearEvents(db, otherId)).toBe(1);
+    expect(countEvents(db)).toBe(1);
+    expect(clearEvents(db, null)).toBe(1);
+    expect(countEvents(db)).toBe(0);
   });
 
   it("leaves out anything that is no longer open", () => {
