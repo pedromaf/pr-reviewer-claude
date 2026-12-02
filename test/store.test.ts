@@ -9,6 +9,7 @@ import {
   getConnectionToken,
   listConnections,
   listEvents,
+  countEvents,
   listQueue,
   listRepositories,
   recordMergeCheck,
@@ -278,6 +279,16 @@ describe("listQueue", () => {
     setRepositoryActive(db, repositoryId, true);
     expect(listQueue(db)).toHaveLength(1);
     expect(listEvents(db)).toHaveLength(1);
+  });
+
+  it("pages the activity from the newest, with the total", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    const insert = db.prepare("INSERT INTO event (repository_id, number, type, at, detail) VALUES (?, 1, 'synced', ?, ?)");
+    for (let index = 1; index <= 5; index++) insert.run(repositoryId, NOW, String(index));
+
+    expect(countEvents(db)).toBe(5);
+    expect(listEvents(db, 2, 0).map((event) => event.detail)).toEqual(["5", "4"]);
+    expect(listEvents(db, 2, 4).map((event) => event.detail)).toEqual(["1"]);
   });
 
   it("leaves out anything that is no longer open", () => {

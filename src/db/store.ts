@@ -333,15 +333,22 @@ export type EventRow = {
   detail: string | null;
 };
 
-export function listEvents(db: Database, limit = 100): EventRow[] {
+export function listEvents(db: Database, limit = 100, offset = 0): EventRow[] {
   return db
     .prepare(
       `SELECT e.id, r.name AS repository, e.number, e.type, e.at, e.detail
        FROM event e JOIN repository r ON r.id = e.repository_id
        WHERE r.active = 1
-       ORDER BY e.id DESC LIMIT ?`,
+       ORDER BY e.id DESC LIMIT ? OFFSET ?`,
     )
-    .all(limit) as EventRow[];
+    .all(limit, offset) as EventRow[];
+}
+
+export function countEvents(db: Database): number {
+  const row = db
+    .prepare("SELECT COUNT(*) AS total FROM event e JOIN repository r ON r.id = e.repository_id WHERE r.active = 1")
+    .get() as { total: number };
+  return row.total;
 }
 
 export function listPullRequestEvents(db: Database, repositoryId: number, number: number): EventRow[] {

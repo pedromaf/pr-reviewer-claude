@@ -429,7 +429,8 @@ export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
   pullRequest: (repositoryId: number, number: number) =>
     request<PullRequestPage>(`/pull-requests/${repositoryId}/${number}`),
-  events: () => request<{ events: ActivityEvent[] }>("/events"),
+  events: (limit: number, offset: number) =>
+    request<{ events: ActivityEvent[]; total: number }>(`/events?limit=${limit}&offset=${offset}`),
   refresh: () => request<{ status: PollerStatus }>("/refresh", { method: "POST" }),
   focus: (repositoryId: number | null) =>
     request<{ status: PollerStatus }>("/focus", { method: "PUT", body: JSON.stringify({ repositoryId }) }),

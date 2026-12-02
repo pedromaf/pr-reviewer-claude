@@ -34,6 +34,7 @@ import {
   getConnectionToken,
   listConnections,
   listEvents,
+  countEvents,
   listPullRequestEvents,
   listQueue,
   listRepositories,
@@ -324,7 +325,11 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
 
   api.get("/events", (c) => {
     const limit = Number.parseInt(c.req.query("limit") ?? "100", 10);
-    return c.json({ events: listEvents(db, Number.isNaN(limit) ? 100 : limit) });
+    const offset = Number.parseInt(c.req.query("offset") ?? "0", 10);
+    return c.json({
+      events: listEvents(db, Number.isNaN(limit) ? 100 : Math.min(Math.max(limit, 1), 200), Number.isNaN(offset) ? 0 : Math.max(offset, 0)),
+      total: countEvents(db),
+    });
   });
 
   api.put("/focus", async (c) => {
