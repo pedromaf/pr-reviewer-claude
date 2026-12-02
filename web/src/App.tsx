@@ -34,6 +34,7 @@ import {
   api,
   type ActionName,
   type ActivityEvent,
+  type AgentQueueSnapshot,
   type AgentReadiness,
   type PollerStatus,
   type QueueItem,
@@ -46,6 +47,7 @@ import {
   useTranslate,
   type Locale,
 } from "./i18n.ts";
+import { queueEntry, queuePosition } from "./AgentPanel.tsx";
 import { effortLabel } from "./AgentSettings.tsx";
 import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
 import { Notices } from "./Notices.tsx";
@@ -115,6 +117,7 @@ function Shell(): ReactElement {
   const [acting, setActing] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [agentTick, setAgentTick] = useState(0);
+  const [agentQueue, setAgentQueue] = useState<AgentQueueSnapshot | null>(null);
   const [agent, setAgent] = useState<{ model: string; effort: string; readiness: AgentReadiness[] } | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
@@ -138,7 +141,11 @@ function Shell(): ReactElement {
   useEffect(() => {
     void load();
     const source = new EventSource("/api/stream");
-    source.addEventListener("agent", () => setAgentTick((tick) => tick + 1));
+    void api.agentQueue().then(setAgentQueue).catch(() => undefined);
+    source.addEventListener("agent", (event) => {
+      setAgentQueue(JSON.parse(event.data) as AgentQueueSnapshot);
+      setAgentTick((tick) => tick + 1);
+    });
     source.addEventListener("queue", (event) => {
       const next = (JSON.parse(event.data) as { status: PollerStatus }).status;
       setStatus(next);
@@ -207,6 +214,19 @@ function Shell(): ReactElement {
     }
   };
 
+  const reviewWithAgent = async (repositoryId: number, number: number): Promise<void> => {
+    try {
+      await api.review(repositoryId, number);
+    } catch (cause) {
+      message.error(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  const stopAgent = async (repositoryId: number, number: number): Promise<void> => {
+    const entry = queueEntry(agentQueue, repositoryId, number);
+    if (entry !== null) await api.cancelRun(entry.runId).catch(() => undefined);
+  };
+
   const updating = !stopped && (busy || acting || status?.busy === true);
 
   const quit = async (): Promise<void> => {
@@ -221,6 +241,10 @@ function Shell(): ReactElement {
   };
 
   const visibleItems = items.filter((item) => item.repositoryId === selected);
+  const reviewable = visibleItems.filter(
+    (item) =>
+      item.classification.state === "awaiting_review" && queuePosition(agentQueue, item.repositoryId, item.number) === null,
+  );
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
@@ -269,7 +293,12 @@ function Shell(): ReactElement {
             zIndex: 10,
           }}
         >
-          <Flex justify="flex-end" align="center" style={{ height: "100%" }} gap={12}>
+          <Flex justify="space-between" align="center" style={{ height: "100%" }} gap={12}>
+            <AgentIndicator
+              snapshot={agentQueue}
+              items={items}
+              onOpen={(repositoryId, number) => setOpened({ repositoryId, number })}
+            />
             <Space size={10}>
               <Segmented
                 value={locale}
@@ -347,6 +376,18 @@ function Shell(): ReactElement {
                 onRefresh={() => void refresh()}
                 canSyncAll={activeRepositories.find((repository) => repository.id === selected)?.policies.baseSync === "batch"}
                 onSyncAll={() => void syncAll()}
+                reviewAll={
+                  view === "reviews"
+                    ? {
+                        count: reviewable.length,
+                        onReviewAll: () => {
+                          void (async () => {
+                            for (const item of reviewable) await reviewWithAgent(item.repositoryId, item.number);
+                          })();
+                        },
+                      }
+                    : undefined
+                }
               />
               {activeRepositories.length === 0 ? (
                 <Empty description={t("emptyRepositories")} />
@@ -356,6 +397,15 @@ function Shell(): ReactElement {
                   error={error}
                   emptyText={t(view === "mine" ? "emptyMine" : "emptyReviews")}
                   onOpen={(item) => setOpened({ repositoryId: item.repositoryId, number: item.number })}
+                  agent={
+                    view === "reviews"
+                      ? {
+                          position: (item) => queuePosition(agentQueue, item.repositoryId, item.number),
+                          onReview: (item) => void reviewWithAgent(item.repositoryId, item.number),
+                          onStop: (item) => void stopAgent(item.repositoryId, item.number),
+                        }
+                      : undefined
+                  }
                 />
               )}
             </Space>
@@ -371,6 +421,36 @@ function Shell(): ReactElement {
         </Layout.Content>
       </Layout>
     </Layout>
+  );
+}
+
+function AgentIndicator({
+  snapshot,
+  items,
+  onOpen,
+}: {
+  snapshot: AgentQueueSnapshot | null;
+  items: QueueItem[];
+  onOpen: (repositoryId: number, number: number) => void;
+}): ReactElement {
+  const { t } = useTranslate();
+  const running = snapshot?.running ?? null;
+  if (running === null) return <span />;
+
+  const item = items.find((candidate) => candidate.repositoryId === running.repositoryId && candidate.number === running.number);
+  const label = `${item?.repository ?? ""} #${running.number}`.trim();
+  const waiting = snapshot?.queued.length ?? 0;
+
+  return (
+    <Button type="text" onClick={() => onOpen(running.repositoryId, running.number)}>
+      <Space size={8}>
+        <Spin size="small" />
+        <Typography.Text>
+          {t("agentHeaderRunning", { pr: label })}
+          {waiting === 0 ? "" : ` · ${t("agentHeaderQueued", { n: waiting })}`}
+        </Typography.Text>
+      </Space>
+    </Button>
   );
 }
 

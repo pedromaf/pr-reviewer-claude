@@ -4,6 +4,7 @@ import { Alert, Avatar, Badge, Card, Empty, Flex, Space, Table, Tabs, Tag, Toolt
 import type { ColumnsType } from "antd/es/table";
 
 import type { Classification, QueueItem, QueueState, WaitingOn } from "./api.ts";
+import { RowAgent } from "./AgentPanel.tsx";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const ORDER: QueueState[] = [
@@ -71,11 +72,13 @@ export function Queue({
   error,
   emptyText,
   onOpen,
+  agent,
 }: {
   items: QueueItem[];
   error: string | null;
   emptyText: string;
   onOpen: (item: QueueItem) => void;
+  agent?: AgentColumn;
 }): ReactElement {
   const { t } = useTranslate();
   const { token } = theme.useToken();
@@ -123,7 +126,7 @@ export function Queue({
               <Table<QueueItem>
                 rowKey={(item) => `${item.repositoryId}#${item.number}`}
                 dataSource={group.rows}
-                columns={columns(t, token.colorTextTertiary)}
+                columns={columns(t, token.colorTextTertiary, agent)}
                 pagination={false}
                 size="small"
                 onRow={(item) => ({ onClick: () => onOpen(item), style: { cursor: "pointer" } })}
@@ -136,7 +139,13 @@ export function Queue({
   );
 }
 
-function columns(t: Translate, muted: string): ColumnsType<QueueItem> {
+export type AgentColumn = {
+  position: (item: QueueItem) => "running" | number | null;
+  onReview: (item: QueueItem) => void;
+  onStop: (item: QueueItem) => void;
+};
+
+function columns(t: Translate, muted: string, agent?: AgentColumn): ColumnsType<QueueItem> {
   return [
     {
       title: t("columnPullRequest"),
@@ -161,7 +170,7 @@ function columns(t: Translate, muted: string): ColumnsType<QueueItem> {
     {
       title: t("columnTitle"),
       dataIndex: "title",
-      width: "36%",
+      width: "30%",
       minWidth: 200,
       render: (_value, item) => <Typography.Text>{item.title}</Typography.Text>,
     },
@@ -196,6 +205,25 @@ function columns(t: Translate, muted: string): ColumnsType<QueueItem> {
       responsive: ["lg"],
       render: (_value, item) => <Reviewers item={item} t={t} />,
     },
+    ...(agent === undefined
+      ? []
+      : [
+          {
+            title: t("agentSection"),
+            key: "agent",
+            width: "11%",
+            minWidth: 120,
+            align: "center" as const,
+            render: (_value: unknown, item: QueueItem) => (
+              <RowAgent
+                eligible={item.classification.state === "awaiting_review"}
+                position={agent.position(item)}
+                onReview={() => agent.onReview(item)}
+                onStop={() => agent.onStop(item)}
+              />
+            ),
+          },
+        ]),
   ];
 }
 

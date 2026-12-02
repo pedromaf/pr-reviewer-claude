@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 import { Button, Card, Divider, Flex, Popconfirm, Select, Typography } from "antd";
-import { ReloadOutlined, SyncOutlined } from "@ant-design/icons";
+import { CaretRightOutlined, ReloadOutlined, SyncOutlined } from "@ant-design/icons";
 
 import type { QueueItem, Repository } from "./api.ts";
 import { useTranslate } from "./i18n.ts";
@@ -17,6 +17,7 @@ export function QueueToolbar({
   onRefresh,
   canSyncAll,
   onSyncAll,
+  reviewAll,
 }: {
   repositories: Repository[];
   selected: number | undefined;
@@ -28,6 +29,7 @@ export function QueueToolbar({
   onRefresh: () => void;
   canSyncAll: boolean;
   onSyncAll: () => void;
+  reviewAll?: { count: number; onReviewAll: () => void };
 }): ReactElement {
   const { t } = useTranslate();
 
@@ -55,6 +57,13 @@ export function QueueToolbar({
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             {t("lastRun")}: {lastRunAt === null ? t("never") : new Date(lastRunAt).toLocaleTimeString()}
           </Typography.Text>
+          {reviewAll === undefined || reviewAll.count === 0 ? null : (
+            <Popconfirm title={t("reviewAllConfirm", { n: reviewAll.count })} onConfirm={reviewAll.onReviewAll} overlayStyle={{ maxWidth: 360 }}>
+              <Button type="primary" icon={<CaretRightOutlined />} disabled={refreshing}>
+                {t("reviewAll", { n: reviewAll.count })}
+              </Button>
+            </Popconfirm>
+          )}
           {canSyncAll ? (
             <Popconfirm title={t("syncAllConfirm")} onConfirm={onSyncAll} overlayStyle={{ maxWidth: 360 }}>
               <Button icon={<SyncOutlined />} disabled={refreshing}>
