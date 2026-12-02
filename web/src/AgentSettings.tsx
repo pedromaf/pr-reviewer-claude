@@ -147,6 +147,60 @@ export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactEl
               onCommit={(timeoutMinutes) => void save({ timeoutMinutes })}
             />
           </Row>
+          <Typography.Text strong style={{ paddingTop: 12 }}>
+            {t("authorSettingsTitle")}
+          </Typography.Text>
+          <Typography.Paragraph type="secondary" style={{ marginBottom: 4 }}>
+            {t("authorSettingsHint")}
+          </Typography.Paragraph>
+          <Row label={t("authorRehearsalLabel")} hint={t("authorRehearsalHint")}>
+            <Switch
+              checked={settings.authorRehearsal}
+              checkedChildren={t("policyOn")}
+              unCheckedChildren={t("policyOff")}
+              onChange={(authorRehearsal) => void save({ authorRehearsal })}
+            />
+          </Row>
+          <Row label={t("authorTimeout")} hint={t("authorTimeoutHint")}>
+            <NumberField
+              value={settings.authorTimeoutMinutes}
+              min={view.limits.authorTimeoutMinutes.min}
+              max={view.limits.authorTimeoutMinutes.max}
+              suffix={t("minutes")}
+              onCommit={(authorTimeoutMinutes) => void save({ authorTimeoutMinutes })}
+            />
+          </Row>
+          <Row label={t("authorTestTimeout")} hint={t("authorTestTimeoutHint")}>
+            <NumberField
+              value={settings.testTimeoutMinutes}
+              min={view.limits.testTimeoutMinutes.min}
+              max={view.limits.testTimeoutMinutes.max}
+              suffix={t("minutes")}
+              onCommit={(testTimeoutMinutes) => void save({ testTimeoutMinutes })}
+            />
+          </Row>
+          <Row label={t("authorCommitIdentity")} hint={t("authorCommitIdentityHint")}>
+            <Flex gap={8} wrap>
+              <Input
+                key={`name:${settings.commitName}`}
+                style={{ width: 180 }}
+                defaultValue={settings.commitName}
+                placeholder={t("authorCommitName")}
+                onBlur={(event) => {
+                  if (event.target.value.trim() !== settings.commitName) void save({ commitName: event.target.value });
+                }}
+              />
+              <Input
+                key={`email:${settings.commitEmail}`}
+                style={{ width: 220 }}
+                defaultValue={settings.commitEmail}
+                placeholder={t("authorCommitEmail")}
+                onBlur={(event) => {
+                  if (event.target.value.trim() !== settings.commitEmail) void save({ commitEmail: event.target.value });
+                }}
+              />
+            </Flex>
+          </Row>
           <Row label={t("agentBinary")} hint={t("agentBinaryHint")}>
             <Input
               style={{ width: 240 }}

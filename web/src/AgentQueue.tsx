@@ -6,19 +6,24 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
-import { api, type AgentQueueSnapshot, type QueueEntry, type QueueItem } from "./api.ts";
+import { api, type AgentQueueSnapshot, type QueueEntry, type QueueItem, type QueueKind } from "./api.ts";
 import { useTranslate } from "./i18n.ts";
 
 export function AgentQueue({
+  kind,
+  title,
   snapshot,
   items,
   onOpen,
 }: {
+  kind: QueueKind;
+  title: string;
   snapshot: AgentQueueSnapshot | null;
   items: QueueItem[];
   onOpen: (repositoryId: number, number: number) => void;
 }): ReactElement {
   const { t } = useTranslate();
+  const controls = api.queueControls(kind);
   const { message } = AntApp.useApp();
   const [order, setOrder] = useState<QueueEntry[]>(snapshot?.queued ?? []);
   const sensors = useSensors(useSensor(PointerSensor), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
@@ -42,7 +47,7 @@ export function AgentQueue({
     const to = order.findIndex((entry) => entry.runId === event.over!.id);
     const next = arrayMove(order, from, to);
     setOrder(next);
-    run(() => api.reorderQueue(next.map((entry) => entry.runId)));
+    run(() => controls.reorder(next.map((entry) => entry.runId)));
   };
 
   const running = snapshot?.running ?? null;
@@ -53,8 +58,8 @@ export function AgentQueue({
     <Flex vertical gap={16}>
       <Card size="small" styles={{ body: { paddingBlock: 10 } }}>
         <Flex justify="space-between" align="center" gap={12} wrap>
-          <Typography.Text strong>{t("tabAgentQueue")}</Typography.Text>
-          <Popconfirm title={t("stopAllConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => api.stopAllAgent())}>
+          <Typography.Text strong>{title}</Typography.Text>
+          <Popconfirm title={t("stopAllConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => controls.stopAll())}>
             <Button danger icon={<StopOutlined />} disabled={running === null && order.length === 0}>
               {t("stopAll")}
             </Button>
@@ -62,15 +67,15 @@ export function AgentQueue({
         </Flex>
       </Card>
 
-      {empty ? <Empty description={t("queueEmpty")} /> : null}
+      {empty ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("queueEmpty")} /> : null}
 
       {running === null ? null : (
         <Card size="small" title={t("queueRunning")}>
           <Row label={label(running)} onOpen={() => onOpen(running.repositoryId, running.number)} tag={<Tag color="processing">{t("agentRunning")}</Tag>}>
-            <Button icon={<PauseOutlined />} onClick={() => run(() => api.pauseRun(running.runId))}>
+            <Button icon={<PauseOutlined />} onClick={() => run(() => controls.pause(running.runId))}>
               {t("pause")}
             </Button>
-            <Popconfirm title={t("stopConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => api.cancelRun(running.runId))}>
+            <Popconfirm title={t("stopConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => controls.cancel(running.runId))}>
               <Button danger icon={<StopOutlined />}>
                 {t("stop")}
               </Button>
@@ -84,10 +89,10 @@ export function AgentQueue({
           <Flex vertical gap={8}>
             {paused.map((entry) => (
               <Row key={entry.runId} label={label(entry)} onOpen={() => onOpen(entry.repositoryId, entry.number)} tag={<Tag color="gold">{t("agentPaused")}</Tag>}>
-                <Button icon={<CaretRightOutlined />} onClick={() => run(() => api.resumeRun(entry.runId))}>
+                <Button icon={<CaretRightOutlined />} onClick={() => run(() => controls.resume(entry.runId))}>
                   {t("resume")}
                 </Button>
-                <Popconfirm title={t("stopConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => api.cancelRun(entry.runId))}>
+                <Popconfirm title={t("stopConfirm")} okButtonProps={{ danger: true }} onConfirm={() => run(() => controls.cancel(entry.runId))}>
                   <Button danger icon={<StopOutlined />}>
                     {t("stop")}
                   </Button>
@@ -110,7 +115,7 @@ export function AgentQueue({
                       onOpen={() => onOpen(entry.repositoryId, entry.number)}
                       tag={<Tag>{t("agentQueued", { n: index + 1 })}</Tag>}
                     >
-                      <Popconfirm title={t("removeConfirm")} onConfirm={() => run(() => api.cancelRun(entry.runId))}>
+                      <Popconfirm title={t("removeConfirm")} onConfirm={() => run(() => controls.cancel(entry.runId))}>
                         <Button icon={<StopOutlined />}>{t("stop")}</Button>
                       </Popconfirm>
                     </Row>

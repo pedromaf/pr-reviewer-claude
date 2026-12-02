@@ -14,6 +14,7 @@ const EMPTY: EnvironmentInput = {
   testCommand: "",
   focusedCommand: null,
   junitPath: null,
+  instructions: null,
 };
 
 const monospace = { fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace", fontSize: 12 };
@@ -103,6 +104,9 @@ export function AgentEnvironmentCard({ repository }: { repository: Repository })
         </Form.Item>
         <Form.Item name="focusedCommand" label={t("environmentFocused")} extra={t("environmentFocusedHint")}>
           <Input style={monospace} placeholder={'npx vitest run "$1"'} />
+        </Form.Item>
+        <Form.Item name="instructions" label={t("environmentInstructions")} extra={t("environmentInstructionsHint")}>
+          <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} />
         </Form.Item>
         {problems !== null && (
           <Alert
