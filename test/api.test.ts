@@ -99,6 +99,23 @@ describe("GET /queue", () => {
     expect(body.items[0]!.classification.state).toBe("stacked");
     expect(body.status.running).toBe(false);
   });
+
+  it("leaves draft pull requests out of the list", async () => {
+    const { app, db } = build();
+    const connectionId = seedConnection(db);
+    const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    const insert = db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch,
+                                 head, url, draft, state, created_at, seen_at)
+       VALUES (?, ?, 'Title', 'someone', 'feature', 'main', 'aaaa', 'http://x', ?, 'open', 'now', 'now')`,
+    );
+    insert.run(repositoryId, 1, 1);
+    insert.run(repositoryId, 2, 0);
+
+    const body = (await (await app.request("/queue")).json()) as { items: { number: number }[] };
+
+    expect(body.items.map((item) => item.number)).toEqual([2]);
+  });
 });
 
 describe("connections", () => {
