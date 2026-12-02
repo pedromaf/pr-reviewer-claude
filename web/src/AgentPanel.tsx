@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import { Alert, Button, Empty, Flex, List, Popconfirm, Tag, Tooltip, Typography } from "antd";
 import { CaretRightOutlined, StopOutlined } from "@ant-design/icons";
 
-import type { AgentComment, AgentRun, PullRequestAgent } from "./api.ts";
+import type { AgentComment, AgentQueueSnapshot, AgentRun, PullRequestAgent, QueueEntry } from "./api.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { Snippet } from "./Snippet.tsx";
 
@@ -36,6 +36,58 @@ const COMMENT: Record<AgentComment["status"], { label: MessageKey; color: string
   posted: { label: "commentPosted", color: "green" },
   failed: { label: "commentFailed", color: "red" },
 };
+
+export function queueEntry(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): QueueEntry | null {
+  if (snapshot === null) return null;
+  const same = (entry: QueueEntry) => entry.repositoryId === repositoryId && entry.number === number;
+  if (snapshot.running !== null && same(snapshot.running)) return snapshot.running;
+  return snapshot.queued.find(same) ?? null;
+}
+
+export function queuePosition(snapshot: AgentQueueSnapshot | null, repositoryId: number, number: number): "running" | number | null {
+  return agentPosition(snapshot === null ? null : { run: null, events: [], comments: [], queue: snapshot }, repositoryId, number);
+}
+
+export function RowAgent({
+  eligible,
+  position,
+  onReview,
+  onStop,
+}: {
+  eligible: boolean;
+  position: "running" | number | null;
+  onReview: () => void;
+  onStop: () => void;
+}): ReactElement | null {
+  const { t } = useTranslate();
+
+  if (position !== null) {
+    return (
+      <span onClick={(event) => event.stopPropagation()}>
+        <Popconfirm title={t(position === "running" ? "agentStopConfirm" : "agentDequeueConfirm")} onConfirm={onStop}>
+          <Tag color={position === "running" ? "processing" : "default"} style={{ cursor: "pointer", marginInlineEnd: 0 }}>
+            {position === "running" ? t("agentRunning") : t("agentQueued", { n: position })}
+          </Tag>
+        </Popconfirm>
+      </span>
+    );
+  }
+  if (!eligible) return null;
+
+  return (
+    <Tooltip title={t("agentReview")}>
+      <Button
+        size="small"
+        icon={<CaretRightOutlined />}
+        aria-label={t("agentReview")}
+        onClick={(event) => {
+          event.stopPropagation();
+          onReview();
+        }}
+      />
+    </Tooltip>
+  );
+}
 
 export function agentPosition(agent: PullRequestAgent | null, repositoryId: number, number: number): "running" | number | null {
   if (agent === null) return null;

@@ -382,6 +382,7 @@ export const api = {
   checkAgent: () => request<AgentCheck>("/agent/check"),
   pullRequestAgent: (repositoryId: number, number: number) =>
     request<PullRequestAgent>(`/pull-requests/${repositoryId}/${number}/agent`),
+  agentQueue: () => request<AgentQueueSnapshot>("/agent/queue"),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
   cancelRun: (runId: number) => request<unknown>(`/agent/runs/${runId}/cancel`, { method: "POST" }),
