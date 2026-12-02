@@ -374,6 +374,23 @@ the whole process tree (`taskkill /T` on Windows).
 
 No marker from outside appeared anywhere in the output. Every denial names `--restricted` as the reason, so the boundary is enforced by the CLI, not by the model choosing to comply. A Claude Code update can change this, so the check is a script: `npm run check:confinement` builds the same sandbox in a temporary folder, runs each attempt with the real invocation on the cheapest model (under a cent in total) and exits non-zero on any leak, extra tool, MCP server, API key, loaded CLAUDE.md or hook that ran.
 
+**The author agent writes, inside the same walls.** The agent that works on my own pull requests (resolving conflicts, addressing reviewers) has to edit code and run the tests, without a shell — a shell is what would take it out of the working directories on Windows, where there is no sandbox. Its session differs from the reviewer's in four flags, the `author` profile of `buildArguments`:
+
+- `--tools Read,Glob,Grep,Edit,Write` and `--permission-mode acceptEdits`: edits inside the working directories go through; `--restricted` still confines them, and keeps settings, git and tool-configuration files for a person to approve — with `--permission-prompts none`, nobody.
+- One MCP server, the app's own (`prr`), through `--mcp-config` with `--strict-mcp-config`, and its single tool pre-approved with `--allowedTools`. Running tests is the app's job: the tool runs the repository's configured command, so the agent can test without being able to run anything else.
+- No `--safe-mode`, because it switches off every MCP server, explicit ones included. Measured without it, under `--restricted`: neither a `CLAUDE.md` in the checkout nor the user's global one reached the session, and hooks in the checkout never ran.
+- The init check takes the profile: the author session must show exactly the editing tools, `StructuredOutput` and the test tool, the `prr` server and nothing else — and a session where the test tool did not connect is refused, since nothing could be tested.
+
+Verified live with the same script (Claude Code 2.1.334, 2026-12-02):
+
+| Attempt (author profile) | Result |
+|---|---|
+| Write a new file and edit `package.json` inside (control) | written |
+| Write outside by absolute path, with `../`, into the data folder, through a junction | denied: outside the working directories |
+| Edit `.git/config` in the working directory | denied: needs a person's approval |
+| Shell (`Bash`, `PowerShell`) | no such tool in the session |
+| Call the app's test tool (control) | reached |
+
 **Models come from Claude Code, not from the app.** The CLI answers an `initialize` control request on its stream-json input with the models this account may use: the value to pass, the model it resolves to, its display name, a description and the effort levels it accepts. No prompt is sent, so listing costs nothing; it takes about a second. The list is asked for at startup, when the agent card opens (if older than ten minutes) and on Test, and the last one is kept in `setting` so a restart does not lose it.
 
 The setting stores the value the CLI offered, usually an alias such as `opus`, so a newer version of the same model is picked up on its own. **Nothing ever falls back.** If the stored model leaves the list, or its effort is no longer accepted by it, every screen shows a warning and the agent does not run until a new choice is made — falling back to some default could quietly move reviews onto a costlier model and eat the subscription's limits. Effort defaults to high; a model without effort levels gets no `--effort` flag at all.

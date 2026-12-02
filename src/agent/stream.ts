@@ -1,4 +1,4 @@
-import { READ_ONLY_TOOLS, STRUCTURED_OUTPUT_TOOL } from "./invocation.ts";
+import { AUTHOR_TOOLS, READ_ONLY_TOOLS, STRUCTURED_OUTPUT_TOOL, TEST_SERVER, TEST_TOOL, type Profile } from "./invocation.ts";
 
 export type InitEvent = {
   kind: "init";
@@ -54,11 +54,14 @@ export function parseLine(line: string): AgentEvent[] {
   }
 }
 
-export function initViolation(init: InitEvent): string | null {
-  const allowed = new Set<string>([...READ_ONLY_TOOLS, STRUCTURED_OUTPUT_TOOL]);
+export function initViolation(init: InitEvent, profile: Profile = "review"): string | null {
+  const author = profile === "author";
+  const allowed = new Set<string>([...(author ? [...AUTHOR_TOOLS, TEST_TOOL] : READ_ONLY_TOOLS), STRUCTURED_OUTPUT_TOOL]);
   const extra = init.tools.filter((tool) => !allowed.has(tool));
   if (extra.length > 0) return `the session was given tools it must not have: ${extra.join(", ")}`;
-  if (init.mcpServers.length > 0) return `the session connected MCP servers: ${init.mcpServers.join(", ")}`;
+  const servers = init.mcpServers.filter((server) => !(author && server === TEST_SERVER));
+  if (servers.length > 0) return `the session connected MCP servers: ${servers.join(", ")}`;
+  if (author && !init.tools.includes(TEST_TOOL)) return "the test tool did not connect, so nothing could be tested";
   if (init.apiKeySource !== null && init.apiKeySource !== "none") {
     return `the session would be billed through an API key (${init.apiKeySource}), not the subscription`;
   }
