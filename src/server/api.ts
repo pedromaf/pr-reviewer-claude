@@ -160,7 +160,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return c.json({ ...check, agent: agentView(catalog) });
   });
 
-  api.get("/agent/queue", (c) => c.json(agentQueue?.snapshot() ?? { running: null, queued: [] }));
+  api.get("/agent/queue", (c) => c.json(agentQueue?.snapshot() ?? { running: null, queued: [], paused: [] }));
 
   api.post("/pull-requests/:repositoryId/:number/review", (c) => {
     if (agentQueue === undefined) return c.json({ error: "The agent is not available." }, 503);
@@ -213,6 +213,27 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return entry === null ? c.json({ error: "This pull request already has a review queued or running." }, 409) : c.json(entry, 202);
   });
 
+  api.post("/agent/queue/stop-all", (c) => {
+    agentQueue?.stopAll();
+    return c.json({ ok: true });
+  });
+
+  api.put("/agent/queue/order", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const ids = body["runIds"];
+    if (!Array.isArray(ids) || !ids.every((id) => Number.isInteger(id))) return c.json({ error: "runIds must be a list of run ids." }, 400);
+    agentQueue?.reorder(ids as number[]);
+    return c.json(agentQueue?.snapshot() ?? { running: null, queued: [], paused: [] });
+  });
+
+  api.post("/agent/runs/:id/pause", (c) =>
+    agentQueue?.pause(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Only the review running now can be paused." }, 409),
+  );
+
+  api.post("/agent/runs/:id/resume", (c) =>
+    agentQueue?.resume(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "That review is not paused." }, 409),
+  );
+
   api.post("/agent/runs/:id/cancel", (c) =>
     agentQueue?.cancel(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "Nothing to cancel." }, 404),
   );
@@ -244,7 +265,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
         const anchor = anchors.get(comment.id);
         return { ...comment, snippet: anchor === undefined ? null : (snippets.get(anchorKey(anchor)) ?? null) };
       }),
-      queue: agentQueue?.snapshot() ?? { running: null, queued: [] },
+      queue: agentQueue?.snapshot() ?? { running: null, queued: [], paused: [] },
     });
   });
 

@@ -43,6 +43,7 @@ import {
 import { runAgent, type RunOptions, type RunOutcome } from "./runner.ts";
 import {
   addRunEvent,
+  discardOtherRuns,
   getRun,
   markComment,
   publishable,
@@ -73,8 +74,8 @@ export type CycleDependencies = {
 };
 
 class Stop extends Error {
-  readonly status: RunStatus;
-  constructor(status: RunStatus, message: string) {
+  readonly status: RunStatus | "paused";
+  constructor(status: RunStatus | "paused", message: string) {
     super(message);
     this.status = status;
   }
@@ -89,11 +90,14 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
 
   const run = getRun(db, runId);
   if (run === null) return;
-  updateRun(db, runId, { status: "running", startedAt: now() });
+  const resuming = Object.keys(run.sessions).length > 0 || Object.keys(run.outputs).length > 0;
+  if (run.parentRunId === null && !resuming) discardOtherRuns(db, run);
+  updateRun(db, runId, { status: "running", startedAt: run.startedAt ?? now(), pausedAt: null });
+  if (resuming) note("prepare", "resumed");
   dependencies.onChange?.();
 
   let workspace: Workspace | null = null;
-  let cost = 0;
+  let cost = run.costUsd ?? 0;
   try {
     const item = listQueue(db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
     if (item === undefined) throw new Stop("skipped", "the pull request is no longer open");
@@ -136,9 +140,10 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     const parent = run.parentRunId === null ? null : getRun(db, run.parentRunId);
     if (run.parentRunId !== null && (parent === null || parent.head === null)) throw new Stop("failed", "the review being revised is gone");
     const mode: Mode = parent?.mode ?? (item.myVerdict === "changes_requested" ? "rereview" : "review");
-    const reviewed = parent === null ? head : await (dependencies.head ?? resolveRef)(mirror, parent.head!);
-    if (reviewed === null) throw new Stop("failed", "the commit of the review being revised is gone from the mirror");
-    if (parent !== null && !sameCommit(reviewed, head)) note("prepare", "head_moved", "the pull request changed since that review; publishing will refuse");
+    const pinned = resuming && run.head !== null ? run.head : (parent?.head ?? null);
+    const reviewed = pinned === null ? head : await (dependencies.head ?? resolveRef)(mirror, pinned);
+    if (reviewed === null) throw new Stop("failed", "the reviewed commit is gone from the mirror");
+    if (pinned !== null && !sameCommit(reviewed, head)) note("prepare", "head_moved", "the pull request changed since this review started; publishing will refuse");
     updateRun(db, runId, { head: reviewed, mode });
     note("prepare", "checkout", head.slice(0, 12));
 
@@ -167,11 +172,20 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     const space = workspace;
 
     const invoke = async (pass: Pass, schema: object, instructions: string, prompt: string): Promise<unknown> => {
+      if (pass in run.outputs) return run.outputs[pass];
+      const earlier = run.sessions[pass];
+      const sessionId = earlier ?? randomUUID();
+      if (earlier === undefined) {
+        run.sessions[pass] = sessionId;
+        updateRun(db, runId, { sessions: run.sessions });
+      }
+
       const { command, leading } = (dependencies.command ?? ((binary) => ({ command: binary, leading: [] })))(check.binary!.path);
       const args = buildArguments({
         model: settings.model,
         effort: effortFor(settings, catalog),
-        sessionId: randomUUID(),
+        sessionId,
+        resume: earlier !== undefined,
         schema,
         instructions,
         directories: [space.context],
@@ -181,15 +195,19 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         args: [...leading, ...args],
         cwd: space.checkout,
         env: cleanEnvironment(process.env),
-        prompt,
+        prompt: earlier === undefined ? prompt : RESUME_PROMPT,
         timeoutMs: settings.timeoutMinutes * 60_000,
         signal,
         onEvent: (event) => record(pass, event, space.checkout),
       });
       cost += outcome.result?.costUsd ?? 0;
+      if (outcome.status === "paused") throw new Stop("paused", "paused");
       if (outcome.status === "stopped") throw new Stop("cancelled", "stopped");
       if (outcome.status !== "done") throw new Stop("failed", `${pass}: ${outcome.error ?? outcome.status}`);
-      return outcome.result?.structured ?? null;
+      const structured = outcome.result?.structured ?? null;
+      run.outputs[pass] = structured;
+      updateRun(db, runId, { outputs: run.outputs });
+      return structured;
     };
 
     const record = (pass: Pass, event: AgentEvent, root: string): void => {
@@ -262,7 +280,12 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     });
   } catch (error) {
     const stop = error instanceof Stop ? error : new Stop("failed", error instanceof Error ? error.message : String(error));
-    updateRun(db, runId, { status: stop.status, error: stop.message, costUsd: cost, finishedAt: now() });
+    if (stop.status === "paused") {
+      updateRun(db, runId, { status: "queued", pausedAt: now(), costUsd: cost });
+      note("prepare", "paused");
+    } else {
+      updateRun(db, runId, { status: stop.status, error: stop.message, costUsd: cost, finishedAt: now() });
+    }
   } finally {
     await workspace?.dispose().catch(() => undefined);
     dependencies.onChange?.();
@@ -441,6 +464,8 @@ export async function publishRun(db: Database, runId: number, dependencies: Cycl
   updateRun(db, runId, { appliedAt: new Date().toISOString(), status: "done", decision });
   note("decide", "published", decision);
 }
+
+const RESUME_PROMPT = "You were paused. Continue exactly where you stopped and give your final answer in the required structure.";
 
 function relative(target: string, root: string): string {
   const normalizedTarget = target.replaceAll("\\", "/");

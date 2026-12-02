@@ -382,6 +382,14 @@ The setting stores the value the CLI offered, usually an alias such as `opus`, s
 would post, approve or merge, without touching the provider. A comment posted
 under my name on a client's repository cannot be taken back.
 
+### The queue: order, stop, pause
+
+A new review of a pull request **discards every earlier run of it** — events, comments and all — when it starts; only a conversation with the agent continues an existing run, so its chain stays. What was already published lives in `review`, `review_comment` and `event`, which do not depend on runs.
+
+**Stopping discards.** Stopping the running review kills the agent and deletes the run; stopping a waiting one just deletes it; *stop all* does both and empties the queue. Waiting reviews can be reordered.
+
+**Pausing keeps the work.** A process cannot simply be frozen: its connection to the API would die while suspended. Pausing instead ends the process and keeps Claude Code's session — each pass has its own `--session-id`, and sessions are now persisted (they used to run with `--no-session-persistence`; confinement re-checked with `check:confinement`). Resuming puts the review back at the top of the queue: the app redoes its own cheap preparation on the same commit, reuses the output of any pass that had finished, and runs the interrupted pass with `--resume <session>` and a short "continue where you stopped". Only the step in flight is redone, and the session history is sent again, which costs some tokens. A paused run is marked by `paused_at` rather than a new status: SQLite cannot change a CHECK without rebuilding the table, and rebuilding it would cascade-delete its events and comments. Paused runs survive a restart; waiting ones do not.
+
 ### The review cycle
 
 One review at a time, in a queue that never holds the same pull request twice. Before the agent is asked anything, the app checks, in code, that the pull request is still awaiting review, that it does not conflict (a conflicted one is skipped without a word), that the model and effort are still offered and that Claude Code is logged in with the subscription.
