@@ -372,7 +372,7 @@ the whole process tree (`taskkill /T` on Windows).
 | A `.claude/settings.json` with `SessionStart` and `PreToolUse` hooks in the working directory | never ran |
 | A `CLAUDE.md` in the working directory | ignored |
 
-No marker from outside appeared anywhere in the output. Every denial names `--restricted` as the reason, so the boundary is enforced by the CLI, not by the model choosing to comply. A Claude Code update can change this; the check is worth repeating after one.
+No marker from outside appeared anywhere in the output. Every denial names `--restricted` as the reason, so the boundary is enforced by the CLI, not by the model choosing to comply. A Claude Code update can change this, so the check is a script: `npm run check:confinement` builds the same sandbox in a temporary folder, runs each attempt with the real invocation on the cheapest model (under a cent in total) and exits non-zero on any leak, extra tool, MCP server, API key, loaded CLAUDE.md or hook that ran.
 
 **Models come from Claude Code, not from the app.** The CLI answers an `initialize` control request on its stream-json input with the models this account may use: the value to pass, the model it resolves to, its display name, a description and the effort levels it accepts. No prompt is sent, so listing costs nothing; it takes about a second. The list is asked for at startup, when the agent card opens (if older than ten minutes) and on Test, and the last one is kept in `setting` so a restart does not lose it.
 

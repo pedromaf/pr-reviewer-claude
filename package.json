@@ -14,7 +14,8 @@
     "build": "vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p web"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p web",
+    "check:confinement": "node scripts/confinement-check.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^6.3.4",
