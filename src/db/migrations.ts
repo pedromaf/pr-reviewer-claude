@@ -409,4 +409,13 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX event_by_repository ON event (repository_id, id);
     `,
   },
+  {
+    name: "0015-notice-sent",
+    sql: `
+      CREATE TABLE notice_sent (
+        key TEXT PRIMARY KEY,
+        sent_at TEXT NOT NULL
+      );
+    `,
+  },
 ];

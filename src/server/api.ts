@@ -60,6 +60,7 @@ import {
   writePollInterval,
 } from "../service/settings.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
+import { listNotices, markNotices } from "../queue/notices.ts";
 import { ANY_BRANCH, POLICY_CATALOG, acceptsValue, policySpec } from "../rules/catalog.ts";
 import {
   copyInstructions,
@@ -204,6 +205,18 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
   api.delete("/notifications", (c) => {
     notifications?.clear();
     return c.json({ ok: true });
+  });
+
+  api.get("/notices", (c) => c.json({ notices: listNotices(db, listQueue(db)) }));
+
+  api.put("/notices/sent", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    const keys = body["keys"];
+    if (!Array.isArray(keys) || !keys.every((key) => typeof key === "string") || typeof body["sent"] !== "boolean") {
+      return c.json({ error: "keys must be a list of strings and sent a boolean." }, 400);
+    }
+    markNotices(db, keys as string[], body["sent"], new Date().toISOString());
+    return c.json({ notices: listNotices(db, listQueue(db)) });
   });
 
   api.put("/ui-locale", async (c) => {

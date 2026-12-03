@@ -110,6 +110,22 @@ export type Repository = {
   policies: Policies;
 };
 
+export type NoticeLine = {
+  key: string;
+  repositoryId: number;
+  repository: string;
+  number: number;
+  title: string;
+  url: string;
+  message: "noticeChangesRequested" | "noticeConflict" | "noticeReviewRequested" | "noticeChangesSent";
+  sentAt: string | null;
+};
+
+export type Notice = {
+  person: string;
+  lines: NoticeLine[];
+};
+
 export type ActivityEvent = {
   id: number;
   repositoryId: number;
@@ -490,6 +506,9 @@ export const api = {
     request<PullRequestAgent>(`/pull-requests/${repositoryId}/${number}/agent`),
   agentQueue: () => request<AgentQueueSnapshot>("/agent/queue"),
   notifications: () => request<{ items: NotificationItem[]; unread: number }>("/notifications"),
+  notices: () => request<{ notices: Notice[] }>("/notices"),
+  markNotices: (keys: string[], sent: boolean) =>
+    request<{ notices: Notice[] }>("/notices/sent", { method: "PUT", body: JSON.stringify({ keys, sent }) }),
   readNotification: (id: number) => request<unknown>(`/notifications/${id}/read`, { method: "POST" }),
   readAllNotifications: () => request<unknown>("/notifications/read-all", { method: "POST" }),
   clearNotifications: () => request<unknown>("/notifications", { method: "DELETE" }),
