@@ -91,6 +91,7 @@ async function setup(options: { comments?: DetailComment[]; agent?: Agent; suite
         head: await head("feature"),
         url: "u",
         draft: false,
+        fork: false,
         state: "open",
         createdAt: NOW,
         updatedAt: null,
@@ -164,6 +165,7 @@ describe("openThreads", () => {
         thread("3", "Why?"),
         { ...thread("4", "I replied."), parentId: "3", author: { ref: "me", name: "Me" }, createdAt: later },
         thread("5", "A note of mine.", { author: { ref: "me", name: "Me" } }),
+        thread("6", "Automated suggestion.", { author: { ref: "bot", name: "linter[bot]", bot: true } }),
       ],
       "me",
     );

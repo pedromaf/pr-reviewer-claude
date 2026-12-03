@@ -34,7 +34,7 @@ export function openThreads(comments: readonly DetailComment[], me: string): Aut
   }
 
   return roots.flatMap((root) => {
-    if (root.resolved || root.author.ref === me) return [];
+    if (root.resolved || root.author.ref === me || root.author.bot === true) return [];
     const messages = (byRoot.get(root.id) ?? [root]).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const last = messages[messages.length - 1];
     if (last !== undefined && last.author.ref === me) return [];

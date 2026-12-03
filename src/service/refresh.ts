@@ -77,7 +77,8 @@ export async function refreshRepository(
   );
 
   const sync = await syncRepository(db, provider, { id: repository.id, name: repository.name }, now(), {
-    resolveHead: (pullRequest) => newestHead(mirror, pullRequest.head, pullRequest.sourceBranch),
+    resolveHead: (pullRequest) =>
+      pullRequest.fork ? Promise.resolve(pullRequest.head) : newestHead(mirror, pullRequest.head, pullRequest.sourceBranch),
   });
 
   const open = db

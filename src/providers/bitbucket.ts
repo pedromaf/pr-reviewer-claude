@@ -1,4 +1,5 @@
 import {
+  PROVIDER_FEATURES,
   ProviderError,
   type BuildState,
   type ChangedFile,
@@ -34,7 +35,9 @@ const PULL_REQUEST_FIELDS = [
   "values.author.display_name",
   "values.source.branch.name",
   "values.source.commit.hash",
+  "values.source.repository.full_name",
   "values.destination.branch.name",
+  "values.destination.repository.full_name",
   "values.links.html.href",
   "values.participants.user.account_id",
   "values.participants.user.display_name",
@@ -58,11 +61,7 @@ const COMMENT_FIELDS = [
 export class BitbucketProvider implements Provider {
   readonly kind = "bitbucket" as const;
 
-  readonly features: ProviderFeatures = {
-    inlineOutsideDiff: true,
-    reviewBody: false,
-    mergeStrategies: ["merge_commit", "squash", "fast_forward"],
-  };
+  readonly features: ProviderFeatures = PROVIDER_FEATURES.bitbucket;
 
   readonly #base: string;
   readonly #gitHost: string;
@@ -454,8 +453,8 @@ type RawPullRequest = {
   created_on?: string;
   updated_on?: string | null;
   author?: RawUser;
-  source?: { branch?: { name?: string }; commit?: { hash?: string } };
-  destination?: { branch?: { name?: string } };
+  source?: { branch?: { name?: string }; commit?: { hash?: string }; repository?: { full_name?: string } };
+  destination?: { branch?: { name?: string }; repository?: { full_name?: string } };
   links?: { html?: { href?: string } };
   participants?: RawParticipant[];
 };
@@ -527,11 +526,18 @@ function toPullRequest(raw: RawPullRequest): PullRequest {
     head: raw.source?.commit?.hash ?? "",
     url: raw.links?.html?.href ?? "",
     draft: raw.draft === true,
+    fork: isFork(raw),
     state: toState(raw.state),
     createdAt: raw.created_on ?? "",
     updatedAt: raw.updated_on ?? null,
     reviewers: (raw.participants ?? []).map((participant) => toReviewer(participant)),
   };
+}
+
+function isFork(raw: RawPullRequest): boolean {
+  const source = raw.source?.repository?.full_name;
+  const destination = raw.destination?.repository?.full_name;
+  return source !== undefined && destination !== undefined && source.toLowerCase() !== destination.toLowerCase();
 }
 
 function toReviewer(raw: RawParticipant): Reviewer {

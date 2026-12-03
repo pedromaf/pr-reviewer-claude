@@ -440,4 +440,10 @@ export const migrations: readonly Migration[] = [
         WHERE actor = 'agent';
     `,
   },
+  {
+    name: "0017-fork-pull-requests",
+    sql: `
+      ALTER TABLE pull_request ADD COLUMN fork INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

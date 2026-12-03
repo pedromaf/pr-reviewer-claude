@@ -176,6 +176,7 @@ describe("listOpenPullRequests", () => {
       head: "abcdef1234567890",
       url: "https://bitbucket.org/acme/app/pull-requests/42",
       draft: false,
+      fork: false,
       state: "open",
       createdAt: "2026-11-20T10:00:00+00:00",
       updatedAt: "2026-11-21T10:00:00+00:00",
@@ -212,6 +213,19 @@ describe("listOpenPullRequests", () => {
     });
 
     expect((await provider.listOpenPullRequests("app"))[0]!.draft).toBe(true);
+  });
+
+  it("tells a pull request from a fork apart", async () => {
+    const from = (source: string) => ({
+      ...onePullRequest,
+      source: { ...onePullRequest.source, repository: { full_name: source } },
+      destination: { ...onePullRequest.destination, repository: { full_name: "acme/app" } },
+    });
+    const provider = providerWith({
+      [listUrl()]: { body: { values: [from("someone/app"), { ...from("Acme/App"), id: 43 }] } },
+    });
+
+    expect((await provider.listOpenPullRequests("app")).map((pr) => pr.fork)).toEqual([true, false]);
   });
 
   it.each([

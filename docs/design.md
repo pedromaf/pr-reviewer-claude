@@ -136,6 +136,42 @@ and comparing it to the base reports a conflict that means nothing because it
 was never going to merge there. Seen on a real stacked pull request targeting
 `qa`: conflicted against the base and 274 commits behind it, both numbers noise.
 
+### What differs between providers, and where it shows
+
+What a provider can or cannot do is a static table, `PROVIDER_FEATURES`, keyed
+by provider kind, so the API and the screens can read it without building a
+provider and calling out:
+
+- **Merge methods.** Bitbucket merges with a merge commit, squash or
+  fast-forward; GitHub with a merge commit, squash or rebase. A repository can
+  also switch methods off, so a provider may report which ones a repository
+  accepts (`allowedMergeStrategies`). The Rules screen offers only those, the
+  API refuses the others, and a new repository starts on the first one it
+  accepts. This is the only rule whose choices depend on the provider; every
+  other rule is applied by the app and means the same everywhere. The rule
+  catalog stays one catalog.
+- **Text on a change request.** Bitbucket records a verdict with no text;
+  GitHub refuses a change request without one. Where it is needed, the reviewer
+  agent's summary goes as that text, and only then: an approval goes without.
+- **Tasks** exist only on Bitbucket; the pull request page hides the section
+  elsewhere.
+- **Comments outside the diff** are accepted by Bitbucket and refused by
+  GitHub, which is why the reviewer agent's anchor check depends on the
+  provider.
+
+Two facts are provider-neutral and fixed in code:
+
+- **A pull request from a fork** has its branch in another repository. Syncing
+  with the base would push to a branch of the same name in *this* repository,
+  and the author agent would do the same; both are refused, with the reason.
+  Reviewing one is still allowed, and its head is taken from the API rather than
+  from a branch of the same name in the mirror.
+- **A bot is never a reviewer.** It takes no reviewer place, counts no approval
+  and is not a thread the author agent answers; what it wrote stays visible.
+  The adapter leaves bot accounts out of the reviewer list, so the rules never
+  see them. Only accounts the provider marks as applications are detectable; a
+  regular account used for automation looks like a person.
+
 ### Identity cannot always be discovered
 
 Registering a connection was meant to ask the provider who the token belongs to,
@@ -169,10 +205,10 @@ scoped token and one click are better than a broad token and none.
 The same Bitbucket token authenticates both, but not in the same shape, and this
 was found by trying rather than by reading:
 
-- the **API** accepts `Basic <email>:<token>`;
-- the **git** endpoint over HTTPS rejects that, and accepts
-  `Basic x-token-auth:<token>`;
-- `Bearer <token>` is rejected by git.
+- the **API** is called with `Bearer <token>` (it also accepts
+  `Basic <email>:<token>`);
+- the **git** endpoint over HTTPS rejects both, and accepts
+  `Basic x-token-auth:<token>`.
 
 The API host and the git host also differ — `api.bitbucket.org` against
 `bitbucket.org` — so the provider owns both the clone URL and the git

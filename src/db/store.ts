@@ -36,6 +36,7 @@ export type RepositoryInput = {
 export type RepositoryRow = {
   id: number;
   connectionId: number;
+  provider: ProviderKind;
   name: string;
   active: boolean;
   policies: Policies;
@@ -53,6 +54,7 @@ export type QueueItem = {
   url: string;
   head: string;
   draft: boolean;
+  fork: boolean;
   sourceBranch: string;
   targetBranch: string;
   createdAt: string;
@@ -161,10 +163,15 @@ export function findRepository(db: Database, connectionId: number, name: string)
 
 export function listRepositories(db: Database): RepositoryRow[] {
   const rows = db
-    .prepare("SELECT id, connection_id, name, active FROM repository ORDER BY name")
+    .prepare(
+      `SELECT r.id, r.connection_id, c.provider, r.name, r.active
+       FROM repository r JOIN connection c ON c.id = r.connection_id
+       ORDER BY r.name`,
+    )
     .all() as {
     id: number;
     connection_id: number;
+    provider: ProviderKind;
     name: string;
     active: number;
   }[];
@@ -173,6 +180,7 @@ export function listRepositories(db: Database): RepositoryRow[] {
   return rows.map((row) => ({
     id: row.id,
     connectionId: row.connection_id,
+    provider: row.provider,
     name: row.name,
     active: row.active === 1,
     policies: policiesFor(settings, row.id),
@@ -230,7 +238,7 @@ export function listQueue(db: Database): QueueItem[] {
   const rows = db
     .prepare(
       `SELECT p.repository_id, p.number, p.title, p.author_ref, p.author_name, p.url, p.head,
-              p.draft, p.source_branch, p.target_branch, p.created_at,
+              p.draft, p.fork, p.source_branch, p.target_branch, p.created_at,
               r.name AS repository, r.connection_id,
               c.label AS connection_label, c.identity_ref,
               COALESCE(
@@ -295,6 +303,7 @@ export function listQueue(db: Database): QueueItem[] {
       url: row.url,
       head: row.head,
       draft: row.draft === 1,
+      fork: row.fork === 1,
       sourceBranch: row.source_branch,
       targetBranch: row.target_branch,
       createdAt: row.created_at,
@@ -315,6 +324,7 @@ export function listQueue(db: Database): QueueItem[] {
       actions: gatesFor({
         state: classification.state,
         draft: row.draft === 1,
+        fork: row.fork === 1,
         conflict: row.conflict,
         commitsBehind: row.commits_behind,
         myVerdict: row.my_verdict,
@@ -433,6 +443,7 @@ type RawQueueRow = {
   url: string;
   head: string;
   draft: number;
+  fork: number;
   source_branch: string;
   target_branch: string;
   created_at: string;

@@ -134,6 +134,7 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     if (item === undefined) throw new Stop("unable", "the pull request is no longer open");
     if (item.classification.state !== "mine") throw new Stop("unable", "it is not my pull request");
     if (item.draft) throw new Stop("unable", "it is a draft");
+    if (item.fork) throw new Stop("unable", "it comes from a fork, and the author agent only pushes to branches of this repository");
 
     const settings = readAgentSettings(db);
     const environment = getEnvironment(db, item.repositoryId);
