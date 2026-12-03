@@ -172,6 +172,44 @@ Two facts are provider-neutral and fixed in code:
   see them. Only accounts the provider marks as applications are detectable; a
   regular account used for automation looks like a person.
 
+### The GitHub adapter
+
+GitHub.com only; the connection asks for the organisation or user that owns the
+repositories, and the identity is the account's **numeric id**, which survives a
+change of login. `/user` answers any token, so the identity is always
+discovered.
+
+- **The open pull requests come from one GraphQL query per page**, with the
+  reviews, review requests and comment authors of each. Over REST the same
+  picture costs three more calls per pull request on every refresh, and the
+  light refresh runs over every active repository: that is the rate limit gone
+  on a busy organisation. Everything else is REST.
+- **The reviewer list is built the way Bitbucket hands it over.** Each person's
+  verdict is their last approve or request-changes review; a dismissed review
+  clears it. Commenting, or being asked to review, puts a person on the list
+  with no verdict; the last time they took part is their participation date.
+  The pull request's author, bots and requested teams are left out.
+- **Comment ids carry their kind** — `c` for an inline review comment, `i` for a
+  general comment, `r` for the text of a review — because GitHub numbers those
+  three apart and the same number can mean two comments.
+- **A general comment has no thread on GitHub.** A reply to one is posted as a
+  new general comment that quotes the first line it answers and ends with an
+  invisible marker, `<!-- prr:reply-to i123 -->`. Reading it back, the adapter
+  turns the marker into the parent and removes it from the text, so threads,
+  the author agent's open threads and the page work as on Bitbucket.
+- **Whether a thread is resolved exists only in GraphQL**, and so does resolving
+  one; the adapter finds the thread by its first comment.
+- **A review is sent whole:** inline comments, verdict and text in one call,
+  pinned to the reviewed commit. If GitHub refuses it as a whole, the comments go
+  one by one and then the verdict, so a single bad anchor does not lose the
+  rest, and the result is still reported per comment.
+- **Merging sends the reviewed head**, and GitHub refuses the merge if the branch
+  moved since — one more guard behind the app's own.
+- **Errors say what to do.** A spent rate limit says until when; an organisation
+  that wants the token authorised for single sign-on says so; a section the
+  token may not read is reported with the permission GitHub names for it. The
+  builds section is hidden only when neither checks nor statuses can be read.
+
 ### Identity cannot always be discovered
 
 Registering a connection was meant to ask the provider who the token belongs to,

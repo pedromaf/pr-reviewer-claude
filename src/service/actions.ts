@@ -66,7 +66,7 @@ export async function runAction(
     }
 
     if (action === "merge") {
-      await provider.merge(item.repository, number, { strategy: item.policies.mergeStrategy });
+      await provider.merge(item.repository, number, { strategy: item.policies.mergeStrategy, head: item.head });
       recordMerged(db, repositoryId, number, now);
       writeEvent(db, repositoryId, number, "merged", now, null);
       return { ok: true, detail: "merged" };

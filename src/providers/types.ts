@@ -121,6 +121,7 @@ export type PullRequestDetail = {
 export type MergeOptions = {
   strategy?: MergeStrategy;
   message?: string;
+  head?: string;
 };
 
 export type Credentials = {
