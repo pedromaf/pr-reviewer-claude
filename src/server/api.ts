@@ -444,6 +444,13 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     }),
   );
 
+  api.get("/pull-requests/:repositoryId/:number/state", (c) => {
+    const row = db
+      .prepare("SELECT state FROM pull_request WHERE repository_id = ? AND number = ?")
+      .get(Number(c.req.param("repositoryId")), Number(c.req.param("number"))) as { state: PullRequestState } | undefined;
+    return c.json({ state: row?.state ?? null });
+  });
+
   api.get("/pull-requests/:repositoryId/:number", async (c) => {
     const repositoryId = Number(c.req.param("repositoryId"));
     const number = Number(c.req.param("number"));

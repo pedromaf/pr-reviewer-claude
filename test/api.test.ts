@@ -701,6 +701,19 @@ describe("GET /pull-requests/:repositoryId/:number", () => {
     expect(await (await app.request(`/pull-requests/${repositoryId}/7`)).json()).toMatchObject({ gone: "closed" });
   });
 
+  it("tells the state of a pull request from the app's own record, without asking the provider", async () => {
+    const pullRequestDetail = vi.fn(async () => null);
+    const { app, db } = build(fakeProvider({ pullRequestDetail }));
+    const repositoryId = seedPullRequest(db);
+    const state = async (number: number): Promise<unknown> => (await app.request(`/pull-requests/${repositoryId}/${number}/state`)).json();
+
+    expect(await state(7)).toEqual({ state: "open" });
+    db.prepare("UPDATE pull_request SET state = 'merged' WHERE repository_id = ? AND number = 7").run(repositoryId);
+    expect(await state(7)).toEqual({ state: "merged" });
+    expect(await state(99)).toEqual({ state: null });
+    expect(pullRequestDetail).not.toHaveBeenCalled();
+  });
+
   it("says so when the provider no longer has it", async () => {
     const { app, db } = build(fakeProvider({ pullRequestDetail: async () => null }));
     const repositoryId = seedPullRequest(db);
