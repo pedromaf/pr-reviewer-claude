@@ -526,6 +526,16 @@ Answers go **in the thread**, never as a loose new comment: `submitReview` takes
 
 After an approval, if the repository lets the reviewer merge, the app fetches again, re-checks the conflict, counts approvals from the provider's current answer (not the stored one) against the repository's minimum, and merges. A provider refusing the merge — a branch rule asking for more approvals, for example — leaves the run done with the merge held and the reason logged; it is not a failure.
 
+### Autonomous mode
+
+A switch in the app bar lets the reviewer run without anyone pressing ▶. It is off by default, and so is every repository: the gear beside the switch lists the active repositories, and only the ones ticked there are watched (`repository.autonomous`; the switch itself is the `autonomous_mode` setting). Turning the switch off stops new work from being queued; whatever is already in the queue carries on, and can be stopped there.
+
+**Watched repositories get the full refresh.** The light check only lists pull requests; it does not fetch the mirror or check conflicts. A repository that the agent will act on alone gets what the focused one gets, on every poller tick, and drops out of the light check so it is not fetched twice.
+
+**After every sync**, focused, watched or light, every pull request in *awaiting review* in a watched repository goes to the reviewer queue, oldest first, with the reviewer's Rehearsal setting as it stands at that moment. Rehearsal and the merge rules work exactly as for a review started by hand; autonomous mode decides only what is queued, never what the agent may do. The queue rechecks eligibility when the review starts, so a conflict the sync had not seen yet still skips the pull request without a word.
+
+**Never the same head twice.** A pull request is left alone while the agent holds it (running, queued or paused) and when its latest run reviewed the current head. A failed or cancelled run at the same head is tried again, but the app remembers, until it restarts, every pull request and head it already queued, so a review that keeps failing, or one the person stopped (stopping deletes the run), comes back only with a new commit. Only the reviewer works on its own; the author agent stays manual.
+
 ## The author agent
 
 **Two agents, two fixed names.** The one that reviews other people's pull requests is the **reviewer agent**; the one that works on mine is the **author agent**. Settings, rules, notifications, errors and log lines use those names — never a bare "the agent" where it could be either — and the activity log records which of the two acted (`reviewer_agent` or `author_agent`). Buttons stay short ("Review", "Work on it"): the section or list they sit in already says which agent runs.

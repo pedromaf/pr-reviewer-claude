@@ -19,6 +19,7 @@ export type PollerOptions = {
   refresh?: typeof refreshAll;
   now?: () => number;
   lightCheck?: () => number[];
+  autonomous?: () => number[];
   onSynced?: (outcomes: RefreshOutcome[]) => void;
 };
 
@@ -31,6 +32,8 @@ export class Poller {
   readonly #refresh: typeof refreshAll;
   readonly #now: () => number;
   readonly #lightCheck: (() => number[]) | undefined;
+  readonly #autonomous: () => number[];
+  #autonomousRunning = false;
   readonly #onSynced: ((outcomes: RefreshOutcome[]) => void) | undefined;
   #lightRunning = false;
   readonly #emitter = new EventEmitter();
@@ -50,6 +53,7 @@ export class Poller {
     this.#refresh = options.refresh ?? refreshAll;
     this.#now = options.now ?? Date.now;
     this.#lightCheck = options.lightCheck;
+    this.#autonomous = options.autonomous ?? (() => []);
     this.#onSynced = options.onSynced;
     this.#emitter.setMaxListeners(0);
   }
@@ -132,12 +136,29 @@ export class Poller {
 
   #tick(): void {
     if (this.#inFlight === null && this.#focus !== null) void this.#begin();
+    void this.checkAutonomous();
     void this.checkOthers();
+  }
+
+  async checkAutonomous(): Promise<void> {
+    if (this.#autonomousRunning) return;
+    const repositoryIds = this.#autonomous().filter((id) => id !== this.#focus);
+    if (repositoryIds.length === 0) return;
+    this.#autonomousRunning = true;
+    try {
+      const outcomes = await this.#refresh(this.#db, { dataDir: this.#dataDir, repositoryIds });
+      this.#onSynced?.(outcomes);
+    } catch {
+      return;
+    } finally {
+      this.#autonomousRunning = false;
+    }
   }
 
   async checkOthers(): Promise<void> {
     if (this.#lightCheck === undefined || this.#lightRunning) return;
-    const repositoryIds = this.#lightCheck().filter((id) => id !== this.#focus);
+    const full = new Set(this.#autonomous());
+    const repositoryIds = this.#lightCheck().filter((id) => id !== this.#focus && !full.has(id));
     if (repositoryIds.length === 0) return;
     this.#lightRunning = true;
     try {

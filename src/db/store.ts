@@ -39,6 +39,7 @@ export type RepositoryRow = {
   provider: ProviderKind;
   name: string;
   active: boolean;
+  autonomous: boolean;
   policies: Policies;
 };
 
@@ -164,7 +165,7 @@ export function findRepository(db: Database, connectionId: number, name: string)
 export function listRepositories(db: Database): RepositoryRow[] {
   const rows = db
     .prepare(
-      `SELECT r.id, r.connection_id, c.provider, r.name, r.active
+      `SELECT r.id, r.connection_id, c.provider, r.name, r.active, r.autonomous
        FROM repository r JOIN connection c ON c.id = r.connection_id
        ORDER BY r.name`,
     )
@@ -174,6 +175,7 @@ export function listRepositories(db: Database): RepositoryRow[] {
     provider: ProviderKind;
     name: string;
     active: number;
+    autonomous: number;
   }[];
   const settings = listPolicySettings(db);
 
@@ -183,12 +185,17 @@ export function listRepositories(db: Database): RepositoryRow[] {
     provider: row.provider,
     name: row.name,
     active: row.active === 1,
+    autonomous: row.autonomous === 1,
     policies: policiesFor(settings, row.id),
   }));
 }
 
 export function setRepositoryActive(db: Database, id: number, active: boolean): void {
   db.prepare("UPDATE repository SET active = ? WHERE id = ?").run(active ? 1 : 0, id);
+}
+
+export function setRepositoryAutonomous(db: Database, id: number, autonomous: boolean): void {
+  db.prepare("UPDATE repository SET autonomous = ? WHERE id = ?").run(autonomous ? 1 : 0, id);
 }
 
 export function deleteRepository(db: Database, id: number): void {

@@ -446,4 +446,10 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE pull_request ADD COLUMN fork INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    name: "0018-autonomous-repositories",
+    sql: `
+      ALTER TABLE repository ADD COLUMN autonomous INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

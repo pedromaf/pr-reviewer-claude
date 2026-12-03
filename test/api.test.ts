@@ -11,6 +11,7 @@ import { Poller } from "../src/service/poller.ts";
 import { syncAllCandidates } from "../src/service/actions.ts";
 import type { QueueItem } from "../src/db/store.ts";
 import { createApi } from "../src/server/api.ts";
+import { Autonomous } from "../src/service/autonomous.ts";
 
 const CONFIG: Config = { dataDir: "C:/tmp/data", port: 4319 };
 const TOKEN = "super-secret-token-9876";
@@ -391,6 +392,65 @@ describe("PUT /focus", () => {
     await focus(app, null);
 
     expect(poller.focus).toBeNull();
+  });
+});
+
+describe("autonomous mode", () => {
+  function setup(): { app: Hono; db: Database; enqueued: number[]; refreshed: number[][] } {
+    const db = openDatabase(":memory:");
+    const enqueued: number[] = [];
+    const refreshed: number[][] = [];
+    const autonomous = new Autonomous(
+      db,
+      {
+        enqueue: (_repositoryId, number) => enqueued.push(number),
+        snapshot: () => ({ running: null, queued: [], paused: [] }),
+      },
+      () => true,
+    );
+    const poller = new Poller(db, {
+      dataDir: CONFIG.dataDir,
+      refresh: async (_db, options) => {
+        refreshed.push(options.repositoryIds ?? []);
+        return [];
+      },
+      autonomous: () => autonomous.repositories(),
+    });
+    const app = createApi({ db, config: CONFIG, poller, autonomous });
+    return { app, db, enqueued, refreshed };
+  }
+
+  const send = (app: Hono, method: string, path: string, body: unknown) =>
+    app.request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+  it("starts off and refuses anything but a yes or no", async () => {
+    const { app } = setup();
+
+    expect(await (await app.request("/autonomous")).json()).toEqual({ on: false, repositoryIds: [] });
+    expect((await send(app, "PUT", "/autonomous", { on: "yes" })).status).toBe(400);
+  });
+
+  it("marks repositories through the repository route and starts on what is waiting", async () => {
+    const { app, db, enqueued, refreshed } = setup();
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app" }, "now");
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
+                                 target_branch, head, url, draft, state, created_at, seen_at)
+       VALUES (?, 7, 'Title', 'someone', 'Someone', 'feature', 'main', 'abc1234', 'http://x', 0, 'open', 'now', 'now')`,
+    ).run(id);
+
+    expect((await send(app, "PATCH", `/repositories/${id}`, { autonomous: true })).status).toBe(200);
+    expect(enqueued).toEqual([]);
+
+    const response = await send(app, "PUT", "/autonomous", { on: true });
+
+    expect(await response.json()).toEqual({ on: true, repositoryIds: [id] });
+    expect(enqueued).toEqual([7]);
+    await vi.waitFor(() => expect(refreshed).toEqual([[id]]));
+    expect(await (await app.request("/repositories")).json()).toMatchObject({ repositories: [{ id, autonomous: true }] });
+
+    await send(app, "PUT", "/autonomous", { on: false });
+    expect(await (await app.request("/autonomous")).json()).toEqual({ on: false, repositoryIds: [id] });
   });
 });
 

@@ -22,6 +22,7 @@ import { RunQueue } from "../agent/runQueue.ts";
 import { authorCycle } from "../author/cycle.ts";
 import { authorStore, cancelUnfinishedAuthorRuns } from "../author/runs.ts";
 import { readAgentSettings } from "../agent/settings.ts";
+import { Autonomous } from "../service/autonomous.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
@@ -40,16 +41,21 @@ const agentQueue = new AgentQueue(db, { dataDir: config.dataDir }, undefined, {
 const authorQueue = new RunQueue(db, authorStore(db), { dataDir: config.dataDir }, authorCycle, {
   onFinished: (run) => notifications.fromAuthorRun(run),
 });
+const autonomous = new Autonomous(db, agentQueue, () => readAgentSettings(db).rehearsal);
 const poller = new Poller(db, {
   dataDir: config.dataDir,
   intervalMs: readSettings(db).pollIntervalSeconds * 1000,
   lightCheck: () => listRepositories(db).filter((repository) => repository.active).map((repository) => repository.id),
-  onSynced: (outcomes) => notifications.fromSync(outcomes),
+  autonomous: () => autonomous.repositories(),
+  onSynced: (outcomes) => {
+    notifications.fromSync(outcomes);
+    autonomous.enqueue();
+  },
 });
 
 const app = new Hono();
 const server = { close: () => process.exit(0) };
-app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, onQuit: () => {
+app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, autonomous, onQuit: () => {
   poller.stop();
   db.close();
   server.close();
@@ -66,7 +72,11 @@ const pruned = await pruneMirrors(config.dataDir, mirrorsInUse(db));
 if (pruned.length > 0) console.log(`removed ${pruned.length} mirror(s) no repository uses`);
 
 poller.start();
-setTimeout(() => void poller.checkOthers(), 15_000).unref();
+setTimeout(() => {
+  autonomous.enqueue();
+  void poller.checkAutonomous();
+  void poller.checkOthers();
+}, 15_000).unref();
 void refreshCatalog(db, readAgentSettings(db).binary);
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
