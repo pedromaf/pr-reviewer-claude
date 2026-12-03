@@ -634,6 +634,31 @@ the notifier does nothing and only the bell shows. The toast is written by the
 server, which has no browser locale, so the page reports the chosen UI language
 to `PUT /ui-locale` and the server uses it.
 
+## Messages to send
+
+The Notices screen writes the messages I would send people by hand, one card per
+person, to paste where I talk to them. Each message is a statement with the link,
+never a question, and only four situations have one:
+
+- my change request on someone's pull request, to its author;
+- a conflict on someone's pull request, to its author;
+- my pull request waiting for review, to each reviewer who has not reviewed it —
+  one card each, not one card for the list of names;
+- changes I made on my pull request, to each reviewer who asked for them.
+
+Stacked, draft and approved pull requests have no message: there is nothing for
+the other person to do.
+
+**Marked as sent, until the situation changes.** Ticking a card moves its messages
+to "Already sent", which stays collapsed below. A new message for the same person
+shows up alone under "To send", so I copy only what is new. The mark is kept in
+`notice_sent` by a key that names the pull request, the message, the person and
+the round (my change request's time, the head on a conflict, the time of my
+answering commit), so a new round is a new message. Whenever the list is read,
+marks whose message no longer exists are deleted: a situation that ends and comes
+back is announced again. The list is built on the server for that reason — it is
+the one place that can tell which marks are stale.
+
 ## Platform notes
 
 **`node:sqlite` is a prefix-only builtin.** It appears in `builtinModules` as
