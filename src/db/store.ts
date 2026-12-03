@@ -46,6 +46,7 @@ export type QueueItem = {
   repository: string;
   connectionId: number;
   connectionLabel: string;
+  identityRef: string;
   number: number;
   title: string;
   author: string;
@@ -287,6 +288,7 @@ export function listQueue(db: Database): QueueItem[] {
       repository: row.repository,
       connectionId: row.connection_id,
       connectionLabel: row.connection_label,
+      identityRef: row.identity_ref,
       number: row.number,
       title: row.title,
       author: row.author_name ?? row.author_ref,

@@ -109,7 +109,7 @@ function Shell(): ReactElement {
   const [opened, setOpened] = useState<{ repositoryId: number; number: number } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [items, setItems] = useState<QueueItem[]>([]);
-  const [activityTick, setActivityTick] = useState(0);
+  const [dataTick, setDataTick] = useState(0);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [selected, setSelected] = useState<number | undefined>();
   const [status, setStatus] = useState<PollerStatus | null>(null);
@@ -158,7 +158,7 @@ function Shell(): ReactElement {
     try {
       const [queue, repos] = await Promise.all([api.queue(), api.repositories()]);
       setItems(queue.items);
-      setActivityTick((tick) => tick + 1);
+      setDataTick((tick) => tick + 1);
       setRepositories(repos.repositories);
       setStatus(queue.status);
       setError(queue.status.lastError);
@@ -506,9 +506,9 @@ function Shell(): ReactElement {
               />
             </Space>
           ) : view === "notices" ? (
-            <Notices items={items} />
+            <Notices tick={dataTick} />
           ) : view === "activity" ? (
-            <Activity repositories={activeRepositories} tick={activityTick} />
+            <Activity repositories={activeRepositories} tick={dataTick} />
           ) : view === "rules" ? (
             <Rules onChanged={() => void load()} />
           ) : (
