@@ -336,13 +336,13 @@ async function act(action: Action): Promise<void> {
     }
   });
   if (toPost.length > 0) {
-    writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "agent");
+    writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "reviewer_agent");
     note("decide", "posted", `${posted} of ${toPost.length} comments`);
   }
 
   if (result.verdictError !== null) throw new Stop("failed", `the verdict was not applied: ${result.verdictError}`);
   recordReview(db, item.repositoryId, item.number, head, verdict, at());
-  writeEvent(db, item.repositoryId, item.number, decision, at(), null, "agent");
+  writeEvent(db, item.repositoryId, item.number, decision, at(), null, "reviewer_agent");
   note("decide", verdict);
   if (posted < toPost.length) throw new Stop("failed", `${toPost.length - posted} comments could not be posted`);
 
@@ -375,7 +375,7 @@ async function mergeIfAllowed(action: Action): Promise<void> {
   }
   const mergedAt = new Date().toISOString();
   recordMerged(db, item.repositoryId, item.number, mergedAt);
-  writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, null, "agent");
+  writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, null, "reviewer_agent");
   note("decide", "merged");
 }
 

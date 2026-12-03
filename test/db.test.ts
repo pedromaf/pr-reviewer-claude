@@ -254,3 +254,44 @@ describe("0004-purge-hidden-repositories", () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM rule WHERE scope_id = 2").get()).toEqual({ n: 0 });
   });
 });
+
+describe("0016-identity-per-repository", () => {
+  it("moves the commit identity into each environment and tells the two agents apart in the log", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const step = migrations.findIndex((migration) => migration.name === "0016-identity-per-repository");
+    for (const migration of migrations.slice(0, step)) db.exec(migration.sql);
+    db.exec(`PRAGMA user_version = ${step}`);
+
+    db.exec(`
+      INSERT INTO connection (id, provider, host, workspace, label, identity_ref, identity_name, token, token_set_at, created_at)
+        VALUES (1, 'bitbucket', 'h', 'w', 'l', 'me', 'Me', 't', 'n', 'n');
+      INSERT INTO repository (id, connection_id, name, created_at) VALUES (1, 1, 'app', 'n');
+      INSERT INTO agent_environment (repository_id, compose, service, test_command, updated_at)
+        VALUES (1, 'services: {}', 'tests', 'npm test', 'n');
+      INSERT INTO setting (key, value, updated_at) VALUES
+        ('author_commit_name', '"Me Myself"', 'n'), ('author_commit_email', '"me@example.test"', 'n');
+      INSERT INTO event (repository_id, number, type, at, actor, author) VALUES
+        (1, 1, 'pushed', 'n', 'agent', 'Me'),
+        (1, 1, 'commented', 'n', 'agent', 'Me'),
+        (1, 2, 'commented', 'n', 'agent', 'Someone'),
+        (1, 2, 'merged', 'n', 'agent', 'Someone'),
+        (1, 2, 'synced', 'n', 'me', 'Someone');
+    `);
+
+    migrate(db);
+
+    expect(db.prepare("SELECT commit_name, commit_email FROM agent_environment").get()).toEqual({
+      commit_name: "Me Myself",
+      commit_email: "me@example.test",
+    });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM setting WHERE key LIKE 'author_commit_%'").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT actor FROM event ORDER BY id").all().map((row) => (row as { actor: string }).actor)).toEqual([
+      "author_agent",
+      "author_agent",
+      "reviewer_agent",
+      "reviewer_agent",
+      "me",
+    ]);
+  });
+});

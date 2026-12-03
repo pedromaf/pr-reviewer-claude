@@ -214,28 +214,6 @@ export function AgentSettings({ onChanged }: { onChanged: () => void }): ReactEl
                 onCommit={(testTimeoutMinutes) => void save({ testTimeoutMinutes })}
               />
             </Row>
-            <Row label={t("authorCommitIdentity")} hint={t("authorCommitIdentityHint")}>
-              <Flex gap={8} wrap>
-                <Input
-                  key={`name:${settings.commitName}`}
-                  style={{ width: 180 }}
-                  defaultValue={settings.commitName}
-                  placeholder={t("authorCommitName")}
-                  onBlur={(event) => {
-                    if (event.target.value.trim() !== settings.commitName) void save({ commitName: event.target.value });
-                  }}
-                />
-                <Input
-                  key={`email:${settings.commitEmail}`}
-                  style={{ width: 220 }}
-                  defaultValue={settings.commitEmail}
-                  placeholder={t("authorCommitEmail")}
-                  onBlur={(event) => {
-                    if (event.target.value.trim() !== settings.commitEmail) void save({ commitEmail: event.target.value });
-                  }}
-                />
-              </Flex>
-            </Row>
           </Flex>
         )}
       </Card>

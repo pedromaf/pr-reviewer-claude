@@ -10,6 +10,8 @@ export type AgentEnvironment = {
   focusedCommand: string | null;
   junitPath: string | null;
   instructions: string | null;
+  commitName: string | null;
+  commitEmail: string | null;
   updatedAt: string;
 };
 
@@ -25,6 +27,8 @@ type Raw = {
   focused_command: string | null;
   junit_path: string | null;
   instructions: string | null;
+  commit_name: string | null;
+  commit_email: string | null;
   updated_at: string;
 };
 
@@ -48,6 +52,8 @@ export function getEnvironment(db: Database, repositoryId: number): AgentEnviron
     focusedCommand: raw.focused_command,
     junitPath: raw.junit_path,
     instructions: raw.instructions ?? null,
+    commitName: raw.commit_name ?? null,
+    commitEmail: raw.commit_email ?? null,
     updatedAt: raw.updated_at,
   };
 }
@@ -55,8 +61,8 @@ export function getEnvironment(db: Database, repositoryId: number): AgentEnviron
 export function saveEnvironment(db: Database, repositoryId: number, input: EnvironmentInput, now: string): AgentEnvironment {
   db.prepare(
     `INSERT INTO agent_environment
-       (repository_id, compose, service, setup_command, setup_triggers, test_command, focused_command, junit_path, instructions, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       (repository_id, compose, service, setup_command, setup_triggers, test_command, focused_command, junit_path, instructions, commit_name, commit_email, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (repository_id) DO UPDATE SET
        compose = excluded.compose,
        service = excluded.service,
@@ -66,6 +72,8 @@ export function saveEnvironment(db: Database, repositoryId: number, input: Envir
        focused_command = excluded.focused_command,
        junit_path = excluded.junit_path,
        instructions = excluded.instructions,
+       commit_name = excluded.commit_name,
+       commit_email = excluded.commit_email,
        updated_at = excluded.updated_at`,
   ).run(
     repositoryId,
@@ -77,6 +85,8 @@ export function saveEnvironment(db: Database, repositoryId: number, input: Envir
     input.focusedCommand,
     input.junitPath,
     input.instructions,
+    input.commitName,
+    input.commitEmail,
     now,
   );
   return getEnvironment(db, repositoryId)!;
@@ -93,6 +103,10 @@ export function readEnvironmentInput(body: Record<string, unknown>): Environment
   if (compose.trim() === "") return "compose is required.";
   if (text("service") === "") return "service is required.";
   if (text("testCommand") === "") return "testCommand is required.";
+  if (text("commitName") === "" || text("commitName").length > 200 || /[\r\n<>]/.test(text("commitName"))) {
+    return "commitName is required and cannot hold line breaks or angle brackets.";
+  }
+  if (!/^[^\s@<>]+@[^\s@<>]+$/.test(text("commitEmail"))) return "commitEmail must be an e-mail address.";
   const triggers = Array.isArray(body["setupTriggers"])
     ? (body["setupTriggers"] as unknown[]).filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter((item) => item !== "")
     : [];
@@ -109,5 +123,7 @@ export function readEnvironmentInput(body: Record<string, unknown>): Environment
     focusedCommand: optional("focusedCommand"),
     junitPath: junit,
     instructions: typeof body["instructions"] === "string" && body["instructions"].trim() !== "" ? body["instructions"].trim() : null,
+    commitName: text("commitName"),
+    commitEmail: text("commitEmail"),
   };
 }

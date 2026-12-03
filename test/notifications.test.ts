@@ -85,7 +85,7 @@ describe("Notifications", () => {
     notifications.fromRun(getRun(db, runId)!);
     notifications.queueDone([getRun(db, runId)!]);
 
-    expect(toasts.map((toast) => toast.title)).toEqual(["The agent needs you", "The agent's queue is done"]);
+    expect(toasts.map((toast) => toast.title)).toEqual(["The reviewer agent needs you", "The reviewer agent's queue is done"]);
     expect(toasts[1]).toMatchObject({ body: "1 reviewed, 1 need you", url: "http://127.0.0.1:4319/?view=agent" });
     notifications.readAll();
     expect(notifications.unread()).toBe(0);

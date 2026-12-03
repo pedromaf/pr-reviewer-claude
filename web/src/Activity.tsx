@@ -11,7 +11,8 @@ const PAGE = 25;
 
 const ACTOR: Record<string, MessageKey> = {
   me: "actorMe",
-  agent: "actorAgent",
+  reviewer_agent: "actorReviewerAgent",
+  author_agent: "actorAuthorAgent",
   sync: "actorSync",
 };
 

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AgentCheck } from "../src/agent/check.ts";
 import type { RunOptions, RunOutcome } from "../src/agent/runner.ts";
-import { writeAgentSettings } from "../src/agent/settings.ts";
 import { authorCycle, publishAuthorRun, type AuthorDependencies } from "../src/author/cycle.ts";
 import { openThreads } from "../src/author/prompts.ts";
 import { authorEvents, chooseReply, createAuthorRun, getAuthorRun, runReplies } from "../src/author/runs.ts";
@@ -53,7 +52,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, ret
 
 type Agent = (pass: string, cwd: string, prompt: string) => unknown;
 
-async function setup(options: { comments?: DetailComment[]; agent?: Agent; suites?: SuiteResult[]; rehearsal?: boolean; environment?: boolean; dockerProblem?: string | null } = {}) {
+async function setup(options: { comments?: DetailComment[]; agent?: Agent; suites?: SuiteResult[]; rehearsal?: boolean; environment?: boolean; identity?: boolean; dockerProblem?: string | null } = {}) {
   const db: Database = openDatabase(":memory:");
   const connectionId = createConnection(
     db,
@@ -65,12 +64,11 @@ async function setup(options: { comments?: DetailComment[]; agent?: Agent; suite
     `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch, head, url, draft, state, created_at, seen_at)
      VALUES (?, 5, 'My change', 'me', 'feature', 'main', ?, 'u', 0, 'open', ?, ?)`,
   ).run(repositoryId, await head("feature"), NOW, NOW);
-  writeAgentSettings(db, { commitName: "Me Myself", commitEmail: "me@example.test" }, NOW);
   if (options.environment !== false) {
     saveEnvironment(
       db,
       repositoryId,
-      { compose: "services: {}", service: "tests", setupCommand: null, setupTriggers: [], testCommand: "npm test", focusedCommand: null, junitPath: "junit.xml", instructions: "Write in Portuguese." },
+      { compose: "services: {}", service: "tests", setupCommand: null, setupTriggers: [], testCommand: "npm test", focusedCommand: null, junitPath: "junit.xml", instructions: "Write in Portuguese.", commitName: options.identity === false ? null : "Me Myself", commitEmail: options.identity === false ? null : "me@example.test" },
       NOW,
     );
   }
@@ -351,7 +349,11 @@ describe("authorCycle", { timeout: 30_000 }, () => {
     await commit("main.ts", "x\n", "base moved");
     const missing = await setup({ environment: false });
     await cycle(missing.db, missing.runId, missing.dependencies);
-    expect(getAuthorRun(missing.db, missing.runId)).toMatchObject({ status: "unable", error: "this repository has no agent environment (Rules → Agent environment)" });
+    expect(getAuthorRun(missing.db, missing.runId)).toMatchObject({ status: "unable", error: "this repository has no author agent environment (Rules → Author agent environment)" });
+
+    const anonymous = await setup({ identity: false });
+    await cycle(anonymous.db, anonymous.runId, anonymous.dependencies);
+    expect(getAuthorRun(anonymous.db, anonymous.runId)).toMatchObject({ status: "unable", error: expect.stringMatching(/commit identity of this repository/) });
 
     const noDocker = await setup({ dockerProblem: "Docker is not responding: pipe not found" });
     await cycle(noDocker.db, noDocker.runId, noDocker.dependencies);

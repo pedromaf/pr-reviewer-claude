@@ -170,7 +170,7 @@ export function toastFor(row: NotificationRow, locale: "pt-BR" | "en", baseUrl: 
   const target = row.repositoryId === null || row.number === null ? `${baseUrl}/?view=agent` : `${baseUrl}/?pr=${row.repositoryId}:${row.number}`;
   switch (row.kind) {
     case "needs_you":
-      return { title: pt ? "O agente precisa de você" : "The agent needs you", body: row.label ?? "", url: target };
+      return { title: pt ? "O agente revisor precisa de você" : "The reviewer agent needs you", body: row.label ?? "", url: target };
     case "to_review":
       return {
         title:
@@ -185,23 +185,23 @@ export function toastFor(row: NotificationRow, locale: "pt-BR" | "en", baseUrl: 
         url: target,
       };
     case "author_needs_you":
-      return { title: pt ? "Meu PR: o agente precisa de você" : "My pull request: the agent needs you", body: row.label ?? "", url: target };
+      return { title: pt ? "Meu PR: o agente autor precisa de você" : "My pull request: the author agent needs you", body: row.label ?? "", url: target };
     case "author_unable":
       return {
-        title: pt ? "Meu PR: o agente não conseguiu" : "My pull request: the agent could not do it",
+        title: pt ? "Meu PR: o agente autor não conseguiu" : "My pull request: the author agent could not do it",
         body: `${row.label ?? ""}${row.detail["reason"] ? ` — ${String(row.detail["reason"])}` : ""}`,
         url: target,
       };
     case "author_done":
       return {
-        title: row.detail["rehearsal"] === 1 ? (pt ? "Meu PR: ensaio pronto" : "My pull request: rehearsal ready") : pt ? "Meu PR: atualizado pelo agente" : "My pull request: updated by the agent",
+        title: row.detail["rehearsal"] === 1 ? (pt ? "Meu PR: ensaio pronto" : "My pull request: rehearsal ready") : pt ? "Meu PR: atualizado pelo agente autor" : "My pull request: updated by the author agent",
         body: row.label ?? "",
         url: target,
       };
     case "queue_done": {
       const { total = 0, needsYou = 0 } = row.detail as Record<string, number>;
       return {
-        title: pt ? "A fila do agente acabou" : "The agent's queue is done",
+        title: pt ? "A fila do agente revisor acabou" : "The reviewer agent's queue is done",
         body: pt ? `${total} revisado(s), ${needsYou} precisa(m) de você` : `${total} reviewed, ${needsYou} need you`,
         url: target,
       };

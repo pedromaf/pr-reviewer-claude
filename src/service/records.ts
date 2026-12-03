@@ -56,7 +56,7 @@ export function markHeadFromSync(db: Database, repositoryId: number, number: num
   );
 }
 
-export type EventActor = "me" | "agent" | "sync";
+export type EventActor = "me" | "reviewer_agent" | "author_agent" | "sync";
 
 export function writeEvent(
   db: Database,

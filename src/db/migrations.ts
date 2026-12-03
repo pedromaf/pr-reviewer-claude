@@ -418,4 +418,26 @@ export const migrations: readonly Migration[] = [
       );
     `,
   },
+  {
+    name: "0016-identity-per-repository",
+    sql: `
+      ALTER TABLE agent_environment ADD COLUMN commit_name TEXT;
+      ALTER TABLE agent_environment ADD COLUMN commit_email TEXT;
+
+      UPDATE agent_environment SET
+        commit_name = NULLIF((SELECT json_extract(s.value, '$') FROM setting s WHERE s.key = 'author_commit_name'), ''),
+        commit_email = NULLIF((SELECT json_extract(s.value, '$') FROM setting s WHERE s.key = 'author_commit_email'), '');
+      DELETE FROM setting WHERE key IN ('author_commit_name', 'author_commit_email');
+
+      UPDATE event SET actor = CASE
+          WHEN type = 'pushed' THEN 'author_agent'
+          WHEN type = 'commented' AND EXISTS (
+            SELECT 1 FROM repository r JOIN connection c ON c.id = r.connection_id
+            WHERE r.id = event.repository_id AND (event.author = c.identity_name OR event.author = c.identity_ref)
+          ) THEN 'author_agent'
+          ELSE 'reviewer_agent'
+        END
+        WHERE actor = 'agent';
+    `,
+  },
 ];

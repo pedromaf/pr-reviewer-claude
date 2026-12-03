@@ -257,8 +257,6 @@ export type AgentSettings = {
   authorRehearsal: boolean;
   authorTimeoutMinutes: number;
   testTimeoutMinutes: number;
-  commitName: string;
-  commitEmail: string;
 };
 
 export type ModelInfo = {
@@ -360,6 +358,8 @@ export type EnvironmentInput = {
   focusedCommand: string | null;
   junitPath: string | null;
   instructions: string | null;
+  commitName: string | null;
+  commitEmail: string | null;
 };
 
 export type AgentEnvironment = EnvironmentInput & { repositoryId: number; updatedAt: string };

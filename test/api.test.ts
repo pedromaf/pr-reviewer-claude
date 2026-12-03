@@ -696,8 +696,6 @@ describe("agent settings", () => {
       authorRehearsal: true,
       authorTimeoutMinutes: 45,
       testTimeoutMinutes: 20,
-      commitName: "",
-      commitEmail: "",
     });
   });
 

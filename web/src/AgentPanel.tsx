@@ -59,6 +59,8 @@ export function queuePosition(snapshot: AgentQueueSnapshot | null, repositoryId:
   return agentPosition(snapshot === null ? null : { run: null, conversation: [], events: [], comments: [], queue: snapshot }, repositoryId, number);
 }
 
+const RUNNING: Partial<Record<MessageKey, MessageKey>> = { authorStart: "authorRunning" };
+
 export function RowAgent({
   eligible,
   position,
@@ -91,7 +93,7 @@ export function RowAgent({
       <span onClick={(event) => event.stopPropagation()}>
         <Popconfirm title={t(position === "running" ? "agentStopConfirm" : "agentDequeueConfirm")} onConfirm={onStop}>
           <Tag color={position === "running" ? "processing" : "default"} style={{ cursor: "pointer", marginInlineEnd: 0 }}>
-            {position === "running" ? t("agentRunning") : t("agentQueued", { n: position })}
+            {position === "running" ? t(RUNNING[label] ?? "agentRunning") : t("agentQueued", { n: position })}
           </Tag>
         </Popconfirm>
       </span>
@@ -152,7 +154,7 @@ export function ReviewButton({
     return (
       <Popconfirm title={t(position === "running" ? "agentStopConfirm" : "agentDequeueConfirm")} onConfirm={onStop}>
         <Button icon={<StopOutlined />} loading={position === "running"}>
-          {position === "running" ? t("agentRunning") : t("agentQueued", { n: position })}
+          {position === "running" ? t(RUNNING[label] ?? "agentRunning") : t("agentQueued", { n: position })}
         </Button>
       </Popconfirm>
     );

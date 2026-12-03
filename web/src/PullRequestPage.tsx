@@ -260,7 +260,7 @@ export function PullRequestPage({
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}>
           <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-            <Section id="agent" title={t("agentSection")}>
+            <Section id="agent" title={t(mine ? "authorSettingsTitle" : "agentSection")}>
               {mine ? (
                 author === null ? null : <AuthorPanel view={author} onChanged={() => void Promise.all([loadAuthor(), load()])} />
               ) : agent === null ? null : (
