@@ -368,7 +368,7 @@ async function mergeIfAllowed(action: Action): Promise<void> {
   if (approvals < item.policies.minApprovals) return held(`it needs ${item.policies.minApprovals} approvals and has ${approvals}`);
 
   try {
-    await provider.merge(item.repository, item.number, { strategy: item.policies.mergeStrategy });
+    await provider.merge(item.repository, item.number, { strategy: item.policies.mergeStrategy, head });
   } catch (error) {
     if (error instanceof ProviderError && error.status < 500) return held(`the provider refused: ${error.message}`);
     throw error;

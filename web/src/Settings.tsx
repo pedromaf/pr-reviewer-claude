@@ -35,6 +35,8 @@ import { RefreshSettings } from "./RefreshSettings.tsx";
 
 import { InfoCircleOutlined } from "@ant-design/icons";
 
+const API_HOSTS = { bitbucket: "api.bitbucket.org", github: "api.github.com" };
+
 export function Settings({ onChanged }: { onChanged: () => void }): ReactElement {
   const { t } = useTranslate();
   const { message } = AntApp.useApp();
@@ -50,6 +52,8 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
   const [inspecting, setInspecting] = useState<Connection | null>(null);
   const [deleting, setDeleting] = useState<Repository | null>(null);
   const [repositoryForm] = Form.useForm();
+  const [connectionForm] = Form.useForm();
+  const github = Form.useWatch("provider", connectionForm) === "github";
 
   const reload = async (): Promise<void> => {
     const [c, r] = await Promise.all([api.connections(), api.repositories()]);
@@ -187,7 +191,15 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           ]}
         />
 
-        <Form layout="vertical" onFinish={addConnection} style={{ marginTop: 16 }}>
+        <Form
+          form={connectionForm}
+          layout="vertical"
+          onFinish={addConnection}
+          onValuesChange={(changed: { provider?: keyof typeof API_HOSTS }) => {
+            if (changed.provider !== undefined) connectionForm.setFieldValue("host", API_HOSTS[changed.provider]);
+          }}
+          style={{ marginTop: 16 }}
+        >
           <Flex gap={12} wrap align="flex-end">
             <Form.Item name="provider" label={t("provider")} initialValue="bitbucket" rules={[{ required: true }]}>
               <Select
@@ -198,16 +210,20 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
                 ]}
               />
             </Form.Item>
-            <Form.Item name="host" label={t("host")} initialValue="api.bitbucket.org" rules={[{ required: true }]}>
+            <Form.Item name="host" label={t("host")} initialValue={API_HOSTS.bitbucket} rules={[{ required: true }]} hidden={github}>
               <Input style={{ width: 180 }} />
             </Form.Item>
-            <Form.Item name="workspace" label={t("workspace")} rules={[{ required: true }]}>
+            <Form.Item name="workspace" label={t(github ? "githubOwner" : "workspace")} rules={[{ required: true }]}>
               <Input style={{ width: 170 }} />
             </Form.Item>
             <Form.Item name="label" label={t("label")}>
               <Input style={{ width: 140 }} />
             </Form.Item>
-            <Form.Item name="token" label={<WithHint text={t("token")} hint={t("tokenHint")} />} rules={[{ required: true }]}>
+            <Form.Item
+              name="token"
+              label={<WithHint text={t("token")} hint={t(github ? "githubTokenHint" : "tokenHint")} />}
+              rules={[{ required: true }]}
+            >
               <Input.Password style={{ width: 220 }} />
             </Form.Item>
             <Form.Item>

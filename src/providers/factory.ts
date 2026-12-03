@@ -1,4 +1,5 @@
 import { BitbucketProvider } from "./bitbucket.ts";
+import { GitHubProvider } from "./github.ts";
 import type { Provider, ProviderKind } from "./types.ts";
 
 export type ProviderDescriptor = {
@@ -17,7 +18,11 @@ export function createProvider(descriptor: ProviderDescriptor, token: string): P
         token,
       });
     case "github":
-      throw new Error("The GitHub provider is not implemented yet.");
+      return new GitHubProvider({
+        host: descriptor.host,
+        workspace: descriptor.workspace,
+        token,
+      });
     default:
       throw new Error(`Unknown provider: ${String(descriptor.provider)}`);
   }
