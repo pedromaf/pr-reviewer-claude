@@ -84,6 +84,7 @@ export function PullRequestPage({
   repositoryId,
   number,
   version,
+  listed,
   agentTick,
   authorTick,
   onBack,
@@ -92,6 +93,7 @@ export function PullRequestPage({
   repositoryId: number;
   number: number;
   version: string | null;
+  listed: boolean;
   agentTick: number;
   authorTick: number;
   onBack: () => void;
@@ -119,6 +121,16 @@ export function PullRequestPage({
   useEffect(() => {
     void load();
   }, [load, version]);
+
+  useEffect(() => {
+    if (listed) return;
+    api
+      .pullRequestState(repositoryId, number)
+      .then(({ state }) => {
+        if (state !== "open") setGone(state);
+      })
+      .catch(() => undefined);
+  }, [listed, repositoryId, number]);
 
   const [agent, setAgent] = useState<PullRequestAgent | null>(null);
   const loadAgent = useCallback(async (): Promise<void> => {

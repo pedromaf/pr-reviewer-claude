@@ -475,6 +475,8 @@ export const api = {
   queue: () => request<{ items: QueueItem[]; status: PollerStatus }>("/queue"),
   pullRequest: (repositoryId: number, number: number) =>
     request<PullRequestPage>(`/pull-requests/${repositoryId}/${number}`),
+  pullRequestState: (repositoryId: number, number: number) =>
+    request<{ state: "open" | "merged" | "closed" | null }>(`/pull-requests/${repositoryId}/${number}/state`),
   events: (limit: number, offset: number, repositoryId: number | null) =>
     request<{ events: ActivityEvent[]; total: number }>(
       `/events?limit=${limit}&offset=${offset}${repositoryId === null ? "" : `&repositoryId=${repositoryId}`}`,

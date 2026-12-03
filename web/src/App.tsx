@@ -430,6 +430,7 @@ function Shell(): ReactElement {
               repositoryId={opened.repositoryId}
               number={opened.number}
               version={status?.lastRunAt ?? null}
+              listed={items.some((item) => item.repositoryId === opened.repositoryId && item.number === opened.number)}
               agentTick={agentTick}
               authorTick={authorTick}
               onBack={() => setOpened(null)}
