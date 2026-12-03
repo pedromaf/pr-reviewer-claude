@@ -1,6 +1,6 @@
-export type MergeStrategy = "merge_commit" | "squash" | "fast_forward";
+export type MergeStrategy = "merge_commit" | "squash" | "fast_forward" | "rebase";
 
-export const MERGE_STRATEGIES: readonly MergeStrategy[] = ["merge_commit", "squash", "fast_forward"];
+export const MERGE_STRATEGIES: readonly MergeStrategy[] = ["merge_commit", "squash", "fast_forward", "rebase"];
 
 export type ReviewCounts = "verdict" | "verdict_or_comment";
 

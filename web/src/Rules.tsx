@@ -50,6 +50,7 @@ const STRATEGIES: { value: string; label: MessageKey }[] = [
   { value: "merge_commit", label: "strategyMergeCommit" },
   { value: "squash", label: "strategySquash" },
   { value: "fast_forward", label: "strategyFastForward" },
+  { value: "rebase", label: "strategyRebase" },
 ];
 
 const SYNC: { value: string; label: MessageKey }[] = [
@@ -89,6 +90,15 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
     if (repositories.some((item) => item.id === selected)) return;
     setSelected(repositories[0]?.id);
   }, [repositories, selected]);
+
+  const [strategies, setStrategies] = useState<Record<number, string[]>>({});
+  useEffect(() => {
+    if (selected === undefined || strategies[selected] !== undefined) return;
+    api
+      .mergeStrategies(selected)
+      .then((result) => setStrategies((current) => ({ ...current, [selected]: result.strategies })))
+      .catch(fail);
+  }, [selected, strategies, fail]);
 
   if (data === null) return <Card loading />;
 
@@ -174,7 +184,12 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
           {count("min_approvals")}
         </RuleRow>
         <RuleRow label={t("policyMergeStrategy")} hint={t("policyMergeStrategyHint")}>
-          {choice("merge_strategy", STRATEGIES)}
+          {choice(
+            "merge_strategy",
+            STRATEGIES.filter((option) =>
+              (strategies[repository.id] ?? [value("merge_strategy")]).includes(option.value),
+            ),
+          )}
         </RuleRow>
         <RuleRow label={t("policyMergeAfterApproval")} hint={t("policyMergeAfterApprovalHint")}>
           <Switch

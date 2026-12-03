@@ -27,6 +27,7 @@ export type GateReason =
   | "needs_approvals"
   | "sync_off"
   | "draft_left_alone"
+  | "fork_not_synced"
   | "conflict_is_authors"
   | "other_target"
   | "up_to_date"
@@ -92,12 +93,21 @@ export type Connection = {
   tokenSetAt: string;
 };
 
+export type MergeStrategy = "merge_commit" | "squash" | "fast_forward" | "rebase";
+
+export type ProviderFeatures = {
+  inlineOutsideDiff: boolean;
+  requestChangesBody: boolean;
+  tasks: boolean;
+  mergeStrategies: MergeStrategy[];
+};
+
 export type Policies = {
   targetBranch: string | null;
   maxReviewers: number;
   reviewCounts: "verdict" | "verdict_or_comment";
   minApprovals: number;
-  mergeStrategy: "merge_commit" | "squash" | "fast_forward";
+  mergeStrategy: MergeStrategy;
   mergeAfterApproval: boolean;
   baseSync: "off" | "single" | "batch";
 };
@@ -105,6 +115,7 @@ export type Policies = {
 export type Repository = {
   id: number;
   connectionId: number;
+  provider: "bitbucket" | "github";
   name: string;
   active: boolean;
   policies: Policies;
@@ -224,6 +235,7 @@ export type PageComment = {
 
 export type PullRequestPage = {
   item: QueueItem;
+  features: ProviderFeatures;
   detail: {
     description: string;
     participants: {
@@ -501,6 +513,7 @@ export const api = {
       body: JSON.stringify({ identityRef, identityName }),
     }),
   repositories: () => request<{ repositories: Repository[] }>("/repositories"),
+  mergeStrategies: (id: number) => request<{ strategies: MergeStrategy[] }>(`/repositories/${id}/merge-strategies`),
   createRepository: (body: Record<string, unknown>) =>
     request<{ id: number }>("/repositories", { method: "POST", body: JSON.stringify(body) }),
   updateRepository: (id: number, body: Record<string, unknown>) =>

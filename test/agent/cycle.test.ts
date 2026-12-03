@@ -33,6 +33,7 @@ function detail(): PullRequestDetail {
       head: "abc123",
       url: "u",
       draft: false,
+      fork: false,
       state: "open",
       createdAt: NOW,
       updatedAt: null,
@@ -57,6 +58,7 @@ type Answers = {
   reviewers?: { user: { ref: string; name: string }; verdict: "approved" | "changes_requested" | null; updatedAt: null }[];
   mergeRefused?: boolean;
   comments?: PullRequestDetail["comments"];
+  requestChangesBody?: boolean;
 };
 
 function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
@@ -76,13 +78,15 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
   const calls: string[] = [];
   const replies: (string | null)[] = [];
   const prepared: unknown[] = [];
+  const bodies: (string | null)[] = [];
   const provider = {
     gitCredentials: () => ({ username: "x", token: "t" }),
     cloneUrl: () => "url",
     pullRequestDetail: async () => ({ ...detail(), comments: answers.comments ?? [] }),
-    features: { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit"] },
+    features: { inlineOutsideDiff: true, requestChangesBody: answers.requestChangesBody ?? false, tasks: true, mergeStrategies: ["merge_commit"] },
     getPullRequest: async () => ({ ...detail().pullRequest, head: answers.freshHead ?? "abc123", reviewers: answers.reviewers ?? [] }),
-    submitReview: async (_repository: string, _number: number, submission: { comments: unknown[]; verdict: string | null }) => {
+    submitReview: async (_repository: string, _number: number, submission: { comments: unknown[]; verdict: string | null; body: string | null }) => {
+      bodies.push(submission.body);
       calls.push(`submit:${submission.comments.length}:${submission.verdict}`);
       replies.push(...(submission.comments as { inReplyTo: string | null }[]).map((comment) => comment.inReplyTo));
       return { comments: submission.comments.map((_c, i) => ({ externalId: String(100 + i), error: null })), verdictError: null };
@@ -122,7 +126,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
     ...overrides,
   };
   const runId = createRun(db, repositoryId, 7, "review", true, NOW);
-  return { db, runId, repositoryId, passes, dependencies, calls, replies, prepared };
+  return { db, runId, repositoryId, passes, dependencies, calls, replies, prepared, bodies };
 }
 
 const blocking = { path: "src/app.ts", line: 3, body: "Breaks on an empty list.", blocking: true, evidence: "const first = items[0].name;" };
@@ -274,6 +278,20 @@ describe("reviewCycle, for real", () => {
     expect(db.prepare("SELECT external_id, blocking FROM review_comment").all()).toEqual([{ external_id: "100", blocking: 1 }]);
     expect(db.prepare("SELECT my_verdict, reviewed_head FROM review").get()).toEqual({ my_verdict: "changes_requested", reviewed_head: "abc123" });
     expect(getRun(db, runId)?.status).toBe("done");
+  });
+
+  it("sends the summary as the review text only when asking for changes, where the provider needs one", async () => {
+    const asking = live({ review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep, requestChangesBody: true });
+    await cycle(asking.db, asking.runId, asking.dependencies);
+    expect(asking.bodies).toEqual(["One bug."]);
+
+    const approving = live({ review: { summary: "Fine.", verdict: "approve", reason: "", comments: [] }, requestChangesBody: true });
+    await cycle(approving.db, approving.runId, approving.dependencies);
+    expect(approving.bodies).toEqual([null]);
+
+    const bitbucket = live({ review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep });
+    await cycle(bitbucket.db, bitbucket.runId, bitbucket.dependencies);
+    expect(bitbucket.bodies).toEqual([null]);
   });
 
   it("approves and merges when the repository lets the reviewer merge", async () => {

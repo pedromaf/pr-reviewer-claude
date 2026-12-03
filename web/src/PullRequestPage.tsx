@@ -59,6 +59,7 @@ const GATE_REASON: Record<GateReason, MessageKey> = {
   needs_approvals: "gateNeedsApprovals",
   sync_off: "gateSyncOff",
   draft_left_alone: "gateDraftLeftAlone",
+  fork_not_synced: "gateForkNotSynced",
   conflict_is_authors: "gateConflictIsAuthors",
   other_target: "gateOtherTarget",
   up_to_date: "gateUpToDate",
@@ -465,7 +466,7 @@ export function PullRequestPage({
             </Section>
             ) : null}
 
-            {shown("tasks") ? (
+            {shown("tasks") && page.features.tasks ? (
             <Section id="tasks" title={t("prTasks")}>
               {detail.tasks.length === 0 ? (
                 <Typography.Text type="secondary">{t("noTasks")}</Typography.Text>

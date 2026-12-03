@@ -49,7 +49,7 @@ import {
 import { exists as mirrorExists, mirrorPath, pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
 import { anchorKey, loadSnippets, type Anchor, type SnippetLine } from "../git/snippet.ts";
 import { createProvider } from "../providers/factory.ts";
-import { ProviderError, type ProviderKind, type PullRequestState } from "../providers/types.ts";
+import { PROVIDER_FEATURES, ProviderError, type Provider, type ProviderKind, type PullRequestState } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
 import { runAction, syncAllCandidates } from "../service/actions.ts";
 import {
@@ -61,7 +61,7 @@ import {
 } from "../service/settings.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
 import { listNotices, markNotices } from "../queue/notices.ts";
-import { ANY_BRANCH, POLICY_CATALOG, acceptsValue, policySpec } from "../rules/catalog.ts";
+import { ANY_BRANCH, POLICY_CATALOG, acceptsValue, policySpec, type MergeStrategy } from "../rules/catalog.ts";
 import {
   copyInstructions,
   createInstruction,
@@ -464,6 +464,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
 
     return c.json({
       item,
+      features: PROVIDER_FEATURES[found.connection.provider],
       detail: {
         ...detail,
         comments: detail.comments.map((comment) => {
@@ -565,6 +566,15 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
         }
       } catch (error) {
         return c.json({ error: describe(error) }, 502);
+      }
+    }
+
+    if (spec.key === "merge_strategy") {
+      const found = connectionWithToken(db, repository.connectionId);
+      if (found === null) return c.json({ error: "Unknown connection." }, 404);
+      const strategies = await mergeStrategiesFor(makeProvider(found.connection, found.token), found.connection.provider, repository.name);
+      if (!strategies.includes(value as MergeStrategy)) {
+        return c.json({ error: `This repository does not accept the ${String(value)} merge method.` }, 400);
       }
     }
 
@@ -760,6 +770,16 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
 
   api.get("/repositories", (c) => c.json({ repositories: listRepositories(db) }));
 
+  api.get("/repositories/:id/merge-strategies", async (c) => {
+    const repository = repositoryById(db, Number(c.req.param("id")));
+    if (repository === null) return c.json({ error: "Unknown repository." }, 404);
+    const found = connectionWithToken(db, repository.connectionId);
+    if (found === null) return c.json({ error: "Unknown connection." }, 404);
+    return c.json({
+      strategies: await mergeStrategiesFor(makeProvider(found.connection, found.token), found.connection.provider, repository.name),
+    });
+  });
+
   api.post("/repositories", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
     const connectionId = Number(body["connectionId"]);
@@ -786,7 +806,11 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       return c.json({ error: `${name} is already being followed.` }, 409);
     }
 
-    const id = createRepository(db, { connectionId, name }, new Date().toISOString());
+    const now = new Date().toISOString();
+    const id = createRepository(db, { connectionId, name }, now);
+    const strategies = await mergeStrategiesFor(provider, connection.provider, name);
+    const seeded = listRepositories(db).find((item) => item.id === id)?.policies.mergeStrategy;
+    if (seeded !== undefined && !strategies.includes(seeded)) setPolicy(db, "merge_strategy", id, strategies[0]!, now);
     return c.json({ id }, 201);
   });
 
@@ -912,6 +936,15 @@ function closedState(db: Database, repositoryId: number, number: number): Exclud
     | { state: PullRequestState }
     | undefined;
   return row === undefined || row.state === "open" ? null : row.state;
+}
+
+async function mergeStrategiesFor(provider: Provider, kind: ProviderKind, repository: string): Promise<MergeStrategy[]> {
+  const known = PROVIDER_FEATURES[kind].mergeStrategies;
+  const allowed = provider.allowedMergeStrategies === undefined
+    ? null
+    : await provider.allowedMergeStrategies(repository).catch(() => null);
+  const accepted = allowed === null ? known : known.filter((strategy) => allowed.includes(strategy));
+  return [...(accepted.length === 0 ? known : accepted)];
 }
 
 function repositoryById(db: Database, id: unknown): ReturnType<typeof listRepositories>[number] | null {

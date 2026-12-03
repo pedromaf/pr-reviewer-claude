@@ -25,6 +25,7 @@ function item(rule: string, overrides: Partial<QueueItem> = {}): QueueItem {
     url: "https://example.test/1",
     head: "aaaa",
     draft: false,
+    fork: false,
     sourceBranch: "feature",
     targetBranch: "main",
     createdAt: "2026-11-20T00:00:00Z",
