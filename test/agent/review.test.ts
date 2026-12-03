@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { reviewInstructions } from "../../src/agent/prompts.ts";
+import { reviewInstructions, verifyPrompt } from "../../src/agent/prompts.ts";
 import {
   anchorProblem,
   decide,
@@ -147,6 +147,17 @@ describe("reviewInstructions", () => {
 
   it("checks fixes in the code on a second review", () => {
     expect(reviewInstructions("rereview", [])).toContain("Judge fixes in the code, never by replies or resolved flags");
+  });
+
+  it("says the summary is published only where the provider posts it with a change request", () => {
+    expect(reviewInstructions("review", [], true)).toContain("your summary is posted as the text of that review");
+    expect(reviewInstructions("review", [])).not.toContain("your summary is posted");
+  });
+
+  it("puts the review text after the comments for the second pass to check", () => {
+    const comment = { path: "a.ts", line: 1, body: "Bug.", blocking: true, evidence: "x", inReplyTo: null, threadStatus: null };
+    expect(verifyPrompt([comment], "One bug.")).toContain("#1 review text\ntext: One bug.");
+    expect(verifyPrompt([comment])).not.toContain("review text");
   });
 });
 

@@ -299,7 +299,11 @@ export function PullRequestPage({
               {mine ? (
                 author === null ? null : <AuthorPanel view={author} onChanged={() => void Promise.all([loadAuthor(), load()])} />
               ) : agent === null ? null : (
-                <AgentPanel agent={agent} onChanged={() => void Promise.all([loadAgent(), load()])} />
+                <AgentPanel
+                  agent={agent}
+                  reviewText={page.features.requestChangesBody}
+                  onChanged={() => void Promise.all([loadAgent(), load()])}
+                />
               )}
             </Section>
 

@@ -555,6 +555,8 @@ export const api = {
   setUiLocale: (locale: "en" | "pt-BR") => request<unknown>("/ui-locale", { method: "PUT", body: JSON.stringify({ locale }) }),
   review: (repositoryId: number, number: number) =>
     request<QueueEntry>(`/pull-requests/${repositoryId}/${number}/review`, { method: "POST" }),
+  setRunSummary: (id: number, summary: string) =>
+    request<unknown>(`/agent/runs/${id}`, { method: "PATCH", body: JSON.stringify({ summary }) }),
   chooseComment: (id: number, choice: "pending" | "approved" | "rejected", body: string | null) =>
     request<unknown>(`/agent/comments/${id}`, {
       method: "PATCH",
