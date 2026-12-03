@@ -153,6 +153,11 @@ provider and calling out:
 - **Text on a change request.** Bitbucket records a verdict with no text;
   GitHub refuses a change request without one. Where it is needed, the reviewer
   agent's summary goes as that text, and only then: an approval goes without.
+  Since it is published under the person's name, the agent is told so and
+  writes it in the voice of the comments, the second pass checks it like a
+  comment (keep, fix, drop), and on "Needs you" or an applied rehearsal it can
+  be edited. A dropped or empty text stops the run at "Needs you" rather than
+  sending a change request the provider would refuse.
 - **Tasks** exist only on Bitbucket; the pull request page hides the section
   elsewhere.
 - **Comments outside the diff** are accepted by Bitbucket and refused by
@@ -205,6 +210,12 @@ discovered.
   rest, and the result is still reported per comment.
 - **Merging sends the reviewed head**, and GitHub refuses the merge if the branch
   moved since — one more guard behind the app's own.
+- **A dismissed approval counts as gone.** A repository can dismiss approvals on
+  every push. When the provider lists me with no verdict while the app
+  remembers my approval, the provider wins and the pull request goes back to
+  review. A change request is not treated the same way: the app keeps it, so
+  the next review is still a second review over my earlier comments. The rule
+  sits in the queue query and holds for Bitbucket's approval reset too.
 - **Errors say what to do.** A spent rate limit says until when; an organisation
   that wants the token authorised for single sign-on says so; a section the
   token may not read is reported with the permission GitHub names for it. The

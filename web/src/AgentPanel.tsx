@@ -168,7 +168,15 @@ export function ReviewButton({
   return eligible ? button : <Tooltip title={t(notEligible)}><span>{button}</span></Tooltip>;
 }
 
-export function AgentPanel({ agent, onChanged }: { agent: PullRequestAgent; onChanged: () => void }): ReactElement {
+export function AgentPanel({
+  agent,
+  reviewText,
+  onChanged,
+}: {
+  agent: PullRequestAgent;
+  reviewText: boolean;
+  onChanged: () => void;
+}): ReactElement {
   const { t } = useTranslate();
   const { message } = AntApp.useApp();
   const [draft, setDraft] = useState("");
@@ -250,7 +258,25 @@ export function AgentPanel({ agent, onChanged }: { agent: PullRequestAgent; onCh
       {run.error === null ? null : (
         <Alert type={run.status === "skipped" ? "info" : "error"} showIcon message={run.error} />
       )}
-      {run.summary === null || run.summary === "" ? null : <Typography.Paragraph style={{ marginBottom: 0 }}>{run.summary}</Typography.Paragraph>}
+      {reviewText && (deciding || applying) ? (
+        <Flex vertical gap={2}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {t("reviewTextLabel")}
+          </Typography.Text>
+          <Typography.Paragraph
+            style={{ marginBottom: 0 }}
+            editable={{
+              onChange: (text) => {
+                if (text.trim() !== "" && text.trim() !== run.summary) void act(() => api.setRunSummary(run.id, text.trim()));
+              },
+            }}
+          >
+            {run.summary ?? ""}
+          </Typography.Paragraph>
+        </Flex>
+      ) : run.summary === null || run.summary === "" ? null : (
+        <Typography.Paragraph style={{ marginBottom: 0 }}>{run.summary}</Typography.Paragraph>
+      )}
 
       {standing.length === 0 ? null : (
         <CommentList

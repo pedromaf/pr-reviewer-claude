@@ -16,7 +16,7 @@ import {
 import { deleteEnvironment, getEnvironment, readEnvironmentInput, saveEnvironment } from "../environment/store.ts";
 import { authorRoutes, type AuthorQueue } from "./authorApi.ts";
 import { publishRun, PublishError } from "../agent/cycle.ts";
-import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents } from "../agent/runs.ts";
+import { chooseComment, commentRun, conversation, getRun, latestRun, publishable, runComments, runEvents, updateRun } from "../agent/runs.ts";
 import {
   AUTHOR_TIMEOUT_MAX_MINUTES,
   TEST_TIMEOUT_MAX_MINUTES,
@@ -253,6 +253,17 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     return chooseComment(db, id, choice, typeof text === "string" ? text.trim() : null)
       ? c.json({ ok: true })
       : c.json({ error: "A dropped comment cannot be chosen." }, 409);
+  });
+
+  api.patch("/agent/runs/:id", async (c) => {
+    const run = getRun(db, Number(c.req.param("id")));
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (run === null) return c.json({ error: "Unknown review." }, 404);
+    const summary = body["summary"];
+    if (!isText(summary)) return c.json({ error: "summary cannot be empty." }, 400);
+    if (!publishable(run)) return c.json({ error: "This review can no longer be changed." }, 409);
+    updateRun(db, run.id, { summary: summary.trim() });
+    return c.json({ ok: true });
   });
 
   api.post("/agent/runs/:id/publish", async (c) => {

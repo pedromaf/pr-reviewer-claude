@@ -241,12 +241,19 @@ export function listQueue(db: Database): QueueItem[] {
               p.draft, p.fork, p.source_branch, p.target_branch, p.created_at,
               r.name AS repository, r.connection_id,
               c.label AS connection_label, c.identity_ref,
-              COALESCE(
-                (SELECT rv.verdict FROM pr_reviewer rv
+              CASE
+                WHEN v.my_verdict = 'approved' AND EXISTS (
+                  SELECT 1 FROM pr_reviewer rv
                   WHERE rv.repository_id = p.repository_id AND rv.number = p.number
-                    AND rv.user_ref = c.identity_ref),
-                v.my_verdict
-              ) AS my_verdict,
+                    AND rv.user_ref = c.identity_ref AND rv.verdict IS NULL
+                ) THEN NULL
+                ELSE COALESCE(
+                  (SELECT rv.verdict FROM pr_reviewer rv
+                    WHERE rv.repository_id = p.repository_id AND rv.number = p.number
+                      AND rv.user_ref = c.identity_ref),
+                  v.my_verdict
+                )
+              END AS my_verdict,
               v.reviewed_head, v.head_source, p.head_committed_at, p.authored_at,
               (SELECT rv.updated_at FROM pr_reviewer rv
                 WHERE rv.repository_id = p.repository_id AND rv.number = p.number

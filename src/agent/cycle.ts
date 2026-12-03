@@ -221,7 +221,8 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       }
     };
 
-    const instructions = reviewInstructions(mode, instructionsFor(db, item.repositoryId));
+    const reviewText = provider.features.requestChangesBody;
+    const instructions = reviewInstructions(mode, instructionsFor(db, item.repositoryId), reviewText);
     let read;
     let reply: string | null = null;
     if (parent === null) {
@@ -236,16 +237,25 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
 
     const drafts = items(answer);
     const anchors = drafts.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
+    const mayRequestChanges =
+      drafts.some((comment) => comment.blocking) || answer.threads.some((thread) => thread.status === "still_open" && thread.blocking);
+    const checkText = reviewText && mayRequestChanges && answer.summary.trim() !== "";
     let checks = null;
-    if (drafts.some((_comment, index) => anchors[index] === null)) {
-      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts)));
+    if (drafts.some((_comment, index) => anchors[index] === null) || checkText) {
+      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts, checkText ? answer.summary : null)));
       if (checks === null) throw new Stop("failed", "the second pass answer could not be read");
     }
 
     const judged = judge(drafts, anchors, checks);
     const missing = missingReplies(answer, answeredByOthers(threads.mine));
     if (missing.length > 0) note("decide", "missing_reply", missing.join(", "));
-    const decision = decide(answer, judged, missing);
+    const textCheck = checkText ? checks?.find((check) => check.index === drafts.length) : undefined;
+    const summary = textCheck?.outcome === "fix" && textCheck.body !== null ? textCheck.body : answer.summary;
+    let decision = decide(answer, judged, missing);
+    if (reviewText && decision === "request_changes" && (summary.trim() === "" || textCheck === undefined || textCheck.outcome === "drop")) {
+      note("decide", "review_text_missing", textCheck?.reason ?? null);
+      decision = "needs_you";
+    }
     saveComments(db, runId, judged);
     note("decide", decision, `${judged.filter((comment) => comment.status !== "dropped").length} of ${judged.length} comments stand`);
 
@@ -264,7 +274,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         mirror: { refresh: () => (dependencies.mirror ?? ensureMirror)(dependencies.dataDir, { connectionId: connection.id, repository: item.repository }, provider.cloneUrl(item.repository), { env: basicAuthEnv(credentials.username, credentials.token) }) },
         head,
         decision,
-        summary: answer.summary,
+        summary,
         toPost: decision === "approve" ? standing.filter((comment) => comment.inReplyTo !== null) : standing,
       });
       updateRun(db, runId, { appliedAt: now() });
@@ -273,7 +283,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     updateRun(db, runId, {
       status: decision === "needs_you" ? "needs_you" : "done",
       decision,
-      summary: answer.summary,
+      summary,
       reason: answer.reason,
       costUsd: cost,
       finishedAt: now(),
@@ -428,6 +438,9 @@ export async function publishRun(db: Database, runId: number, dependencies: Cycl
   const token = getConnectionToken(db, item.connectionId);
   if (connection === undefined || token === null) throw new PublishError(404, "Unknown connection.");
   const provider = (dependencies.providerFactory ?? createProvider)(connection, token);
+  if (provider.features.requestChangesBody && decision === "request_changes" && (run.summary ?? "").trim() === "") {
+    throw new PublishError(409, "Write the review text first: this provider needs it to ask for changes.");
+  }
   const credentials = provider.gitCredentials();
   const note = (pass: Pass, kind: string, detail: string | null = null): void => {
     addRunEvent(db, runId, pass, kind, detail, new Date().toISOString());

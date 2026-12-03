@@ -281,7 +281,8 @@ describe("reviewCycle, for real", () => {
   });
 
   it("sends the summary as the review text only when asking for changes, where the provider needs one", async () => {
-    const asking = live({ review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep, requestChangesBody: true });
+    const keepText = { checks: [...keep.checks, { index: 1, outcome: "keep", body: null, reason: "" }] };
+    const asking = live({ review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keepText, requestChangesBody: true });
     await cycle(asking.db, asking.runId, asking.dependencies);
     expect(asking.bodies).toEqual(["One bug."]);
 
@@ -292,6 +293,49 @@ describe("reviewCycle, for real", () => {
     const bitbucket = live({ review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep });
     await cycle(bitbucket.db, bitbucket.runId, bitbucket.dependencies);
     expect(bitbucket.bodies).toEqual([null]);
+  });
+
+  it("posts the review text as the second pass corrected it", async () => {
+    const verify = { checks: [...keep.checks, { index: 1, outcome: "fix", body: "One crash on an empty list.", reason: "more precise" }] };
+    const { db, runId, bodies, dependencies } = live({
+      review: { summary: "One bug.", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify,
+      requestChangesBody: true,
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(bodies).toEqual(["One crash on an empty list."]);
+    expect(getRun(db, runId)?.summary).toBe("One crash on an empty list.");
+  });
+
+  it("stops for me when the review text does not hold up, posting nothing", async () => {
+    const verify = { checks: [...keep.checks, { index: 1, outcome: "drop", body: null, reason: "claims a second bug" }] };
+    const { db, runId, calls, dependencies } = live({
+      review: { summary: "Two bugs.", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify,
+      requestChangesBody: true,
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual([]);
+    expect(getRun(db, runId)).toMatchObject({ status: "needs_you", decision: "needs_you" });
+    expect(runEvents(db, runId).map((event) => event.kind)).toContain("review_text_missing");
+  });
+
+  it("refuses to publish a change request without text where the provider needs one", async () => {
+    const { db, runId, calls, dependencies } = setup({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: keep,
+      requestChangesBody: true,
+    });
+    await cycle(db, runId, dependencies);
+    expect(getRun(db, runId)?.status).toBe("needs_you");
+    chooseComment(db, runComments(db, runId)[0]!.id, "approved", null);
+
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/review text/);
+    expect(calls).toEqual([]);
   });
 
   it("approves and merges when the repository lets the reviewer merge", async () => {

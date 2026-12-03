@@ -257,6 +257,37 @@ describe("listQueue", () => {
     expect(listQueue(db)[0]!.classification.state).toBe("ready_to_merge");
   });
 
+  it("lets a dismissed approval go, sending the pull request back to review", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    db.prepare(
+      `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, my_verdict)
+       VALUES (?, 1, ?, 'aaaa1111', 'approved')`,
+    ).run(repositoryId, NOW);
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict)
+       VALUES (?, 1, ?, 'Me', NULL)`,
+    ).run(repositoryId, ME);
+
+    const [item] = listQueue(db);
+
+    expect(item!.myVerdict).toBeNull();
+    expect(item!.classification.state).not.toBe("ready_to_merge");
+  });
+
+  it("keeps my change request when the provider stops showing it, so the next review is a second review", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    db.prepare(
+      `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, my_verdict)
+       VALUES (?, 1, ?, 'aaaa1111', 'changes_requested')`,
+    ).run(repositoryId, NOW);
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict)
+       VALUES (?, 1, ?, 'Me', NULL)`,
+    ).run(repositoryId, ME);
+
+    expect(listQueue(db)[0]!.myVerdict).toBe("changes_requested");
+  });
+
   it("counts the comments still open", () => {
     addPullRequest(db, repositoryId, { number: 1 });
     db.prepare(
