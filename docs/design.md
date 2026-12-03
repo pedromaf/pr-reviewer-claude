@@ -517,7 +517,7 @@ After an approval, if the repository lets the reviewer merge, the app fetches ag
 
 ## The author agent
 
-**Two agents, two fixed names.** The one that reviews other people's pull requests is the **reviewer agent**; the one that works on mine is the **author agent**. Every screen, notification and log line uses those names — never a bare "the agent" where it could be either — and the activity log records which of the two acted (`reviewer_agent` or `author_agent`).
+**Two agents, two fixed names.** The one that reviews other people's pull requests is the **reviewer agent**; the one that works on mine is the **author agent**. Settings, rules, notifications, errors and log lines use those names — never a bare "the agent" where it could be either — and the activity log records which of the two acted (`reviewer_agent` or `author_agent`). Buttons stay short ("Review", "Work on it"): the section or list they sit in already says which agent runs.
 
 The second agent works on **my own** pull requests: it resolves conflicts with the base, addresses reviewers' comments and keeps the branch current, while I keep working on my own clone. Everything it touches is its own: a clone in the data folder, never the project folder, and its own test environment, never mine. When it cannot work on a pull request, it says why and leaves it to me.
 
