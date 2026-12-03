@@ -15,6 +15,8 @@ const EMPTY: EnvironmentInput = {
   focusedCommand: null,
   junitPath: null,
   instructions: null,
+  commitName: null,
+  commitEmail: null,
 };
 
 const monospace = { fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace", fontSize: 12 };
@@ -104,6 +106,16 @@ export function AgentEnvironmentCard({ repository }: { repository: Repository })
         </Form.Item>
         <Form.Item name="focusedCommand" label={t("environmentFocused")} extra={t("environmentFocusedHint")}>
           <Input style={monospace} placeholder={'npx vitest run "$1"'} />
+        </Form.Item>
+        <Form.Item label={t("environmentIdentity")} extra={t("environmentIdentityHint")} required style={{ marginBottom: 16 }}>
+          <Flex gap={8} wrap>
+            <Form.Item name="commitName" noStyle rules={[{ required: true, whitespace: true }]}>
+              <Input placeholder={t("authorCommitName")} style={{ width: 220 }} />
+            </Form.Item>
+            <Form.Item name="commitEmail" noStyle rules={[{ required: true, type: "email" }]}>
+              <Input placeholder={t("authorCommitEmail")} style={{ width: 280 }} />
+            </Form.Item>
+          </Flex>
         </Form.Item>
         <Form.Item name="instructions" label={t("environmentInstructions")} extra={t("environmentInstructionsHint")}>
           <Input.TextArea autoSize={{ minRows: 3, maxRows: 12 }} />

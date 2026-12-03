@@ -299,10 +299,10 @@ describe("listQueue", () => {
     addPullRequest(db, repositoryId, { number: 1 });
     addPullRequest(db, otherId, { number: 2 });
     writeEvent(db, repositoryId, 1, "synced", NOW, null);
-    writeEvent(db, otherId, 2, "merged", NOW, null, "agent");
+    writeEvent(db, otherId, 2, "merged", NOW, null, "reviewer_agent");
 
     expect(countEvents(db, otherId)).toBe(1);
-    expect(listEvents(db, 10, 0, otherId)).toMatchObject([{ number: 2, type: "merged", actor: "agent", title: expect.any(String) }]);
+    expect(listEvents(db, 10, 0, otherId)).toMatchObject([{ number: 2, type: "merged", actor: "reviewer_agent", title: expect.any(String) }]);
 
     expect(clearEvents(db, otherId)).toBe(1);
     expect(countEvents(db)).toBe(1);

@@ -115,10 +115,16 @@ describe("JUnit", () => {
 });
 
 describe("environment input", () => {
-  const valid = { compose: "services: {}", service: "tests", testCommand: "npm test", setupTriggers: [" package-lock.json ", ""] };
+  const valid = { compose: "services: {}", service: "tests", testCommand: "npm test", setupTriggers: [" package-lock.json ", ""], commitName: " Me ", commitEmail: "me@example.test" };
 
   it("keeps what was typed and trims the lists", () => {
-    expect(readEnvironmentInput(valid)).toMatchObject({ service: "tests", setupCommand: null, setupTriggers: ["package-lock.json"], junitPath: null });
+    expect(readEnvironmentInput(valid)).toMatchObject({ service: "tests", setupCommand: null, setupTriggers: ["package-lock.json"], junitPath: null, commitName: "Me" });
+  });
+
+  it("asks for the commit identity of the repository", () => {
+    expect(readEnvironmentInput({ ...valid, commitName: "" })).toMatch(/commitName/);
+    expect(readEnvironmentInput({ ...valid, commitName: "Me <x>" })).toMatch(/commitName/);
+    expect(readEnvironmentInput({ ...valid, commitEmail: "not an address" })).toMatch(/commitEmail/);
   });
 
   it("refuses a missing field or a report path outside the checkout", () => {
@@ -153,7 +159,7 @@ describe("environment routes", () => {
     return { app, db, repositoryId };
   }
 
-  const body = { compose: "services:\n  tests:\n    image: node:20\n", service: "tests", testCommand: "npm test" };
+  const body = { compose: "services:\n  tests:\n    image: node:20\n", service: "tests", testCommand: "npm test", commitName: "Me", commitEmail: "me@example.test" };
   const put = (app: ReturnType<typeof build>["app"], id: number, payload: unknown) =>
     app.request(`/repositories/${id}/environment`, { method: "PUT", body: JSON.stringify(payload), headers: { "content-type": "application/json" } });
 
@@ -163,7 +169,7 @@ describe("environment routes", () => {
     const response = await put(app, repositoryId, body);
 
     expect(response.status).toBe(200);
-    expect(getEnvironment(db, repositoryId)).toMatchObject({ service: "tests", testCommand: "npm test" });
+    expect(getEnvironment(db, repositoryId)).toMatchObject({ service: "tests", testCommand: "npm test", commitEmail: "me@example.test" });
   });
 
   it("explains why an environment was refused, and keeps the one before", async () => {

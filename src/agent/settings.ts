@@ -10,8 +10,6 @@ export type AgentSettings = {
   authorRehearsal: boolean;
   authorTimeoutMinutes: number;
   testTimeoutMinutes: number;
-  commitName: string;
-  commitEmail: string;
 };
 
 export const TIMEOUT_MIN_MINUTES = 1;
@@ -30,8 +28,6 @@ const DEFAULTS: AgentSettings = {
   authorRehearsal: true,
   authorTimeoutMinutes: 45,
   testTimeoutMinutes: 20,
-  commitName: "",
-  commitEmail: "",
 };
 
 const KEYS: Record<keyof AgentSettings, string> = {
@@ -43,8 +39,6 @@ const KEYS: Record<keyof AgentSettings, string> = {
   authorRehearsal: "author_rehearsal",
   authorTimeoutMinutes: "author_timeout_minutes",
   testTimeoutMinutes: "author_test_timeout_minutes",
-  commitName: "author_commit_name",
-  commitEmail: "author_commit_email",
 };
 
 export function readAgentSettings(db: Database): AgentSettings {
@@ -75,7 +69,7 @@ export function writeAgentSettings(
   for (const [key, value] of Object.entries(changes)) {
     if (!(key in KEYS)) return { error: `Unknown agent setting ${key}.` };
     const field = key as keyof AgentSettings;
-    const normalized = ["binary", "commitName", "commitEmail"].includes(field) && typeof value === "string" ? value.trim() : value;
+    const normalized = field === "binary" && typeof value === "string" ? value.trim() : value;
     if (!validField(field, normalized)) return { error: `That value is not valid for ${key}.` };
     accepted[field] = normalized;
   }
@@ -103,9 +97,5 @@ function validField(key: keyof AgentSettings, value: unknown): boolean {
       return Number.isInteger(value) && (value as number) >= TIMEOUT_MIN_MINUTES && (value as number) <= AUTHOR_TIMEOUT_MAX_MINUTES;
     case "testTimeoutMinutes":
       return Number.isInteger(value) && (value as number) >= TIMEOUT_MIN_MINUTES && (value as number) <= TEST_TIMEOUT_MAX_MINUTES;
-    case "commitName":
-      return typeof value === "string" && value.length <= 200 && !/[\r\n<>]/.test(value);
-    case "commitEmail":
-      return typeof value === "string" && (value === "" || /^[^\s@<>]+@[^\s@<>]+$/.test(value));
   }
 }

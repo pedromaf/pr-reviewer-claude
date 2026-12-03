@@ -136,9 +136,10 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     if (item.draft) throw new Stop("unable", "it is a draft");
 
     const settings = readAgentSettings(db);
-    if (settings.commitName === "" || settings.commitEmail === "") throw new Stop("unable", "the commit identity is not set (Settings → Agent)");
     const environment = getEnvironment(db, item.repositoryId);
-    if (environment === null) throw new Stop("unable", "this repository has no agent environment (Rules → Agent environment)");
+    if (environment === null) throw new Stop("unable", "this repository has no author agent environment (Rules → Author agent environment)");
+    const identity = { name: environment.commitName ?? "", email: environment.commitEmail ?? "" };
+    if (identity.name === "" || identity.email === "") throw new Stop("unable", "the commit identity of this repository is not set (Rules → Author agent environment)");
 
     const catalog = readCatalog(db);
     const unready = readiness(settings, catalog);
@@ -165,9 +166,9 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     const credentials = provider.gitCredentials();
     const auth = basicAuthEnv(credentials.username, credentials.token);
     note("prepare", "fetching");
-    writeIdentity(clone, { name: settings.commitName, email: settings.commitEmail });
+    writeIdentity(clone, identity);
     await ensureAgentClone(clone, provider.cloneUrl(item.repository), auth);
-    writeIdentity(clone, { name: settings.commitName, email: settings.commitEmail });
+    writeIdentity(clone, identity);
 
     const detail = await provider.pullRequestDetail(item.repository, item.number);
     if (detail === null || detail.pullRequest.state !== "open") throw new Stop("unable", "the pull request is no longer open");
@@ -512,7 +513,7 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
         item.number,
       );
     }
-    writeEvent(db, item.repositoryId, item.number, "pushed", at(), String(run.commits.length), "agent");
+    writeEvent(db, item.repositoryId, item.number, "pushed", at(), String(run.commits.length), "author_agent");
     note("publish", "pushed", `${run.commits.length} commits`);
   }
   if (replies.length === 0) return;
@@ -542,7 +543,7 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
       await provider.resolveComment(item.repository, item.number, reply.threadId).catch(() => undefined);
     }
   }
-  writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "agent");
+  writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "author_agent");
   note("publish", "replied", `${posted} of ${replies.length}`);
   if (posted < replies.length) throw new Stop("failed", `${replies.length - posted} replies could not be posted`);
 }

@@ -70,8 +70,8 @@ export function AgentQueue({
       {empty ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("queueEmpty")} /> : null}
 
       {running === null ? null : (
-        <Card size="small" title={t("queueRunning")}>
-          <Row label={label(running)} onOpen={() => onOpen(running.repositoryId, running.number)} tag={<Tag color="processing">{t("agentRunning")}</Tag>}>
+        <Card size="small" title={t(kind === "author" ? "authorQueueRunning" : "queueRunning")}>
+          <Row label={label(running)} onOpen={() => onOpen(running.repositoryId, running.number)} tag={<Tag color="processing">{t(kind === "author" ? "authorRunning" : "agentRunning")}</Tag>}>
             <Button icon={<PauseOutlined />} onClick={() => run(() => controls.pause(running.runId))}>
               {t("pause")}
             </Button>
