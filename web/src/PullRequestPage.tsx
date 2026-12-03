@@ -8,6 +8,7 @@ import {
   Col,
   Flex,
   List,
+  Modal,
   Popconfirm,
   Result,
   Row,
@@ -32,6 +33,7 @@ import remarkGfm from "remark-gfm";
 
 import {
   api,
+  PullRequestGone,
   type ActionName,
   type Gate,
   type GateReason,
@@ -98,12 +100,18 @@ export function PullRequestPage({
   const { t } = useTranslate();
   const [page, setPage] = useState<PageData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [gone, setGone] = useState<PullRequestGone["state"] | undefined>(undefined);
 
   const load = useCallback(async (): Promise<void> => {
     try {
       setPage(await api.pullRequest(repositoryId, number));
       setError(null);
     } catch (cause) {
+      if (cause instanceof PullRequestGone) {
+        setGone(cause.state);
+        setError(null);
+        return;
+      }
       setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [repositoryId, number]);
@@ -144,10 +152,35 @@ export function PullRequestPage({
     </Button>
   );
 
+  const goneNotice =
+    gone === undefined ? null : (
+      <Modal
+        open
+        closable={false}
+        maskClosable={false}
+        keyboard={false}
+        title={t(gone === "merged" ? "pullRequestMerged" : gone === "closed" ? "pullRequestClosed" : "pullRequestGone")}
+        footer={
+          <Button type="primary" icon={<ArrowLeftOutlined />} onClick={onBack}>
+            {t("pullRequestGoneBack")}
+          </Button>
+        }
+      >
+        {t("pullRequestGoneHint")}
+      </Modal>
+    );
+
   if (page === null && error !== null) {
     return <Result status="warning" title={t("pullRequestUnavailable")} subTitle={error} extra={back} />;
   }
-  if (page === null) return <Card loading />;
+  if (page === null) {
+    return (
+      <>
+        <Card loading />
+        {goneNotice}
+      </>
+    );
+  }
 
   const { item, detail } = page;
   const shown = (section: PageData["detail"]["unavailable"][number]["section"]): boolean =>
@@ -189,6 +222,7 @@ export function PullRequestPage({
 
   return (
     <Flex vertical gap={16} style={{ width: "100%" }}>
+      {goneNotice}
       {error === null ? null : <Alert type="warning" showIcon message={error} />}
 
       <Card size="small" style={{ position: "sticky", insetBlockStart: 64, zIndex: 9 }}>

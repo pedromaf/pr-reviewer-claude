@@ -49,7 +49,7 @@ import {
 import { exists as mirrorExists, mirrorPath, pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
 import { anchorKey, loadSnippets, type Anchor, type SnippetLine } from "../git/snippet.ts";
 import { createProvider } from "../providers/factory.ts";
-import { PROVIDER_FEATURES, ProviderError, type Provider, type ProviderKind } from "../providers/types.ts";
+import { PROVIDER_FEATURES, ProviderError, type Provider, type ProviderKind, type PullRequestState } from "../providers/types.ts";
 import type { Poller } from "../service/poller.ts";
 import { runAction, syncAllCandidates } from "../service/actions.ts";
 import {
@@ -437,7 +437,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     const repositoryId = Number(c.req.param("repositoryId"));
     const number = Number(c.req.param("number"));
     const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
-    if (item === undefined) return c.json({ error: "Unknown pull request." }, 404);
+    if (item === undefined) return c.json({ error: "Unknown pull request.", gone: closedState(db, repositoryId, number) }, 404);
 
     const found = connectionWithToken(db, item.connectionId);
     if (found === null) return c.json({ error: "Unknown connection." }, 404);
@@ -448,7 +448,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     } catch (error) {
       return c.json({ error: describe(error) }, 502);
     }
-    if (detail === null) return c.json({ error: "The provider no longer has this pull request." }, 404);
+    if (detail === null) return c.json({ error: "The provider no longer has this pull request.", gone: null }, 404);
 
     const anchors = new Map<string, Anchor>();
     for (const comment of detail.comments) {
@@ -929,6 +929,13 @@ function commentAnchor(inline: { path: string; from: number | null; to: number |
   if (inline.to !== null) return { path: inline.path, line: inline.to, side: "new" };
   if (inline.from !== null) return { path: inline.path, line: inline.from, side: "old" };
   return null;
+}
+
+function closedState(db: Database, repositoryId: number, number: number): Exclude<PullRequestState, "open"> | null {
+  const row = db.prepare("SELECT state FROM pull_request WHERE repository_id = ? AND number = ?").get(repositoryId, number) as
+    | { state: PullRequestState }
+    | undefined;
+  return row === undefined || row.state === "open" ? null : row.state;
 }
 
 async function mergeStrategiesFor(provider: Provider, kind: ProviderKind, repository: string): Promise<MergeStrategy[]> {

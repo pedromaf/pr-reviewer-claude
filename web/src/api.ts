@@ -443,6 +443,15 @@ export type NotificationItem = {
 
 export type SyncResult = { number: number; ok: boolean; detail: string };
 
+export class PullRequestGone extends Error {
+  readonly state: "merged" | "closed" | null;
+
+  constructor(state: "merged" | "closed" | null, message: string) {
+    super(message);
+    this.state = state;
+  }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -453,8 +462,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body: unknown = text === "" ? {} : JSON.parse(text);
 
   if (!response.ok) {
-    const error = (body as { error?: string }).error;
-    throw new Error(error ?? `Request failed with ${response.status}`);
+    const { error, gone } = body as { error?: string; gone?: "merged" | "closed" | null };
+    const message = error ?? `Request failed with ${response.status}`;
+    if (gone !== undefined) throw new PullRequestGone(gone, message);
+    throw new Error(message);
   }
 
   return body as T;

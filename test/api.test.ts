@@ -683,14 +683,31 @@ describe("GET /pull-requests/:repositoryId/:number", () => {
   it("says so when the app does not know the pull request", async () => {
     const { app } = build();
 
-    expect((await app.request("/pull-requests/1/7")).status).toBe(404);
+    const response = await app.request("/pull-requests/1/7");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ gone: null });
+  });
+
+  it("says how a pull request left the list once it is merged or closed", async () => {
+    const { app, db } = build();
+    const repositoryId = seedPullRequest(db);
+
+    db.prepare("UPDATE pull_request SET state = 'merged' WHERE repository_id = ? AND number = 7").run(repositoryId);
+    const merged = await app.request(`/pull-requests/${repositoryId}/7`);
+    expect(merged.status).toBe(404);
+    expect(await merged.json()).toMatchObject({ gone: "merged" });
+
+    db.prepare("UPDATE pull_request SET state = 'closed' WHERE repository_id = ? AND number = 7").run(repositoryId);
+    expect(await (await app.request(`/pull-requests/${repositoryId}/7`)).json()).toMatchObject({ gone: "closed" });
   });
 
   it("says so when the provider no longer has it", async () => {
     const { app, db } = build(fakeProvider({ pullRequestDetail: async () => null }));
     const repositoryId = seedPullRequest(db);
 
-    expect((await app.request(`/pull-requests/${repositoryId}/7`)).status).toBe(404);
+    const response = await app.request(`/pull-requests/${repositoryId}/7`);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ gone: null });
   });
 
   it("reports a provider failure as such", async () => {
