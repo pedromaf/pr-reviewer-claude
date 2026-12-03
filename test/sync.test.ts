@@ -47,7 +47,7 @@ class FakeProvider implements Provider {
     return null;
   }
 
-  readonly features = { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit" as const] };
+  readonly features = { inlineOutsideDiff: true, requestChangesBody: false, tasks: true, mergeStrategies: ["merge_commit" as const] };
 
   async submitReview(): Promise<{ comments: never[]; verdictError: null }> {
     return { comments: [], verdictError: null };
@@ -69,6 +69,7 @@ function pullRequest(overrides: Partial<PullRequest> & { number: number }): Pull
     head: "aaaa1111",
     url: `https://example.test/${overrides.number}`,
     draft: false,
+    fork: false,
     state: "open",
     createdAt: "2026-11-20T10:00:00Z",
     updatedAt: null,
@@ -101,6 +102,17 @@ describe("syncRepository", () => {
     expect(result.discovered).toEqual([1, 2]);
     expect(result.open).toBe(2);
     expect(count(db, "pull_request")).toBe(2);
+  });
+
+  it("remembers which pull requests come from a fork", async () => {
+    provider.open = [pullRequest({ number: 1, fork: true }), pullRequest({ number: 2 })];
+
+    await syncRepository(db, provider, REPO, "t1");
+
+    expect(db.prepare("SELECT number, fork FROM pull_request ORDER BY number").all()).toEqual([
+      { number: 1, fork: 1 },
+      { number: 2, fork: 0 },
+    ]);
   });
 
   it("reports a new head as a push, and only once", async () => {

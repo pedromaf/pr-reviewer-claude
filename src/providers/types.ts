@@ -9,6 +9,7 @@ export type PullRequestState = "open" | "merged" | "closed";
 export type Identity = {
   ref: string;
   name: string | null;
+  bot?: boolean;
 };
 
 export type Reviewer = {
@@ -26,6 +27,7 @@ export type PullRequest = {
   head: string;
   url: string;
   draft: boolean;
+  fork: boolean;
   state: PullRequestState;
   createdAt: string;
   updatedAt: string | null;
@@ -160,14 +162,31 @@ export interface Provider {
   setVerdict(repository: string, number: number, verdict: Verdict | null): Promise<void>;
   merge(repository: string, number: number, options?: MergeOptions): Promise<void>;
   readonly features: ProviderFeatures;
+  allowedMergeStrategies?(repository: string): Promise<MergeStrategy[] | null>;
   submitReview(repository: string, number: number, submission: ReviewSubmission): Promise<SubmissionResult>;
   resolveComment?(repository: string, number: number, commentId: string): Promise<void>;
 }
 
 export type ProviderFeatures = {
   inlineOutsideDiff: boolean;
-  reviewBody: boolean;
+  requestChangesBody: boolean;
+  tasks: boolean;
   mergeStrategies: readonly MergeStrategy[];
+};
+
+export const PROVIDER_FEATURES: Record<ProviderKind, ProviderFeatures> = {
+  bitbucket: {
+    inlineOutsideDiff: true,
+    requestChangesBody: false,
+    tasks: true,
+    mergeStrategies: ["merge_commit", "squash", "fast_forward"],
+  },
+  github: {
+    inlineOutsideDiff: false,
+    requestChangesBody: true,
+    tasks: false,
+    mergeStrategies: ["merge_commit", "squash", "rebase"],
+  },
 };
 
 export type ReviewSubmission = {

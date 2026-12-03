@@ -139,8 +139,8 @@ async function resolveDeparted(
 function writePullRequest(db: Database, repositoryId: number, pr: PullRequest, now: string): void {
   db.prepare(
     `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
-                               target_branch, head, url, draft, state, created_at, updated_at, seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               target_branch, head, url, draft, fork, state, created_at, updated_at, seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (repository_id, number) DO UPDATE SET
        title = excluded.title,
        author_ref = excluded.author_ref,
@@ -150,6 +150,7 @@ function writePullRequest(db: Database, repositoryId: number, pr: PullRequest, n
        head = excluded.head,
        url = excluded.url,
        draft = excluded.draft,
+       fork = excluded.fork,
        state = excluded.state,
        updated_at = excluded.updated_at,
        seen_at = excluded.seen_at`,
@@ -164,6 +165,7 @@ function writePullRequest(db: Database, repositoryId: number, pr: PullRequest, n
     pr.head,
     pr.url,
     pr.draft ? 1 : 0,
+    pr.fork ? 1 : 0,
     pr.state,
     pr.createdAt,
     pr.updatedAt,

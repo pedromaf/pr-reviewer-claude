@@ -8,6 +8,7 @@ function input(overrides: Partial<GateInput> = {}): GateInput {
   return {
     state: "awaiting_review",
     draft: false,
+    fork: false,
     conflict: "clean",
     commitsBehind: 3,
     myVerdict: null,
@@ -101,6 +102,11 @@ describe("sync with base", () => {
 
   it("is refused on a conflict, because resolving one belongs to the author", () => {
     expect(gateFor("sync_with_base", input({ conflict: "conflict" })).allowed).toBe(false);
+  });
+
+  it("is refused on a fork, whose branch lives in another repository", () => {
+    expect(gateFor("sync_with_base", input({ fork: true }))).toMatchObject({ allowed: false, reason: "fork_not_synced" });
+    expect(gateFor("sync_with_base", input({ state: "mine", fork: true })).allowed).toBe(false);
   });
 
   it("is refused on a draft", () => {

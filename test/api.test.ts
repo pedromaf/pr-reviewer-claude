@@ -30,7 +30,7 @@ function fakeProvider(overrides: Partial<Provider> = {}): Provider {
     getPullRequest: async () => null,
     listComments: async () => [],
     pullRequestDetail: async () => null,
-    features: { inlineOutsideDiff: true, reviewBody: false, mergeStrategies: ["merge_commit"] },
+    features: { inlineOutsideDiff: true, requestChangesBody: false, tasks: true, mergeStrategies: ["merge_commit"] },
     submitReview: async () => ({ comments: [], verdictError: null }),
     setVerdict: async () => {},
     merge: async () => {},
@@ -216,6 +216,7 @@ describe("connections", () => {
       head: "a",
       url: "u",
       draft: false,
+      fork: false,
       state: "open",
       createdAt: "now",
       updatedAt: null,
@@ -493,6 +494,37 @@ describe("rules", () => {
       value: "main",
     });
     expect(accepted.status).toBe(200);
+  });
+
+  it("offers only the merge methods of the repository's provider", async () => {
+    const { app, repositoryId } = withRepository();
+
+    const offered = (await (await app.request(`/repositories/${repositoryId}/merge-strategies`)).json()) as { strategies: string[] };
+    expect(offered.strategies).toEqual(["merge_commit", "squash", "fast_forward"]);
+
+    const rebase = await send(app, "PUT", "/rules/policies", { repositoryId, key: "merge_strategy", value: "rebase" });
+    expect(rebase.status).toBe(400);
+    const squash = await send(app, "PUT", "/rules/policies", { repositoryId, key: "merge_strategy", value: "squash" });
+    expect(squash.status).toBe(200);
+  });
+
+  it("starts a repository on a merge method it accepts, and refuses the ones it switched off", async () => {
+    const { app, db } = build(fakeProvider({ kind: "github", allowedMergeStrategies: async () => ["squash", "rebase"] }));
+    const connectionId = createConnection(
+      db,
+      { provider: "github", host: "api.github.com", workspace: "acme", label: "Acme", identityRef: "1", identityName: "Me", token: TOKEN },
+      "now",
+    );
+
+    const created = await send(app, "POST", "/repositories", { connectionId, name: "app" });
+    const { id } = (await created.json()) as { id: number };
+
+    const rules = (await (await app.request("/rules")).json()) as { policies: { key: string; repositoryId: number; value: unknown }[] };
+    expect(rules.policies.find((item) => item.key === "merge_strategy" && item.repositoryId === id)!.value).toBe("squash");
+    const offered = (await (await app.request(`/repositories/${id}/merge-strategies`)).json()) as { strategies: string[] };
+    expect(offered.strategies).toEqual(["squash", "rebase"]);
+    const refused = await send(app, "PUT", "/rules/policies", { repositoryId: id, key: "merge_strategy", value: "merge_commit" });
+    expect(refused.status).toBe(400);
   });
 
   it("refuses an unknown rule, a value outside its range and a repository that does not exist", async () => {

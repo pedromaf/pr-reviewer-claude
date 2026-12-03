@@ -321,7 +321,7 @@ async function act(action: Action): Promise<void> {
     head,
     comments: toPost.map((comment) => ({ path: comment.path, line: comment.line, body: comment.body, inReplyTo: comment.inReplyTo })),
     verdict,
-    body: provider.features.reviewBody && action.summary !== "" ? action.summary : null,
+    body: provider.features.requestChangesBody && decision === "request_changes" && action.summary !== "" ? action.summary : null,
   });
 
   let posted = 0;

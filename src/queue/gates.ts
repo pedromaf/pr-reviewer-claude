@@ -23,6 +23,7 @@ export type GateReason =
   | "needs_approvals"
   | "sync_off"
   | "draft_left_alone"
+  | "fork_not_synced"
   | "conflict_is_authors"
   | "other_target"
   | "up_to_date"
@@ -44,6 +45,7 @@ const EXPLAIN: Record<GateReason, string> = {
   needs_approvals: "it needs {min} approvals and has {n}",
   sync_off: "syncing is switched off for this repository",
   draft_left_alone: "a draft is left alone",
+  fork_not_synced: "it comes from a fork, and the app only pushes to branches of this repository",
   conflict_is_authors: "resolving a conflict belongs to its author",
   other_target: "it does not target {branch}",
   up_to_date: "it is already up to date",
@@ -61,6 +63,7 @@ export function explain(gate: Gate): string {
 export type GateInput = {
   state: QueueState;
   draft: boolean;
+  fork: boolean;
   conflict: ConflictState | null;
   commitsBehind: number | null;
   myVerdict: Verdict | null;
@@ -93,6 +96,7 @@ export function gateFor(action: ActionName, item: GateInput): Gate {
     case "sync_with_base":
       if (item.policies.baseSync === "off") return deny("sync_off");
       if (item.draft) return deny("draft_left_alone");
+      if (item.fork) return deny("fork_not_synced");
       if (item.conflict === "conflict") return deny("conflict_is_authors");
       if (item.policies.targetBranch !== null && item.targetBranch !== item.policies.targetBranch) {
         return deny("other_target", { branch: item.policies.targetBranch });
