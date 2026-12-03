@@ -1,0 +1,218 @@
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { openDatabase, type Database } from "../src/db/database.ts";
+import { createConnection, createRepository, listQueue, setRepositoryActive, setRepositoryAutonomous } from "../src/db/store.ts";
+import { createRun, updateRun } from "../src/agent/runs.ts";
+import type { QueueSnapshot } from "../src/agent/runQueue.ts";
+import { Autonomous, autonomousRepositories, autonomousStatus, readAutonomous, writeAutonomous } from "../src/service/autonomous.ts";
+import { Poller } from "../src/service/poller.ts";
+
+const NOW = "2026-12-03T12:00:00.000Z";
+
+function seed(db: Database): { first: number; second: number } {
+  const connectionId = createConnection(
+    db,
+    {
+      provider: "bitbucket",
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      label: "Acme",
+      identityRef: "account:me",
+      identityName: "Me",
+      token: "token-1234",
+    },
+    NOW,
+  );
+  return {
+    first: createRepository(db, { connectionId, name: "app" }, NOW),
+    second: createRepository(db, { connectionId, name: "web" }, NOW),
+  };
+}
+
+function addPullRequest(
+  db: Database,
+  repositoryId: number,
+  number: number,
+  overrides: Partial<{ head: string; createdAt: string; draft: number; authorRef: string }> = {},
+): void {
+  db.prepare(
+    `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
+                               target_branch, head, url, draft, state, created_at, seen_at)
+     VALUES (?, ?, 'Title', ?, 'Author', 'feature', 'main', ?, 'http://x', ?, 'open', ?, ?)`,
+  ).run(
+    repositoryId,
+    number,
+    overrides.authorRef ?? "account:author",
+    overrides.head ?? "aaaa1111",
+    overrides.draft ?? 0,
+    overrides.createdAt ?? NOW,
+    NOW,
+  );
+}
+
+class FakeQueue {
+  readonly enqueued: { repositoryId: number; number: number; rehearsal: boolean }[] = [];
+  state: QueueSnapshot = { running: null, queued: [], paused: [] };
+
+  enqueue(repositoryId: number, number: number, rehearsal: boolean): void {
+    this.enqueued.push({ repositoryId, number, rehearsal });
+  }
+
+  snapshot(): QueueSnapshot {
+    return this.state;
+  }
+}
+
+describe("autonomous mode", () => {
+  let db: Database;
+  let ids: { first: number; second: number };
+  let queue: FakeQueue;
+  let autonomous: Autonomous;
+
+  beforeEach(() => {
+    db = openDatabase(":memory:");
+    ids = seed(db);
+    queue = new FakeQueue();
+    autonomous = new Autonomous(db, queue, () => true);
+  });
+
+  it("starts off, with no repository chosen", () => {
+    expect(readAutonomous(db)).toBe(false);
+    expect(autonomousStatus(db)).toEqual({ on: false, repositoryIds: [] });
+  });
+
+  it("watches only active repositories that were chosen", () => {
+    setRepositoryAutonomous(db, ids.first, true);
+    setRepositoryAutonomous(db, ids.second, true);
+    setRepositoryActive(db, ids.second, false);
+
+    expect(autonomousRepositories(db)).toEqual([ids.first]);
+  });
+
+  it("does nothing while the switch is off", () => {
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1);
+
+    expect(autonomous.repositories()).toEqual([]);
+    expect(autonomous.enqueue()).toBe(0);
+    expect(queue.enqueued).toEqual([]);
+  });
+
+  it("sends every pull request waiting for review in the chosen repositories, oldest first", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1, { createdAt: "2026-12-02T10:00:00.000Z" });
+    addPullRequest(db, ids.first, 2, { createdAt: "2026-12-01T10:00:00.000Z" });
+    addPullRequest(db, ids.first, 3, { draft: 1 });
+    addPullRequest(db, ids.first, 4, { authorRef: "account:me" });
+    addPullRequest(db, ids.second, 5);
+
+    expect(autonomous.enqueue()).toBe(2);
+    expect(queue.enqueued).toEqual([
+      { repositoryId: ids.first, number: 2, rehearsal: true },
+      { repositoryId: ids.first, number: 1, rehearsal: true },
+    ]);
+  });
+
+  it("uses the rehearsal setting as it is when the pull request goes in", () => {
+    let rehearsal = false;
+    autonomous = new Autonomous(db, queue, () => rehearsal);
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1);
+
+    autonomous.enqueue();
+    rehearsal = true;
+    addPullRequest(db, ids.first, 2);
+    autonomous.enqueue();
+
+    expect(queue.enqueued.map((entry) => entry.rehearsal)).toEqual([false, true]);
+  });
+
+  it("leaves alone what the agent already holds", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1);
+    addPullRequest(db, ids.first, 2);
+    addPullRequest(db, ids.first, 3);
+    const entry = (number: number) => ({ runId: number, repositoryId: ids.first, number });
+    queue.state = { running: entry(1), queued: [entry(2)], paused: [entry(3)] };
+
+    expect(autonomous.enqueue()).toBe(0);
+  });
+
+  it("does not review the same head twice, and reviews again after a new commit", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1, { head: "aaaa1111" });
+    const runId = createRun(db, ids.first, 1, "review", true, NOW);
+    updateRun(db, runId, { status: "done", head: "aaaa1111" });
+
+    expect(autonomous.enqueue()).toBe(0);
+
+    db.prepare("UPDATE pull_request SET head = 'bbbb2222' WHERE repository_id = ? AND number = 1").run(ids.first);
+    expect(autonomous.enqueue()).toBe(1);
+  });
+
+  it("tries a failed review once more, but not over and over", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1, { head: "aaaa1111" });
+    const runId = createRun(db, ids.first, 1, "review", true, NOW);
+    updateRun(db, runId, { status: "failed", head: "aaaa1111" });
+
+    expect(autonomous.enqueue()).toBe(1);
+    expect(autonomous.enqueue()).toBe(0);
+  });
+
+  it("does not bring back a review I stopped until the head changes", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1);
+
+    expect(autonomous.enqueue()).toBe(1);
+    expect(autonomous.enqueue()).toBe(0);
+    expect(listQueue(db).find((item) => item.number === 1)?.classification.state).toBe("awaiting_review");
+  });
+});
+
+describe("Poller in autonomous mode", () => {
+  it("refreshes the autonomous repositories in full and leaves them out of the light check", async () => {
+    const db = openDatabase(":memory:");
+    const calls: { ids: number[] | undefined; light: boolean | undefined }[] = [];
+    const poller = new Poller(db, {
+      dataDir: "unused",
+      refresh: async (_db, options) => {
+        calls.push({ ids: options.repositoryIds, light: options.light });
+        return [];
+      },
+      lightCheck: () => [1, 2, 3, 4],
+      autonomous: () => [2, 3],
+    });
+    poller.setFocus(3);
+
+    await poller.checkAutonomous();
+    await poller.checkOthers();
+
+    expect(calls).toEqual([
+      { ids: [2], light: undefined },
+      { ids: [1, 4], light: true },
+    ]);
+  });
+
+  it("skips the full refresh when no repository is watched", async () => {
+    const db = openDatabase(":memory:");
+    let calls = 0;
+    const poller = new Poller(db, {
+      dataDir: "unused",
+      refresh: async () => {
+        calls++;
+        return [];
+      },
+    });
+
+    await poller.checkAutonomous();
+
+    expect(calls).toBe(0);
+  });
+});

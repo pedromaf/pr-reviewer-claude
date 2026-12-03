@@ -5,6 +5,7 @@ import { checkAgent } from "../agent/check.ts";
 import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent/models.ts";
 import type { AgentQueue } from "../agent/queue.ts";
 import { UI_LOCALE_KEY, type Notifications } from "../service/notifications.ts";
+import { autonomousStatus, writeAutonomous, type Autonomous } from "../service/autonomous.ts";
 import {
   checkoutDirectory,
   composeProblems,
@@ -44,6 +45,7 @@ import {
   setConnectionIdentity,
   setConnectionToken,
   setRepositoryActive,
+  setRepositoryAutonomous,
   setSetting,
 } from "../db/store.ts";
 import { exists as mirrorExists, mirrorPath, pruneMirrors, removeMirror, type MirrorRef } from "../git/mirror.ts";
@@ -87,10 +89,11 @@ export type ApiDependencies = {
   notifications?: Notifications;
   composeResolver?: typeof resolveCompose;
   authorQueue?: AuthorQueue;
+  autonomous?: Autonomous;
   onQuit?: () => void;
 };
 
-export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, composeResolver, authorQueue, onQuit }: ApiDependencies): Hono {
+export function createApi({ db, config, poller, providerFactory, agentCheck, agentModels, agentQueue, notifications, composeResolver, authorQueue, autonomous, onQuit }: ApiDependencies): Hono {
   const api = new Hono();
   const makeProvider = providerFactory ?? createProvider;
   authorRoutes(api, { db, config, queue: authorQueue, ...(providerFactory === undefined ? {} : { providerFactory }) });
@@ -109,6 +112,22 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
   api.post("/quit", (c) => {
     if (onQuit !== undefined) setTimeout(onQuit, 100);
     return c.json({ ok: true, stopping: onQuit !== undefined });
+  });
+
+  const startAutonomous = (): void => {
+    if (autonomous === undefined || !autonomous.on) return;
+    autonomous.enqueue();
+    void poller.checkAutonomous();
+  };
+
+  api.get("/autonomous", (c) => c.json(autonomousStatus(db)));
+
+  api.put("/autonomous", async (c) => {
+    const body = (await c.req.json()) as Record<string, unknown>;
+    if (typeof body["on"] !== "boolean") return c.json({ error: "on must be true or false." }, 400);
+    writeAutonomous(db, body["on"], new Date().toISOString());
+    startAutonomous();
+    return c.json(autonomousStatus(db));
   });
 
   api.get("/settings", (c) =>
@@ -839,6 +858,10 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     if (typeof body["active"] === "boolean") {
       setRepositoryActive(db, id, body["active"]);
       if (!body["active"]) poller.forget(id);
+    }
+    if (typeof body["autonomous"] === "boolean") {
+      setRepositoryAutonomous(db, id, body["autonomous"]);
+      if (body["autonomous"]) startAutonomous();
     }
     return c.json({ ok: true });
   });

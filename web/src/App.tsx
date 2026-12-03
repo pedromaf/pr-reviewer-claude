@@ -48,6 +48,7 @@ import {
 } from "./i18n.ts";
 import { queueEntry, queuePosition } from "./AgentPanel.tsx";
 import { AgentQueue } from "./AgentQueue.tsx";
+import { AutonomousSwitch } from "./AutonomousSwitch.tsx";
 import { effortLabel } from "./AgentSettings.tsx";
 import { Activity } from "./Activity.tsx";
 import { NotificationBell } from "./NotificationBell.tsx";
@@ -364,6 +365,7 @@ function Shell(): ReactElement {
               }}
             />
             <Space size={10}>
+              <AutonomousSwitch repositories={activeRepositories} onChanged={() => void load()} />
               <NotificationBell
                 items={notices.items}
                 unread={notices.unread}

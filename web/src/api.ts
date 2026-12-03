@@ -118,6 +118,7 @@ export type Repository = {
   provider: "bitbucket" | "github";
   name: string;
   active: boolean;
+  autonomous: boolean;
   policies: Policies;
 };
 
@@ -515,6 +516,9 @@ export const api = {
       body: JSON.stringify({ identityRef, identityName }),
     }),
   repositories: () => request<{ repositories: Repository[] }>("/repositories"),
+  autonomous: () => request<{ on: boolean; repositoryIds: number[] }>("/autonomous"),
+  setAutonomous: (on: boolean) =>
+    request<{ on: boolean; repositoryIds: number[] }>("/autonomous", { method: "PUT", body: JSON.stringify({ on }) }),
   mergeStrategies: (id: number) => request<{ strategies: MergeStrategy[] }>(`/repositories/${id}/merge-strategies`),
   createRepository: (body: Record<string, unknown>) =>
     request<{ id: number }>("/repositories", { method: "POST", body: JSON.stringify(body) }),
