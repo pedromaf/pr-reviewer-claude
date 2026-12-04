@@ -134,6 +134,10 @@ export type UsageTokens = {
 
 export type UsageAgent = "reviewer" | "author";
 
+export type AccountLimit = { kind: string; group: string; percent: number; resetsAt: string | null };
+
+export type AccountUsage = { checkedAt: string; limits: AccountLimit[]; error: string | null };
+
 export type UsageWindow = {
   kind: "five_hour" | "seven_day";
   start: string;
@@ -540,7 +544,7 @@ export const api = {
     }),
   repositories: () => request<{ repositories: Repository[] }>("/repositories"),
   autonomous: () => request<{ on: boolean; repositoryIds: number[] }>("/autonomous"),
-  usage: () => request<{ windows: UsageWindow[] }>("/usage"),
+  usage: () => request<{ account: AccountUsage | null; windows: UsageWindow[] }>("/usage"),
   setAutonomous: (on: boolean) =>
     request<{ on: boolean; repositoryIds: number[] }>("/autonomous", { method: "PUT", body: JSON.stringify({ on }) }),
   mergeStrategies: (id: number) => request<{ strategies: MergeStrategy[] }>(`/repositories/${id}/merge-strategies`),

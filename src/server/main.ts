@@ -23,6 +23,7 @@ import { authorCycle } from "../author/cycle.ts";
 import { authorStore, cancelUnfinishedAuthorRuns } from "../author/runs.ts";
 import { readAgentSettings } from "../agent/settings.ts";
 import { Autonomous } from "../service/autonomous.ts";
+import { AccountUsageReader } from "../service/accountUsage.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
 
@@ -55,7 +56,7 @@ const poller = new Poller(db, {
 
 const app = new Hono();
 const server = { close: () => process.exit(0) };
-app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, autonomous, onQuit: () => {
+app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, autonomous, accountUsage: new AccountUsageReader(db, config.dataDir), onQuit: () => {
   poller.stop();
   db.close();
   server.close();
