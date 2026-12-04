@@ -20,6 +20,7 @@ import {
   BellOutlined,
   RobotOutlined,
   ControlOutlined,
+  DashboardOutlined,
   HistoryOutlined,
   MoonOutlined,
   PoweroffOutlined,
@@ -58,9 +59,10 @@ import { Queue, authorHasWork } from "./Queue.tsx";
 import { QueueToolbar } from "./QueueToolbar.tsx";
 import { Rules } from "./Rules.tsx";
 import { Settings } from "./Settings.tsx";
+import { Usage } from "./Usage.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
 
-type View = "reviews" | "mine" | "agent" | "notices" | "activity" | "rules" | "settings";
+type View = "reviews" | "mine" | "agent" | "notices" | "activity" | "usage" | "rules" | "settings";
 
 const QUEUE_VIEWS: View[] = ["reviews", "mine"];
 
@@ -338,6 +340,7 @@ function Shell(): ReactElement {
             { key: "agent", icon: <RobotOutlined />, label: t("tabAgentQueue") },
             { key: "notices", icon: <BellOutlined />, label: t("tabNotices") },
             { key: "activity", icon: <HistoryOutlined />, label: t("tabActivity") },
+            { key: "usage", icon: <DashboardOutlined />, label: t("tabUsage") },
             { key: "rules", icon: <ControlOutlined />, label: t("tabRules") },
             { key: "settings", icon: <SettingOutlined />, label: t("tabSettings") },
           ]}
@@ -512,6 +515,8 @@ function Shell(): ReactElement {
             <Notices tick={dataTick} />
           ) : view === "activity" ? (
             <Activity repositories={activeRepositories} tick={dataTick} />
+          ) : view === "usage" ? (
+            <Usage />
           ) : view === "rules" ? (
             <Rules onChanged={() => void load()} />
           ) : (

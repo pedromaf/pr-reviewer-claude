@@ -22,6 +22,7 @@ import { basicAuthEnv } from "../git/git.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Provider } from "../providers/types.ts";
 import { writeEvent } from "../service/records.ts";
+import { recordUsage, recordWindows } from "../service/usage.ts";
 import {
   ADDRESS_PROMPT,
   addressInstructions,
@@ -272,6 +273,7 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
         onEvent: (event) => recordEvent(pass, event),
       });
       cost += outcome.result?.costUsd ?? 0;
+      recordUsage(db, { agent: "author", runId, repository: item.repository, number: item.number, pass }, outcome.result?.models ?? [], now());
       if (outcome.status === "paused") throw new Stop("paused", "paused");
       if (outcome.status === "stopped") throw new Stop("cancelled", "stopped");
       if (outcome.status !== "done") throw new Stop("failed", `${pass}: ${outcome.error ?? outcome.status}`);
@@ -280,7 +282,9 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
       return outcome.result?.structured ?? null;
     };
     const recordEvent = (pass: AuthorPass, event: AgentEvent): void => {
-      if (event.kind === "init") {
+      if (event.kind === "limits") {
+        recordWindows(db, event, now());
+      } else if (event.kind === "init") {
         updateAuthorRun(db, runId, { model: event.model });
         note(pass, "started", event.model);
       } else if (event.kind === "tool" && event.name !== "StructuredOutput") {

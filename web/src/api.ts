@@ -123,6 +123,27 @@ export type Repository = {
   policies: Policies;
 };
 
+export type UsageTokens = {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  totalTokens: number;
+  costUsd: number;
+};
+
+export type UsageAgent = "reviewer" | "author";
+
+export type UsageWindow = {
+  kind: "five_hour" | "seven_day";
+  start: string;
+  resetsAt: string | null;
+  totals: UsageTokens & { runs: number };
+  byModel: (UsageTokens & { model: string })[];
+  byAgent: (UsageTokens & { agent: UsageAgent; runs: number })[];
+  byPullRequest: (UsageTokens & { agent: UsageAgent; repository: string; number: number; lastAt: string })[];
+};
+
 export type NoticeLine = {
   key: string;
   repositoryId: number;
@@ -519,6 +540,7 @@ export const api = {
     }),
   repositories: () => request<{ repositories: Repository[] }>("/repositories"),
   autonomous: () => request<{ on: boolean; repositoryIds: number[] }>("/autonomous"),
+  usage: () => request<{ windows: UsageWindow[] }>("/usage"),
   setAutonomous: (on: boolean) =>
     request<{ on: boolean; repositoryIds: number[] }>("/autonomous", { method: "PUT", body: JSON.stringify({ on }) }),
   mergeStrategies: (id: number) => request<{ strategies: MergeStrategy[] }>(`/repositories/${id}/merge-strategies`),

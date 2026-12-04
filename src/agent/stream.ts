@@ -9,6 +9,15 @@ export type InitEvent = {
   sessionId: string | null;
 };
 
+export type ModelUsage = {
+  model: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+  costUsd: number;
+};
+
 export type ResultEvent = {
   kind: "result";
   isError: boolean;
@@ -18,6 +27,13 @@ export type ResultEvent = {
   costUsd: number | null;
   turns: number | null;
   durationMs: number | null;
+  models: ModelUsage[];
+};
+
+export type LimitsEvent = {
+  kind: "limits";
+  fiveHourResetsAt: string | null;
+  sevenDayResetsAt: string | null;
 };
 
 export type AgentEvent =
@@ -25,6 +41,7 @@ export type AgentEvent =
   | { kind: "text"; text: string }
   | { kind: "tool"; id: string; name: string; target: string | null }
   | { kind: "tool_result"; id: string; isError: boolean }
+  | LimitsEvent
   | ResultEvent;
 
 type Raw = Record<string, unknown>;
@@ -49,6 +66,8 @@ export function parseLine(line: string): AgentEvent[] {
       return content(raw).flatMap((block) => fromUser(block));
     case "result":
       return [toResult(raw)];
+    case "rate_limit_event":
+      return toLimits(raw);
     default:
       return [];
   }
@@ -91,7 +110,41 @@ function toResult(raw: Raw): ResultEvent {
     costUsd: number(raw["total_cost_usd"]),
     turns: number(raw["num_turns"]),
     durationMs: number(raw["duration_ms"]),
+    models: toModels(raw["modelUsage"]),
   };
+}
+
+function toModels(value: unknown): ModelUsage[] {
+  if (value === null || typeof value !== "object") return [];
+  return Object.entries(value as Raw).flatMap(([model, entry]) => {
+    if (entry === null || typeof entry !== "object") return [];
+    const usage = entry as Raw;
+    return [
+      {
+        model,
+        inputTokens: number(usage["inputTokens"]) ?? 0,
+        outputTokens: number(usage["outputTokens"]) ?? 0,
+        cacheReadTokens: number(usage["cacheReadInputTokens"]) ?? 0,
+        cacheCreationTokens: number(usage["cacheCreationInputTokens"]) ?? 0,
+        costUsd: number(usage["costUSD"]) ?? 0,
+      },
+    ];
+  });
+}
+
+function toLimits(raw: Raw): AgentEvent[] {
+  const info = raw["rate_limit_info"] as Raw | undefined;
+  if (info === undefined || info === null || typeof info !== "object") return [];
+  const windows = (info["unifiedWindows"] ?? {}) as Raw;
+  const resetsAt = (kind: string): string | null => {
+    const window = windows[kind] as Raw | undefined;
+    const seconds = number(window?.["resetsAt"]) ?? (info["rateLimitType"] === kind ? number(info["resetsAt"]) : null);
+    return seconds === null ? null : new Date(seconds * 1000).toISOString();
+  };
+  const fiveHourResetsAt = resetsAt("five_hour");
+  const sevenDayResetsAt = resetsAt("seven_day");
+  if (fiveHourResetsAt === null && sevenDayResetsAt === null) return [];
+  return [{ kind: "limits", fiveHourResetsAt, sevenDayResetsAt }];
 }
 
 function fromAssistant(block: Raw): AgentEvent[] {
