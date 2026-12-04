@@ -247,6 +247,25 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
           columns={[
             { title: t("repositoryName"), dataIndex: "name" },
             {
+              title: (
+                <Tooltip title={t("autonomousHint")}>
+                  <span>{t("autonomousColumn")}</span>
+                </Tooltip>
+              ),
+              dataIndex: "autonomous",
+              width: 200,
+              render: (autonomous: boolean, repository) => (
+                <Switch
+                  size="small"
+                  checked={autonomous}
+                  disabled={!repository.active}
+                  onChange={(value) =>
+                    void api.updateRepository(repository.id, { autonomous: value }).then(reload).then(onChanged)
+                  }
+                />
+              ),
+            },
+            {
               title: t("active"),
               dataIndex: "active",
               width: 80,
@@ -256,25 +275,6 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
                   checked={active}
                   onChange={(value) =>
                     void api.updateRepository(repository.id, { active: value }).then(reload).then(onChanged)
-                  }
-                />
-              ),
-            },
-            {
-              title: (
-                <Tooltip title={t("autonomousHint")}>
-                  <span>{t("autonomousColumn")}</span>
-                </Tooltip>
-              ),
-              dataIndex: "autonomous",
-              width: 140,
-              render: (autonomous: boolean, repository) => (
-                <Switch
-                  size="small"
-                  checked={autonomous}
-                  disabled={!repository.active}
-                  onChange={(value) =>
-                    void api.updateRepository(repository.id, { autonomous: value }).then(reload).then(onChanged)
                   }
                 />
               ),
