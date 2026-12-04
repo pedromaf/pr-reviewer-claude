@@ -114,13 +114,14 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
     run: async (options: RunOptions): Promise<RunOutcome> => {
       const pass = options.args.join(" ").includes('"checks"') ? "verify" : "review";
       passes.push(pass);
+      options.onEvent?.({ kind: "limits", fiveHourResetsAt: "2099-01-01T00:00:00.000Z", sevenDayResetsAt: null });
       options.onEvent?.({ kind: "init", tools: [], mcpServers: [], apiKeySource: "none", model: "model-x", sessionId: null });
       options.onEvent?.({ kind: "tool", id: "1", name: "Read", target: "C:/data/worktrees/1/app/src/app.ts" });
       const structured = pass === "verify" ? answers.verify : answers.review;
       return {
         status: answers.status ?? "done",
         error: answers.status === undefined ? null : "boom",
-        result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.5, turns: 2, durationMs: 1 },
+        result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.5, turns: 2, durationMs: 1, models: [{ model: "model-x", inputTokens: 10, outputTokens: 5, cacheReadTokens: 2, cacheCreationTokens: 3, costUsd: 0.5 }] },
       };
     },
     ...overrides,
@@ -148,6 +149,23 @@ describe("reviewCycle, in rehearsal", () => {
     expect(runComments(db, runId)).toMatchObject([{ status: "kept", blocking: true }]);
     expect(passes).toEqual(["review", "verify"]);
     expect(runEvents(db, runId).map((event) => `${event.pass}:${event.kind}:${event.detail ?? ""}`)).toContain("review:Read:src/app.ts");
+  });
+
+  it("records what each pass used, and the window Claude Code reported", async () => {
+    const { db, runId, dependencies } = setup({
+      review: { summary: "One bug.", verdict: "request_changes", reason: "crash", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "true" }] },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(db.prepare("SELECT agent, run_id, repository, number, pass, model, cost_usd FROM usage_record ORDER BY id").all()).toEqual([
+      { agent: "reviewer", run_id: runId, repository: "app", number: 7, pass: "review", model: "model-x", cost_usd: 0.5 },
+      { agent: "reviewer", run_id: runId, repository: "app", number: 7, pass: "verify", model: "model-x", cost_usd: 0.5 },
+    ]);
+    expect(JSON.parse((db.prepare("SELECT value FROM setting WHERE key = 'usage_windows'").get() as { value: string }).value)).toEqual({
+      five_hour: "2099-01-01T00:00:00.000Z",
+    });
   });
 
   it("approves without a second pass when there is nothing to say", async () => {
@@ -674,7 +692,7 @@ describe("resuming a paused review", () => {
     await cycle(db, revision, { ...dependencies, run: async () => ({
       status: "done",
       error: null,
-      result: { kind: "result", isError: false, subtype: "success", text: null, structured: { summary: "", verdict: "approve", reason: "", comments: [], threads: [], reply_to_person: "Because." }, costUsd: 0, turns: 1, durationMs: 1 },
+      result: { kind: "result", isError: false, subtype: "success", text: null, structured: { summary: "", verdict: "approve", reason: "", comments: [], threads: [], reply_to_person: "Because." }, costUsd: 0, turns: 1, durationMs: 1, models: [] },
     }) });
     expect(getRun(db, newer)).not.toBeNull();
   });

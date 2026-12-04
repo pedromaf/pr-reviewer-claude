@@ -134,7 +134,7 @@ async function setup(options: { comments?: DetailComment[]; agent?: Agent; suite
       const pass = instructions.includes("You check replies") ? "verify" : instructions.includes("Task: the base branch") ? "conflict" : "address";
       passes.push(pass);
       const structured = pass === "verify" ? { checks: [] } : (options.agent?.(pass, run.cwd, run.prompt) ?? { summary: "", threads: [], commits: [] });
-      return { status: "done", error: null, result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.1, turns: 1, durationMs: 1 } };
+      return { status: "done", error: null, result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.1, turns: 1, durationMs: 1, models: [] } };
     },
   };
   const runId = createAuthorRun(db, repositoryId, 5, options.rehearsal ?? false, NOW);

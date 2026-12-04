@@ -6,6 +6,7 @@ import { sameCommit } from "../git/commit.ts";
 import { ProviderError, type Provider } from "../providers/types.ts";
 import { countApprovals } from "../queue/gates.ts";
 import { recordMerged, recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
+import { recordUsage, recordWindows } from "../service/usage.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
 import { ensureMirror, resolveRef } from "../git/mirror.ts";
@@ -201,6 +202,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         onEvent: (event) => record(pass, event, space.checkout),
       });
       cost += outcome.result?.costUsd ?? 0;
+      recordUsage(db, { agent: "reviewer", runId, repository: item.repository, number: item.number, pass }, outcome.result?.models ?? [], now());
       if (outcome.status === "paused") throw new Stop("paused", "paused");
       if (outcome.status === "stopped") throw new Stop("cancelled", "stopped");
       if (outcome.status !== "done") throw new Stop("failed", `${pass}: ${outcome.error ?? outcome.status}`);
@@ -211,7 +213,9 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     };
 
     const record = (pass: Pass, event: AgentEvent, root: string): void => {
-      if (event.kind === "init") {
+      if (event.kind === "limits") {
+        recordWindows(db, event, now());
+      } else if (event.kind === "init") {
         updateRun(db, runId, { model: event.model });
         note(pass, "started", event.model);
       } else if (event.kind === "tool" && event.name !== "StructuredOutput") {

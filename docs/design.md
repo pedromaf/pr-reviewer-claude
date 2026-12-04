@@ -699,6 +699,12 @@ stale. The poller announces both the start and the end of a round over SSE, and
 it stays busy across a follow-up run so the overlay does not flicker between
 the two. The client reloads only when a round ends.
 
+## Usage
+
+The **Usage** screen shows what the app's agents used, and only that: never the account's total, and no estimate. Claude Code reports both facts it needs. Every `-p` run starts with a `rate_limit_event` carrying when the current 5-hour session and the current week reset (`unifiedWindows`); the app keeps only those two times, not the utilization next to them, which is the whole account's. Every run ends with a `result` whose `modelUsage` gives input, output, cache read and cache write tokens and the API-equivalent cost per model, internal helper models included. Each pass of either agent writes one `usage_record` row per model, with the repository's name and the pull request number as plain values, so the numbers survive the pull request being merged and pruned; rows older than eight days are dropped.
+
+Each window starts at its reset minus its length (5 hours, 7 days). When Claude Code has not reported a window yet, or its reset is already past, the screen says so and uses the last 5 hours or 7 days instead. Plans publish their limits only relative to each other, so tokens are not turned into a share of any limit; comparing with Claude's own usage view is left to the person. The cost is what the same tokens would cost on the API; the subscription is not charged for it.
+
 ## Notifications
 
 Three things are worth interrupting for: the agent stopped and **needs me**, the

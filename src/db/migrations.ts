@@ -458,4 +458,25 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE agent_comment ADD COLUMN doubt TEXT;
     `,
   },
+  {
+    name: "0020-usage-records",
+    sql: `
+      CREATE TABLE usage_record (
+        id                    INTEGER PRIMARY KEY,
+        at                    TEXT NOT NULL,
+        agent                 TEXT NOT NULL CHECK (agent IN ('reviewer', 'author')),
+        run_id                INTEGER NOT NULL,
+        repository            TEXT NOT NULL,
+        number                INTEGER NOT NULL,
+        pass                  TEXT NOT NULL,
+        model                 TEXT NOT NULL,
+        input_tokens          INTEGER NOT NULL,
+        output_tokens         INTEGER NOT NULL,
+        cache_read_tokens     INTEGER NOT NULL,
+        cache_creation_tokens INTEGER NOT NULL,
+        cost_usd              REAL NOT NULL
+      );
+      CREATE INDEX usage_record_at ON usage_record (at);
+    `,
+  },
 ];

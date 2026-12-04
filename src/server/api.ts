@@ -6,6 +6,7 @@ import { readCatalog, readiness, refreshCatalog, type ModelInfo } from "../agent
 import type { AgentQueue } from "../agent/queue.ts";
 import { UI_LOCALE_KEY, type Notifications } from "../service/notifications.ts";
 import { autonomousStatus, writeAutonomous, type Autonomous } from "../service/autonomous.ts";
+import { usageSummary } from "../service/usage.ts";
 import {
   checkoutDirectory,
   composeProblems,
@@ -121,6 +122,8 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
   };
 
   api.get("/autonomous", (c) => c.json(autonomousStatus(db)));
+
+  api.get("/usage", (c) => c.json({ windows: usageSummary(db, Date.now()) }));
 
   api.put("/autonomous", async (c) => {
     const body = (await c.req.json()) as Record<string, unknown>;
