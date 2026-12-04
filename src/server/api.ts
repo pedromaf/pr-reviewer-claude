@@ -126,7 +126,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
   api.get("/autonomous", (c) => c.json(autonomousStatus(db)));
 
   api.get("/usage", async (c) => {
-    const account = accountUsage === undefined ? null : await accountUsage.current();
+    const account = accountUsage === undefined ? null : await accountUsage.current(c.req.query("fresh") === "1");
     return c.json({ account, windows: usageSummary(db, Date.now()) });
   });
 

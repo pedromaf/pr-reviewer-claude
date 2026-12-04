@@ -105,9 +105,9 @@ export class AccountUsageReader {
     }
   }
 
-  async current(): Promise<AccountUsage | null> {
+  async current(fresh = false): Promise<AccountUsage | null> {
     const stored = this.stored();
-    if (stored !== null && this.#now() - Date.parse(stored.checkedAt) < FRESH_MS) return stored;
+    if (!fresh && stored !== null && this.#now() - Date.parse(stored.checkedAt) < FRESH_MS) return stored;
     this.#inFlight ??= this.#refresh().finally(() => {
       this.#inFlight = null;
     });
