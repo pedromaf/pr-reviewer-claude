@@ -12,7 +12,7 @@ export const dictionary = {
     usageHint:
       "For each window: the whole account, as /usage in Claude Code shows it, and below it only what the app's agents used, as Claude Code reports at the end of each run.",
     usageSpan: "Started {start} · renews {end}",
-    usageAccount: "Whole account (/usage)",
+    usageAccount: "Whole account",
     usageAccountUnknown: "Claude Code has not answered /usage yet.",
     usageAccountError: "Could not read /usage: {error}",
     usageCheckedAt: "/usage read at {at}",
@@ -543,7 +543,7 @@ export const dictionary = {
     usageHint:
       "Em cada janela: a conta inteira, como o /usage do Claude Code mostra, e abaixo só o que os agentes do app consumiram, como o Claude Code informa ao fim de cada execução.",
     usageSpan: "Começou {start} · renova {end}",
-    usageAccount: "Conta inteira (/usage)",
+    usageAccount: "Conta inteira",
     usageAccountUnknown: "O Claude Code ainda não respondeu o /usage.",
     usageAccountError: "Não consegui ler o /usage: {error}",
     usageCheckedAt: "/usage lido às {at}",
