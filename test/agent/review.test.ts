@@ -44,14 +44,14 @@ describe("readReview", () => {
       reason: "why",
       comments: [
         { path: "a.ts", line: 2, body: " point ", blocking: true, evidence: "x" },
-        { path: "", line: null, body: "general", blocking: false, evidence: "" },
+        { path: "", line: null, body: "general", evidence: "" },
         { path: "a.ts", line: 1, body: "  ", blocking: false, evidence: "" },
       ],
     });
 
     expect(read?.comments).toEqual([
-      { path: "a.ts", line: 2, body: "point", blocking: true, evidence: "x", inReplyTo: null, threadStatus: null },
-      { path: null, line: null, body: "general", blocking: false, evidence: "", inReplyTo: null, threadStatus: null },
+      { path: "a.ts", line: 2, body: "point", blocking: true, doubt: null, evidence: "x", inReplyTo: null, threadStatus: null },
+      { path: null, line: null, body: "general", blocking: true, doubt: null, evidence: "", inReplyTo: null, threadStatus: null },
     ]);
     expect(read?.threads).toEqual([]);
   });
@@ -108,9 +108,34 @@ describe("judge and decide", () => {
     expect(decide(answer("approve"), [])).toBe("approve");
   });
 
-  it("hands over when only non-blocking points stand", () => {
+  it("hands over when the agent doubts a comment, even next to sure ones", () => {
+    const sure = comment();
+    const unsure = comment({ doubt: "Cannot confirm the business rule." });
+    const keep = { outcome: "keep", body: null, reason: "" } as const;
+    expect(
+      decide(answer("request_changes", [sure, unsure]), judge([sure, unsure], [null, null], [{ index: 0, ...keep }, { index: 1, ...keep }])),
+    ).toBe("needs_you");
+  });
+
+  it("reads the doubt, kept apart from what the author would read", () => {
+    const read = readReview({
+      summary: "",
+      verdict: "request_changes",
+      reason: "",
+      comments: [
+        { path: "a.ts", line: 1, body: "Fix it.", doubt: " Maybe intended. ", evidence: "x" },
+        { path: "a.ts", line: 2, body: "Fix that.", doubt: null, evidence: "y" },
+      ],
+    });
+    expect(read?.comments.map((item) => [item.body, item.doubt])).toEqual([
+      ["Fix it.", "Maybe intended."],
+      ["Fix that.", null],
+    ]);
+  });
+
+  it("asks for changes for any comment that stands, whatever verdict the agent leaned to", () => {
     const soft = comment({ blocking: false });
-    expect(decide(answer("approve", [soft]), judge([soft], [null], [{ index: 0, outcome: "keep", body: null, reason: "" }]))).toBe("needs_you");
+    expect(decide(answer("approve", [soft]), judge([soft], [null], [{ index: 0, outcome: "keep", body: null, reason: "" }]))).toBe("request_changes");
   });
 
   it("hands over, not approves, when the check drops every blocking point", () => {
@@ -269,11 +294,15 @@ describe("buildThreads", () => {
 });
 
 describe("publishDecision", () => {
-  it("asks for changes when an approved comment or an open thread is blocking, and approves otherwise", () => {
-    expect(publishDecision([{ blocking: false }], [])).toBe("approve");
-    expect(publishDecision([{ blocking: true }], [])).toBe("request_changes");
+  it("asks for changes for any approved comment or open thread, blocking or not, and approves only when nothing is left", () => {
+    expect(publishDecision([{ inReplyTo: null }], [])).toBe("request_changes");
     expect(publishDecision([], [{ id: "1", status: "still_open", blocking: true, reply: null }])).toBe("request_changes");
-    expect(publishDecision([], [{ id: "1", status: "still_open", blocking: false, reply: null }])).toBe("approve");
+    expect(publishDecision([], [{ id: "1", status: "still_open", blocking: false, reply: null }])).toBe("request_changes");
+    expect(publishDecision([], [])).toBe("approve");
+  });
+
+  it("does not count a reply in a thread as a new request", () => {
+    expect(publishDecision([{ inReplyTo: "c1" }], [{ id: "c1", status: "author_right", blocking: false, reply: "Right." }])).toBe("approve");
   });
 });
 

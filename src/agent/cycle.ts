@@ -237,8 +237,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
 
     const drafts = items(answer);
     const anchors = drafts.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
-    const mayRequestChanges =
-      drafts.some((comment) => comment.blocking) || answer.threads.some((thread) => thread.status === "still_open" && thread.blocking);
+    const mayRequestChanges = drafts.length > 0 || answer.threads.some((thread) => thread.status === "still_open");
     const checkText = reviewText && mayRequestChanges && answer.summary.trim() !== "";
     let checks = null;
     if (drafts.some((_comment, index) => anchors[index] === null) || checkText) {
@@ -401,7 +400,7 @@ function previousAnswer(db: Database, parent: RunRow): Record<string, unknown> {
         path: comment.path,
         line: comment.line,
         body: comment.body,
-        blocking: comment.blocking,
+        doubt: comment.doubt ?? null,
         evidence: comment.evidence,
         dropped: comment.status === "dropped" ? comment.note ?? true : false,
       })),
