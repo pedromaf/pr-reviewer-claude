@@ -14,8 +14,8 @@ const AGENT_LABEL: Record<UsageAgent, MessageKey> = {
 };
 
 const LIMIT_LABEL: Record<string, MessageKey> = {
-  session: "usageLimitSession",
-  weekly_all: "usageLimitWeeklyAll",
+  session: "usageLimitUse",
+  weekly_all: "usageLimitUse",
   weekly_opus: "usageLimitWeeklyOpus",
   weekly_sonnet: "usageLimitWeeklySonnet",
 };
@@ -123,11 +123,10 @@ function WindowCard({
 
   return (
     <Card size="small" title={title} extra={<Typography.Text type="secondary">{when}</Typography.Text>}>
-      <Typography.Text strong>{t("usageAccount")}</Typography.Text>
       {limits.length === 0 ? (
         <Typography.Paragraph type="secondary">{t("usageAccountUnknown")}</Typography.Paragraph>
       ) : (
-        <Flex vertical gap={4} style={{ marginBlockStart: 8 }}>
+        <Flex vertical gap={4}>
           {limits.map((limit) => (
             <Flex key={limit.kind} align="center" gap={12}>
               <Typography.Text style={{ minWidth: 150 }}>
