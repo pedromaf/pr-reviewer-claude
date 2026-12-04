@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Card, Col, Descriptions, Divider, Empty, Flex, Progress, Row, Statistic, Table, Typography } from "antd";
+import { Alert, Button, Card, Col, Descriptions, Divider, Empty, Flex, Progress, Row, Spin, Statistic, Table, Typography } from "antd";
+import { ReloadOutlined } from "@ant-design/icons";
 
 import { api, type AccountLimit, type AccountUsage, type UsageAgent, type UsageTokens, type UsageWindow } from "./api.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
@@ -26,15 +27,21 @@ export function Usage(): ReactElement {
   const [windows, setWindows] = useState<UsageWindow[] | null>(null);
   const [account, setAccount] = useState<AccountUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
+    setLoading(true);
     try {
       const usage = await api.usage();
       setWindows(usage.windows);
       setAccount(usage.account);
+      setUpdatedAt(new Date());
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -52,18 +59,26 @@ export function Usage(): ReactElement {
       new Date(iso).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
   };
 
+  if (windows === null && error === null) {
+    return (
+      <Flex justify="center" align="center" style={{ minHeight: 320 }}>
+        <Spin size="large" />
+      </Flex>
+    );
+  }
+
   return (
     <Flex vertical gap={16}>
-      <Typography.Paragraph type="secondary" style={{ marginBlockEnd: 0 }}>
-        {t("usageHint")}
-      </Typography.Paragraph>
+      <Flex justify="flex-end" align="center" gap={12}>
+        {updatedAt === null ? null : (
+          <Typography.Text type="secondary">{t("usageCheckedAt", { at: updatedAt.toLocaleTimeString(locale) })}</Typography.Text>
+        )}
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>
+          {t("usageRefresh")}
+        </Button>
+      </Flex>
       {error === null ? null : <Alert type="error" showIcon message={error} />}
       {account?.error == null ? null : <Alert type="warning" showIcon message={t("usageAccountError", { error: account.error })} />}
-      {account === null ? null : (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {t("usageCheckedAt", { at: new Date(account.checkedAt).toLocaleTimeString(locale) })}
-        </Typography.Text>
-      )}
       <Row gutter={[16, 16]}>
         {(windows ?? []).map((window) => (
           <Col key={window.kind} xs={24} xl={12}>

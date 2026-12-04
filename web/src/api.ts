@@ -544,7 +544,7 @@ export const api = {
     }),
   repositories: () => request<{ repositories: Repository[] }>("/repositories"),
   autonomous: () => request<{ on: boolean; repositoryIds: number[] }>("/autonomous"),
-  usage: () => request<{ account: AccountUsage | null; windows: UsageWindow[] }>("/usage"),
+  usage: () => request<{ account: AccountUsage | null; windows: UsageWindow[] }>("/usage?fresh=1"),
   setAutonomous: (on: boolean) =>
     request<{ on: boolean; repositoryIds: number[] }>("/autonomous", { method: "PUT", body: JSON.stringify({ on }) }),
   mergeStrategies: (id: number) => request<{ strategies: MergeStrategy[] }>(`/repositories/${id}/merge-strategies`),

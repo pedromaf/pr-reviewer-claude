@@ -87,6 +87,21 @@ describe("AccountUsageReader", () => {
     expect(runs).toBe(2);
   });
 
+  it("reads again at once when asked for fresh values", async () => {
+    const db = openDatabase(":memory:");
+    let runs = 0;
+    const reader = new AccountUsageReader(db, tmpdir(), {
+      binary: () => "claude",
+      now: () => Date.parse("2026-12-04T18:30:00.000Z"),
+      run: async () => (runs++, ok(REPORT)()),
+    });
+
+    await reader.current();
+    await reader.current(true);
+
+    expect(runs).toBe(2);
+  });
+
   it("keeps the last limits and says what failed", async () => {
     const db = openDatabase(":memory:");
     let now = Date.parse("2026-12-04T18:30:00.000Z");
