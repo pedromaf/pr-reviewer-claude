@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ReactElement } from "react";
-import { Alert, Card, Col, Descriptions, Empty, Flex, Row, Statistic, Table, Typography } from "antd";
+import { Alert, Card, Col, Descriptions, Divider, Empty, Flex, Progress, Row, Statistic, Table, Typography } from "antd";
 
-import { api, type UsageAgent, type UsageTokens, type UsageWindow } from "./api.ts";
+import { api, type AccountLimit, type AccountUsage, type UsageAgent, type UsageTokens, type UsageWindow } from "./api.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const REFRESH_MS = 30_000;
@@ -12,14 +12,26 @@ const AGENT_LABEL: Record<UsageAgent, MessageKey> = {
   author: "usageAgentAuthor",
 };
 
+const LIMIT_LABEL: Record<string, MessageKey> = {
+  session: "usageLimitSession",
+  weekly_all: "usageLimitWeeklyAll",
+  weekly_opus: "usageLimitWeeklyOpus",
+  weekly_sonnet: "usageLimitWeeklySonnet",
+};
+
+const WINDOW_GROUP: Record<UsageWindow["kind"], string> = { five_hour: "session", seven_day: "weekly" };
+
 export function Usage(): ReactElement {
   const { t, locale } = useTranslate();
   const [windows, setWindows] = useState<UsageWindow[] | null>(null);
+  const [account, setAccount] = useState<AccountUsage | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      setWindows((await api.usage()).windows);
+      const usage = await api.usage();
+      setWindows(usage.windows);
+      setAccount(usage.account);
       setError(null);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -32,9 +44,13 @@ export function Usage(): ReactElement {
     return () => clearInterval(timer);
   }, [load]);
 
-  const count = (value: number): string => value.toLocaleString(locale);
-  const money = (value: number): string =>
-    value.toLocaleString(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const format = {
+    count: (value: number): string => value.toLocaleString(locale),
+    money: (value: number): string =>
+      value.toLocaleString(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+    minute: (iso: string): string =>
+      new Date(iso).toLocaleString(locale, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }),
+  };
 
   return (
     <Flex vertical gap={16}>
@@ -42,10 +58,22 @@ export function Usage(): ReactElement {
         {t("usageHint")}
       </Typography.Paragraph>
       {error === null ? null : <Alert type="error" showIcon message={error} />}
+      {account?.error == null ? null : <Alert type="warning" showIcon message={t("usageAccountError", { error: account.error })} />}
+      {account === null ? null : (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {t("usageCheckedAt", { at: new Date(account.checkedAt).toLocaleTimeString(locale) })}
+        </Typography.Text>
+      )}
       <Row gutter={[16, 16]}>
         {(windows ?? []).map((window) => (
           <Col key={window.kind} xs={24} xl={12}>
-            <WindowCard window={window} t={t} count={count} money={money} locale={locale} />
+            <WindowCard
+              window={window}
+              limits={(account?.limits ?? []).filter((limit) => limit.group === WINDOW_GROUP[window.kind])}
+              t={t}
+              format={format}
+              locale={locale}
+            />
           </Col>
         ))}
       </Row>
@@ -53,47 +81,67 @@ export function Usage(): ReactElement {
   );
 }
 
+type Format = { count: (value: number) => string; money: (value: number) => string; minute: (iso: string) => string };
+
 function WindowCard({
   window,
+  limits,
   t,
-  count,
-  money,
+  format,
   locale,
 }: {
   window: UsageWindow;
+  limits: AccountLimit[];
   t: Translate;
-  count: (value: number) => string;
-  money: (value: number) => string;
+  format: Format;
   locale: string;
 }): ReactElement {
   const title = t(window.kind === "five_hour" ? "usageFiveHour" : "usageSevenDay");
   const when =
     window.resetsAt === null
       ? t("usageRolling", { span: t(window.kind === "five_hour" ? "usageSpanFiveHour" : "usageSpanSevenDay") })
-      : t("usageResetsAt", { at: new Date(window.resetsAt).toLocaleString(locale) });
+      : t("usageSpan", { start: format.minute(window.start), end: format.minute(window.resetsAt) });
   const tokenColumns = [
-    { title: t("usageTotalTokens"), dataIndex: "totalTokens", align: "right" as const, render: count },
-    { title: t("usageCost"), dataIndex: "costUsd", align: "right" as const, render: money },
+    { title: t("usageTotalTokens"), dataIndex: "totalTokens", align: "right" as const, render: format.count },
+    { title: t("usageCost"), dataIndex: "costUsd", align: "right" as const, render: format.money },
   ];
 
   return (
     <Card size="small" title={title} extra={<Typography.Text type="secondary">{when}</Typography.Text>}>
+      <Typography.Text strong>{t("usageAccount")}</Typography.Text>
+      {limits.length === 0 ? (
+        <Typography.Paragraph type="secondary">{t("usageAccountUnknown")}</Typography.Paragraph>
+      ) : (
+        <Flex vertical gap={4} style={{ marginBlockStart: 8 }}>
+          {limits.map((limit) => (
+            <Flex key={limit.kind} align="center" gap={12}>
+              <Typography.Text style={{ minWidth: 150 }}>
+                {LIMIT_LABEL[limit.kind] === undefined ? limit.kind : t(LIMIT_LABEL[limit.kind]!)}
+              </Typography.Text>
+              <Progress percent={limit.percent} size="small" style={{ flex: 1, marginBlockEnd: 0 }} />
+            </Flex>
+          ))}
+        </Flex>
+      )}
+
+      <Divider style={{ marginBlock: 12 }} />
+      <Typography.Text strong>{t("usageApp")}</Typography.Text>
       {window.totals.runs === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("usageEmpty")} />
       ) : (
-        <Flex vertical gap={16}>
+        <Flex vertical gap={16} style={{ marginBlockStart: 8 }}>
           <Row gutter={16}>
             <Col span={8}>
-              <Statistic title={t("usageTotalTokens")} value={count(window.totals.totalTokens)} />
+              <Statistic title={t("usageTotalTokens")} value={format.count(window.totals.totalTokens)} />
             </Col>
             <Col span={8}>
-              <Statistic title={t("usageCost")} value={money(window.totals.costUsd)} />
+              <Statistic title={t("usageCost")} value={format.money(window.totals.costUsd)} />
             </Col>
             <Col span={8}>
               <Statistic title={t("usageRuns")} value={window.totals.runs} />
             </Col>
           </Row>
-          <Breakdown tokens={window.totals} t={t} count={count} />
+          <Breakdown tokens={window.totals} t={t} count={format.count} />
           <Table
             size="small"
             pagination={false}
