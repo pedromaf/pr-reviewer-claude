@@ -528,7 +528,7 @@ After an approval, if the repository lets the reviewer merge, the app fetches ag
 
 ### Autonomous mode
 
-A switch in the app bar lets the reviewer run without anyone pressing ▶. It is off by default, and so is every repository: the gear beside the switch lists the active repositories, and only the ones ticked there are watched (`repository.autonomous`; the switch itself is the `autonomous_mode` setting). Turning the switch off stops new work from being queued; whatever is already in the queue carries on, and can be stopped there.
+A switch in the app bar lets the reviewer run without anyone pressing ▶. It is off by default, and so is every repository: the repository list in Settings has an *Autonomous mode* column beside *Active*, and only the active repositories switched on there are watched (`repository.autonomous`; the switch itself is the `autonomous_mode` setting). Turning the switch off stops new work from being queued; whatever is already in the queue carries on, and can be stopped there.
 
 **Watched repositories get the full refresh.** The light check only lists pull requests; it does not fetch the mirror or check conflicts. A repository that the agent will act on alone gets what the focused one gets, on every poller tick, and drops out of the light check so it is not fetched twice.
 

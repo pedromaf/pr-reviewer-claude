@@ -261,6 +261,25 @@ export function Settings({ onChanged }: { onChanged: () => void }): ReactElement
               ),
             },
             {
+              title: (
+                <Tooltip title={t("autonomousHint")}>
+                  <span>{t("autonomousColumn")}</span>
+                </Tooltip>
+              ),
+              dataIndex: "autonomous",
+              width: 140,
+              render: (autonomous: boolean, repository) => (
+                <Switch
+                  size="small"
+                  checked={autonomous}
+                  disabled={!repository.active}
+                  onChange={(value) =>
+                    void api.updateRepository(repository.id, { autonomous: value }).then(reload).then(onChanged)
+                  }
+                />
+              ),
+            },
+            {
               title: "",
               width: 90,
               align: "right",
