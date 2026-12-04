@@ -339,7 +339,7 @@ export const dictionary = {
     dragHint: "Drag to reorder.",
     agentHeaderPaused: "{n} paused",
     autonomous: "Autonomous",
-    autonomousColumn: "Autonomous mode",
+    autonomousColumn: "Allow autonomous mode",
     autonomousHint:
       "While autonomous mode is on in the app bar, the repositories switched on here are fully refreshed on every update, and every pull request waiting for my review goes to the reviewer agent, oldest first. Rehearsal follows the agent settings.",
     autonomousOnTip: "On: watching {n} repository(ies)",
@@ -834,7 +834,7 @@ export const dictionary = {
     dragHint: "Arraste para reordenar.",
     agentHeaderPaused: "{n} pausada(s)",
     autonomous: "Automático",
-    autonomousColumn: "Modo automático",
+    autonomousColumn: "Permitir modo automático",
     autonomousHint:
       "Com o modo automático ligado na barra do topo, os repositórios ligados aqui são atualizados por completo a cada atualização, e todo PR aguardando a minha revisão vai para o agente revisor, do mais antigo para o mais novo. O Ensaio segue as configurações do agente.",
     autonomousOnTip: "Ligado: observando {n} repositório(s)",
