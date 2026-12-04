@@ -452,4 +452,10 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE repository ADD COLUMN autonomous INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    name: "0019-comment-doubt",
+    sql: `
+      ALTER TABLE agent_comment ADD COLUMN doubt TEXT;
+    `,
+  },
 ];

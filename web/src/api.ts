@@ -346,6 +346,7 @@ export type AgentComment = {
   line: number | null;
   body: string;
   blocking: boolean;
+  doubt: string | null;
   evidence: string;
   status: "kept" | "dropped" | "fixed" | "posted" | "failed";
   note: string | null;

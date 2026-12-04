@@ -193,7 +193,7 @@ export function AgentPanel({
   const approved = standing.filter((comment) => (deciding ? comment.choice === "approved" : comment.choice !== "rejected"));
   const pending = deciding && standing.some((comment) => comment.choice === "pending");
   const verdict =
-    approved.some((comment) => comment.blocking) || run.threads.some((thread) => thread.status === "still_open" && thread.blocking)
+    approved.some((comment) => comment.inReplyTo === null) || run.threads.some((thread) => thread.status === "still_open")
       ? t("verdictRequestChanges")
       : t("verdictApprove");
 
@@ -397,10 +397,14 @@ function CommentList({
                     {t(THREAD[comment.threadStatus].label)}
                   </Tag>
                 )}
-                {comment.blocking ? <Tag color="red" style={{ marginInlineEnd: 0 }}>{t("blockingTag")}</Tag> : null}
                 <Tag color={COMMENT[comment.status].color} style={{ marginInlineEnd: 0 }}>
                   {t(COMMENT[comment.status].label)}
                 </Tag>
+                {comment.doubt === null ? null : (
+                  <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                    {t("doubtTag")}
+                  </Tag>
+                )}
                 {choosing && onChoose !== undefined ? (
                   <Flex gap={4} style={{ marginInlineStart: "auto" }}>
                     <Button
@@ -426,6 +430,11 @@ function CommentList({
                   </Flex>
                 ) : null}
               </Flex>
+              {comment.doubt === null ? null : (
+                <Typography.Text type="warning" style={{ fontSize: 12 }}>
+                  {t("doubtLabel")}: {comment.doubt}
+                </Typography.Text>
+              )}
               {comment.snippet === null ? null : (
                 <div style={{ border: "1px solid var(--ant-color-border-secondary)", borderRadius: 6, overflow: "hidden" }}>
                   <Snippet lines={comment.snippet} />
