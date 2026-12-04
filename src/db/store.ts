@@ -1,6 +1,7 @@
 import type { Database } from "./database.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { ProviderKind, Verdict } from "../providers/types.ts";
+import { sameCommit } from "../git/commit.ts";
 import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
 import { countApprovals, gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
 import { policiesFor, type Policies } from "../rules/catalog.ts";
@@ -73,6 +74,7 @@ export type QueueItem = {
   approvals: number;
   policies: Policies;
   classification: Classification;
+  needsYou: boolean;
   actions: Record<ActionName, Gate>;
 };
 
@@ -268,7 +270,12 @@ export function listQueue(db: Database): QueueItem[] {
               m.conflict, m.commits_behind, m.checked_at,
               (SELECT COUNT(*) FROM review_comment rc
                 WHERE rc.repository_id = p.repository_id AND rc.number = p.number
-                  AND (rc.resolved IS NULL OR rc.resolved = 0)) AS open_comments
+                  AND (rc.resolved IS NULL OR rc.resolved = 0)) AS open_comments,
+              (SELECT json_object('status', ar.status, 'head', ar.head, 'rehearsal', ar.rehearsal,
+                                  'decision', ar.decision, 'applied', ar.applied_at IS NOT NULL)
+                 FROM agent_run ar
+                WHERE ar.repository_id = p.repository_id AND ar.number = p.number
+                ORDER BY ar.id DESC LIMIT 1) AS agent_run
        FROM pull_request p
        JOIN repository r ON r.id = p.repository_id
        JOIN connection c ON c.id = r.connection_id
@@ -335,6 +342,7 @@ export function listQueue(db: Database): QueueItem[] {
       approvals,
       policies,
       classification,
+      needsYou: classification.state === "awaiting_review" && awaitsMe(row.agent_run, row.head),
       actions: gatesFor({
         state: classification.state,
         draft: row.draft === 1,
@@ -475,7 +483,18 @@ type RawQueueRow = {
   commits_behind: number | null;
   checked_at: string | null;
   open_comments: number;
+  agent_run: string | null;
 };
+
+type LatestRun = { status: string; head: string | null; rehearsal: number; decision: string | null; applied: number };
+
+function awaitsMe(raw: string | null, head: string): boolean {
+  if (raw === null) return false;
+  const run = JSON.parse(raw) as LatestRun;
+  if (run.head === null || !sameCommit(run.head, head)) return false;
+  if (run.status === "needs_you") return true;
+  return run.status === "done" && run.rehearsal === 1 && run.decision !== null && run.applied === 0;
+}
 
 function toConnection(row: RawConnection): ConnectionRow {
   return {

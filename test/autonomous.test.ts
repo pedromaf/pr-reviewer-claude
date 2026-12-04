@@ -176,6 +176,58 @@ describe("autonomous mode", () => {
   });
 });
 
+describe("needs you", () => {
+  let db: Database;
+  let repositoryId: number;
+
+  beforeEach(() => {
+    db = openDatabase(":memory:");
+    repositoryId = seed(db).first;
+    addPullRequest(db, repositoryId, 1, { head: "aaaa1111" });
+  });
+
+  const needsYou = (): boolean | undefined => listQueue(db).find((item) => item.number === 1)?.needsYou;
+  const run = (changes: Parameters<typeof updateRun>[2], rehearsal = false): number => {
+    const id = createRun(db, repositoryId, 1, "review", rehearsal, NOW);
+    updateRun(db, id, { head: "aaaa1111", ...changes });
+    return id;
+  };
+
+  it("is false before any review", () => {
+    expect(needsYou()).toBe(false);
+  });
+
+  it("holds a review the agent handed back, at the head it reviewed", () => {
+    run({ status: "needs_you", decision: "needs_you" });
+    expect(needsYou()).toBe(true);
+
+    db.prepare("UPDATE pull_request SET head = 'bbbb2222' WHERE repository_id = ? AND number = 1").run(repositoryId);
+    expect(needsYou()).toBe(false);
+  });
+
+  it("holds a rehearsal until it is applied", () => {
+    const id = run({ status: "done", decision: "approve" }, true);
+    expect(needsYou()).toBe(true);
+
+    updateRun(db, id, { appliedAt: NOW });
+    expect(needsYou()).toBe(false);
+  });
+
+  it("leaves failures and runs in progress where they are", () => {
+    run({ status: "failed" });
+    expect(needsYou()).toBe(false);
+    run({ status: "running" });
+    expect(needsYou()).toBe(false);
+  });
+
+  it("is never set outside awaiting review", () => {
+    run({ status: "needs_you", decision: "needs_you" });
+    db.prepare("UPDATE pull_request SET draft = 1 WHERE repository_id = ? AND number = 1").run(repositoryId);
+
+    expect(needsYou()).toBe(false);
+  });
+});
+
 describe("Poller in autonomous mode", () => {
   it("refreshes the autonomous repositories in full and leaves them out of the light check", async () => {
     const db = openDatabase(":memory:");
