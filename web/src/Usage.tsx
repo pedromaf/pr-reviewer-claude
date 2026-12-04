@@ -129,7 +129,7 @@ function WindowCard({
         <Flex vertical gap={4}>
           {limits.map((limit) => (
             <Flex key={limit.kind} align="center" gap={12}>
-              <Typography.Text style={{ minWidth: 150 }}>
+              <Typography.Text style={limits.length > 1 ? { minWidth: 110 } : {}}>
                 {LIMIT_LABEL[limit.kind] === undefined ? limit.kind : t(LIMIT_LABEL[limit.kind]!)}
               </Typography.Text>
               <Progress percent={limit.percent} size="small" style={{ flex: 1, marginBlockEnd: 0 }} />
