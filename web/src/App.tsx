@@ -365,7 +365,7 @@ function Shell(): ReactElement {
               }}
             />
             <Space size={10}>
-              <AutonomousSwitch repositories={activeRepositories} onChanged={() => void load()} />
+              <AutonomousSwitch repositories={activeRepositories} />
               <NotificationBell
                 items={notices.items}
                 unread={notices.unread}
