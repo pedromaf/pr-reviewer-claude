@@ -304,7 +304,7 @@ function Shell(): ReactElement {
   const visibleItems = items.filter((item) => item.repositoryId === selected);
   const reviewable = visibleItems.filter(
     (item) =>
-      item.classification.state === "awaiting_review" && queuePosition(agentQueue, item.repositoryId, item.number) === null,
+      item.classification.state === "awaiting_review" && !item.needsYou && queuePosition(agentQueue, item.repositoryId, item.number) === null,
   );
 
   return (

@@ -536,6 +536,8 @@ A switch in the app bar lets the reviewer run without anyone pressing ▶. It is
 
 **Never the same head twice.** A pull request is left alone while the agent holds it (running, queued or paused) and when its latest run reviewed the current head. A failed or cancelled run at the same head is tried again, but the app remembers, until it restarts, every pull request and head it already queued, so a review that keeps failing, or one the person stopped (stopping deletes the run), comes back only with a new commit. Only the reviewer works on its own; the author agent stays manual.
 
+**What needs the person gets its own tab.** A review that ends *needs you*, and a rehearsal with a verdict not applied yet, leave the queue at once; the agent moves on to the next pull request. The pull request leaves *awaiting review* for a **Needs you** tab while the head is still the one the agent reviewed, so the list shows what waits on the person instead of what waits on the agent, and *review all* does not send it again. A new commit puts it back in *awaiting review*. The tab works the same with or without autonomous mode.
+
 ## The author agent
 
 **Two agents, two fixed names.** The one that reviews other people's pull requests is the **reviewer agent**; the one that works on mine is the **author agent**. Settings, rules, notifications, errors and log lines use those names — never a bare "the agent" where it could be either — and the activity log records which of the two acted (`reviewer_agent` or `author_agent`). Buttons stay short ("Review", "Work on it"): the section or list they sit in already says which agent runs.

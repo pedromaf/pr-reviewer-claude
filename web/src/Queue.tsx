@@ -48,7 +48,10 @@ const MINE_TABS: { rule: string; label: MessageKey; color: string }[] = [
   { rule: "my_pull_request_no_reviewer", label: "tabMyNoReviewer", color: "purple" },
 ];
 
+const NEEDS_YOU_TAB = "needs_you";
+
 const TABS: { key: string; label: MessageKey; color: string }[] = [
+  { key: NEEDS_YOU_TAB, label: "tabNeedsYou", color: "gold" },
   ...ORDER.filter((state) => state !== "mine").map((state) => ({ key: state as string, label: STATE_LABEL[state], color: STATE_COLOR[state] })),
   ...MINE_TABS.map((tab) => ({ key: tab.rule, label: tab.label, color: tab.color })),
 ];
@@ -60,6 +63,7 @@ export function authorHasWork(item: QueueItem): boolean {
 }
 
 function tabOf(item: QueueItem): string {
+  if (item.needsYou) return NEEDS_YOU_TAB;
   if (item.classification.state !== "mine") return item.classification.state;
   return MINE_TABS.some((tab) => tab.rule === item.classification.rule) ? item.classification.rule : "my_pull_request_no_reviewer";
 }

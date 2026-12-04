@@ -69,6 +69,7 @@ export type QueueItem = {
   approvals: number;
   policies: Policies;
   classification: Classification;
+  needsYou: boolean;
   actions: Record<ActionName, Gate>;
 };
 
