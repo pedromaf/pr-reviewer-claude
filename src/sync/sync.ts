@@ -19,6 +19,7 @@ export type SyncResult = {
   open: number;
   discovered: number[];
   pushed: number[];
+  requested: number[];
   departed: Departed[];
   pruned: number[];
 };
@@ -43,9 +44,12 @@ export async function syncRepository(
       ? listed
       : await Promise.all(listed.map(async (pr) => ({ ...pr, head: await resolveHead(pr) })));
   const known = knownOpen(db, repository.id);
+  const identity = identityOf(db, repository.id);
+  const alreadyRequested = requestedOf(db, repository.id, identity);
 
   const discovered: number[] = [];
   const pushed: number[] = [];
+  const requested: number[] = [];
 
   for (const pr of live) {
     const previous = known.get(pr.number);
@@ -53,6 +57,11 @@ export async function syncRepository(
       discovered.push(pr.number);
     } else if (!sameCommit(previous.head, pr.head)) {
       pushed.push(pr.number);
+    } else if (
+      !alreadyRequested.has(pr.number) &&
+      pr.reviewers.some((reviewer) => reviewer.user.ref === identity && reviewer.requested === true)
+    ) {
+      requested.push(pr.number);
     }
     known.delete(pr.number);
   }
@@ -83,7 +92,21 @@ export async function syncRepository(
     throw error;
   }
 
-  return { repositoryId: repository.id, open: live.length, discovered, pushed, departed, pruned };
+  return { repositoryId: repository.id, open: live.length, discovered, pushed, requested, departed, pruned };
+}
+
+function identityOf(db: Database, repositoryId: number): string {
+  const row = db
+    .prepare("SELECT c.identity_ref FROM repository r JOIN connection c ON c.id = r.connection_id WHERE r.id = ?")
+    .get(repositoryId) as { identity_ref: string } | undefined;
+  return row?.identity_ref ?? "";
+}
+
+function requestedOf(db: Database, repositoryId: number, identity: string): Set<number> {
+  const rows = db
+    .prepare("SELECT number FROM pr_reviewer WHERE repository_id = ? AND user_ref = ? AND requested = 1")
+    .all(repositoryId, identity) as { number: number }[];
+  return new Set(rows.map((row) => row.number));
 }
 
 type KnownRow = { number: number; head: string; title: string };

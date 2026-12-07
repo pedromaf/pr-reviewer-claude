@@ -12,6 +12,7 @@ import { syncAllCandidates } from "../src/service/actions.ts";
 import type { QueueItem } from "../src/db/store.ts";
 import { createApi } from "../src/server/api.ts";
 import { Autonomous } from "../src/service/autonomous.ts";
+import { AgentQueue } from "../src/agent/queue.ts";
 
 const CONFIG: Config = { dataDir: "C:/tmp/data", port: 4319 };
 const TOKEN = "super-secret-token-9876";
@@ -430,9 +431,30 @@ describe("autonomous mode", () => {
     expect((await send(app, "PUT", "/autonomous", { on: "yes" })).status).toBe(400);
   });
 
+  it("leaves to the ▶ of each one a pull request I was not asked to review", async () => {
+    const { app, db, enqueued } = setup();
+    const id = createRepository(db, { connectionId: seedConnection(db), name: "app" }, "now");
+    db.prepare(
+      `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
+                                 target_branch, head, url, draft, state, created_at, seen_at)
+       VALUES (?, 7, 'Title', 'someone', 'Someone', 'feature', 'main', 'abc1234', 'http://x', 0, 'open', 'now', 'now')`,
+    ).run(id);
+    await send(app, "PATCH", `/repositories/${id}`, { autonomous: true });
+    await send(app, "PUT", "/autonomous", { on: true });
+    expect(enqueued).toEqual([]);
+
+    const agentQueue = new AgentQueue(db, { dataDir: "unused" }, async () => undefined);
+    const poller = new Poller(db, { dataDir: CONFIG.dataDir, refresh: async () => [] });
+    const manual = createApi({ db, config: CONFIG, poller, agentQueue });
+    const response = await manual.request(`/pull-requests/${id}/7/review`, { method: "POST" });
+
+    expect(response.status).toBe(202);
+  });
+
   it("marks repositories through the repository route and starts on what is waiting", async () => {
     const { app, db, enqueued, refreshed } = setup();
     const id = createRepository(db, { connectionId: seedConnection(db), name: "app" }, "now");
+    setPolicy(db, "only_when_requested", id, false, "now");
     db.prepare(
       `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
                                  target_branch, head, url, draft, state, created_at, seen_at)
@@ -687,6 +709,7 @@ describe("GET /pull-requests/:repositoryId/:number", () => {
   function seedPullRequest(db: Database): number {
     const connectionId = seedConnection(db);
     const repositoryId = createRepository(db, { connectionId, name: "app" }, "now");
+    setPolicy(db, "only_when_requested", repositoryId, false, "now");
     db.prepare(
       `INSERT INTO pull_request (repository_id, number, title, author_ref, source_branch, target_branch,
                                  head, url, draft, state, created_at, seen_at)

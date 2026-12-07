@@ -4,6 +4,7 @@ import { AgentQueue } from "../src/agent/queue.ts";
 import { createRun, getRun, updateRun } from "../src/agent/runs.ts";
 import { openDatabase, type Database } from "../src/db/database.ts";
 import { createConnection, createRepository, setSetting } from "../src/db/store.ts";
+import { setPolicy } from "../src/rules/store.ts";
 import { Notifications, toastFor, UI_LOCALE_KEY } from "../src/service/notifications.ts";
 import { createNotifier, toastXml, type Toast } from "../src/service/notifier.ts";
 import { Poller } from "../src/service/poller.ts";
@@ -19,6 +20,7 @@ function seed(): { db: Database; repositoryId: number; toasts: Toast[]; notifica
     NOW,
   );
   const repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
+  setPolicy(db, "only_when_requested", repositoryId, false, NOW);
   for (const [number, author] of [
     [7, "author"],
     [8, "me"],
@@ -33,12 +35,12 @@ function seed(): { db: Database; repositoryId: number; toasts: Toast[]; notifica
   return { db, repositoryId, toasts, notifications };
 }
 
-const outcome = (repositoryId: number, discovered: number[], pushed: number[], open = 5): RefreshOutcome => ({
+const outcome = (repositoryId: number, discovered: number[], pushed: number[], open = 5, requested: number[] = []): RefreshOutcome => ({
   repository: "app",
   repositoryId,
   checked: 0,
   error: null,
-  sync: { repositoryId, open, discovered, pushed, departed: [], pruned: [] },
+  sync: { repositoryId, open, discovered, pushed, requested, departed: [], pruned: [] },
 });
 
 describe("Notifications", () => {
@@ -54,6 +56,15 @@ describe("Notifications", () => {
 
     expect(notifications.list().map((item) => [item.kind, item.number, item.detail["reason"]])).toEqual([["to_review", 7, "new"]]);
     expect(toasts).toEqual([{ title: "Novo PR para revisar", body: "app #7 — Add search", url: "http://127.0.0.1:4319/?pr=1:7" }]);
+  });
+
+  it("announces as new a pull request I was just asked to review", () => {
+    const { notifications, repositoryId, toasts } = context;
+
+    notifications.fromSync([outcome(repositoryId, [], [], 5, [7])]);
+
+    expect(notifications.list().map((item) => [item.kind, item.number, item.detail["reason"]])).toEqual([["to_review", 7, "new"]]);
+    expect(toasts.map((toast) => toast.title)).toEqual(["Novo PR para revisar"]);
   });
 
   it("does not repeat what is still unread, and announces again once read", () => {

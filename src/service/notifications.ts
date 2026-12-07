@@ -73,6 +73,7 @@ export class Notifications {
       if (outcome.sync === null) continue;
       if (outcome.sync.open > 1 && outcome.sync.discovered.length === outcome.sync.open) continue;
       const reasons = new Map<number, string>([
+        ...outcome.sync.requested.map((number) => [number, "new"] as const),
         ...outcome.sync.pushed.map((number) => [number, "updated"] as const),
         ...outcome.sync.discovered.map((number) => [number, "new"] as const),
       ]);

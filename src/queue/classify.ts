@@ -16,6 +16,8 @@ export type QueueState =
 
 export type WaitingOn = "me" | "author" | "other_reviewer" | "base_pull_request";
 
+export const REVIEWABLE_STATES: readonly QueueState[] = ["awaiting_review", "not_requested"];
+
 export type Classification = {
   state: QueueState;
   waitingOn: WaitingOn;

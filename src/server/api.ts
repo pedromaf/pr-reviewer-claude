@@ -63,6 +63,7 @@ import {
   readSettings,
   writePollInterval,
 } from "../service/settings.ts";
+import { REVIEWABLE_STATES } from "../queue/classify.ts";
 import { ACTION_NAMES, type ActionName } from "../queue/gates.ts";
 import { listNotices, markNotices } from "../queue/notices.ts";
 import { ANY_BRANCH, POLICY_CATALOG, acceptsValue, policySpec, type MergeStrategy } from "../rules/catalog.ts";
@@ -261,7 +262,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     const number = Number(c.req.param("number"));
     const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
     if (item === undefined) return c.json({ error: "Unknown pull request." }, 404);
-    if (item.classification.state !== "awaiting_review") return c.json({ error: "This pull request is not waiting for review." }, 409);
+    if (!REVIEWABLE_STATES.includes(item.classification.state)) return c.json({ error: "This pull request is not waiting for review." }, 409);
     return c.json(agentQueue.enqueue(repositoryId, number, readAgentSettings(db).rehearsal), 202);
   });
 

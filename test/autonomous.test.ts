@@ -6,6 +6,7 @@ import { createRun, updateRun } from "../src/agent/runs.ts";
 import type { QueueSnapshot } from "../src/agent/runQueue.ts";
 import { Autonomous, autonomousRepositories, autonomousStatus, readAutonomous, writeAutonomous } from "../src/service/autonomous.ts";
 import { Poller } from "../src/service/poller.ts";
+import { setPolicy } from "../src/rules/store.ts";
 
 const NOW = "2026-12-03T12:00:00.000Z";
 
@@ -23,10 +24,10 @@ function seed(db: Database): { first: number; second: number } {
     },
     NOW,
   );
-  return {
-    first: createRepository(db, { connectionId, name: "app" }, NOW),
-    second: createRepository(db, { connectionId, name: "web" }, NOW),
-  };
+  const first = createRepository(db, { connectionId, name: "app" }, NOW);
+  const second = createRepository(db, { connectionId, name: "web" }, NOW);
+  for (const id of [first, second]) setPolicy(db, "only_when_requested", id, false, NOW);
+  return { first, second };
 }
 
 function addPullRequest(

@@ -65,6 +65,10 @@ export function authorHasWork(item: QueueItem): boolean {
   return item.classification.state === "mine" && !item.draft && AUTHOR_WORK.has(item.classification.rule);
 }
 
+export function reviewable(item: QueueItem): boolean {
+  return item.classification.state === "awaiting_review" || item.classification.state === "not_requested";
+}
+
 function tabOf(item: QueueItem): string {
   if (item.needsYou) return NEEDS_YOU_TAB;
   if (item.classification.state !== "mine") return item.classification.state;
@@ -180,7 +184,7 @@ function agentFor(agent: AgentColumn | undefined, rows: QueueItem[]): AgentColum
 }
 
 function eligibleFor(agent: AgentColumn, item: QueueItem): boolean {
-  return agent.eligible?.(item) ?? item.classification.state === "awaiting_review";
+  return agent.eligible?.(item) ?? reviewable(item);
 }
 
 export type AgentColumn = {
