@@ -4,8 +4,8 @@ import { classify, type ClassifyInput } from "../src/queue/classify.ts";
 
 const ME = "me";
 
-const STRICT: ClassifyInput["policies"] = { targetBranch: "main", maxReviewers: 1, reviewCounts: "verdict" };
-const OPEN: ClassifyInput["policies"] = { targetBranch: null, maxReviewers: 0, reviewCounts: "verdict" };
+const STRICT: ClassifyInput["policies"] = { targetBranch: "main", onlyWhenRequested: false, maxReviewers: 1, reviewCounts: "verdict" };
+const OPEN: ClassifyInput["policies"] = { targetBranch: null, onlyWhenRequested: false, maxReviewers: 0, reviewCounts: "verdict" };
 
 function input(overrides: Partial<ClassifyInput> = {}): ClassifyInput {
   return {
@@ -289,6 +289,25 @@ describe("classify", () => {
     expect(
       classify(input({ reviewers: commented, policies: { ...STRICT, reviewCounts: "verdict_or_comment" } })),
     ).toMatchObject({ state: "other_reviewer", rule: "reviewer_limit", detail: { reviewer: "Other" } });
+  });
+
+  it("keeps a pull request I am not a reviewer on out of my review queue when the repository asks", () => {
+    const only = { ...STRICT, onlyWhenRequested: true };
+    const marked = [{ userRef: ME, name: "Me", verdict: null, participatedAt: null, requested: true as const }];
+    const unmarked = [{ userRef: ME, name: "Me", verdict: null, participatedAt: "2026-12-01T10:00:00Z" }];
+
+    expect(classify(input({ policies: only }))).toMatchObject({ state: "not_requested", rule: "not_requested" });
+    expect(classify(input({ reviewers: unmarked, policies: only })).state).toBe("not_requested");
+    expect(classify(input({ reviewers: marked, policies: only })).state).toBe("awaiting_review");
+    expect(classify(input()).state).toBe("awaiting_review");
+  });
+
+  it("keeps following a pull request I already reviewed even when I am not a reviewer on it", () => {
+    const only = { ...STRICT, onlyWhenRequested: true };
+
+    expect(classify(input({ policies: only, myVerdict: "changes_requested", reviewedHead: "bbbb" })).state).toBe("awaiting_review");
+    expect(classify(input({ policies: only, myVerdict: "changes_requested", reviewedHead: "aaaa" })).state).toBe("awaiting_author");
+    expect(classify(input({ policies: only, myVerdict: "approved" })).state).toBe("ready_to_merge");
   });
 
   it("leaves room for as many reviewers as the repository allows", () => {

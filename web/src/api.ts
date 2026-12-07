@@ -1,6 +1,7 @@
 export type QueueState =
   | "mine"
   | "stacked"
+  | "not_requested"
   | "blocked_draft"
   | "blocked_conflict"
   | "awaiting_author"
@@ -198,6 +199,7 @@ export type AppSettings = {
 
 export type PolicyKey =
   | "target_branch"
+  | "only_when_requested"
   | "max_reviewers"
   | "review_counts"
   | "min_approvals"

@@ -733,6 +733,7 @@ function toReviewers(raw: RawPullRequest, authorRef: string): Reviewer[] {
     if (review.state === "PENDING") continue;
     const reviewer = person(review.author);
     if (reviewer === null) continue;
+    reviewer.requested = true;
     if (review.state === "APPROVED") reviewer.verdict = "approved";
     else if (review.state === "CHANGES_REQUESTED") reviewer.verdict = "changes_requested";
     else if (review.state === "DISMISSED") reviewer.verdict = null;
@@ -743,7 +744,9 @@ function toReviewers(raw: RawPullRequest, authorRef: string): Reviewer[] {
     if (reviewer !== null) touch(reviewer, comment.createdAt);
   }
   for (const request of raw.reviewRequests?.nodes ?? []) {
-    if (request.requestedReviewer?.__typename === "User") person(request.requestedReviewer);
+    if (request.requestedReviewer?.__typename !== "User") continue;
+    const reviewer = person(request.requestedReviewer);
+    if (reviewer !== null) reviewer.requested = true;
   }
   return [...people.values()];
 }

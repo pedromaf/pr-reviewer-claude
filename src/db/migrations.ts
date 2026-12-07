@@ -479,4 +479,10 @@ export const migrations: readonly Migration[] = [
       CREATE INDEX usage_record_at ON usage_record (at);
     `,
   },
+  {
+    name: "0021-requested-reviewer",
+    sql: `
+      ALTER TABLE pr_reviewer ADD COLUMN requested INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

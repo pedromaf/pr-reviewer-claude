@@ -43,6 +43,9 @@ const PULL_REQUEST_FIELDS = [
   "values.participants.user.display_name",
   "values.participants.state",
   "values.participants.participated_on",
+  "values.participants.role",
+  "values.reviewers.account_id",
+  "values.reviewers.display_name",
   "next",
 ].join(",");
 
@@ -443,6 +446,7 @@ type RawParticipant = {
   user?: RawUser;
   state?: string | null;
   participated_on?: string | null;
+  role?: string;
 };
 
 type RawPullRequest = {
@@ -457,6 +461,7 @@ type RawPullRequest = {
   destination?: { branch?: { name?: string }; repository?: { full_name?: string } };
   links?: { html?: { href?: string } };
   participants?: RawParticipant[];
+  reviewers?: RawUser[];
 };
 
 type RawPullRequestDetail = Omit<RawPullRequest, "participants"> & {
@@ -530,8 +535,20 @@ function toPullRequest(raw: RawPullRequest): PullRequest {
     state: toState(raw.state),
     createdAt: raw.created_on ?? "",
     updatedAt: raw.updated_on ?? null,
-    reviewers: (raw.participants ?? []).map((participant) => toReviewer(participant)),
+    reviewers: toReviewers(raw),
   };
+}
+
+function toReviewers(raw: RawPullRequest): Reviewer[] {
+  const marked = new Set((raw.reviewers ?? []).map((user) => toIdentity(user).ref).filter((ref) => ref !== ""));
+  const reviewers = (raw.participants ?? []).map((participant) => toReviewer(participant, marked));
+  const listed = new Set(reviewers.map((reviewer) => reviewer.user.ref));
+  for (const user of raw.reviewers ?? []) {
+    const identity = toIdentity(user);
+    if (identity.ref === "" || listed.has(identity.ref)) continue;
+    reviewers.push({ user: identity, verdict: null, updatedAt: null, requested: true });
+  }
+  return reviewers;
 }
 
 function isFork(raw: RawPullRequest): boolean {
@@ -540,11 +557,13 @@ function isFork(raw: RawPullRequest): boolean {
   return source !== undefined && destination !== undefined && source.toLowerCase() !== destination.toLowerCase();
 }
 
-function toReviewer(raw: RawParticipant): Reviewer {
+function toReviewer(raw: RawParticipant, marked: ReadonlySet<string>): Reviewer {
+  const user = toIdentity(raw.user);
   return {
-    user: toIdentity(raw.user),
+    user,
     verdict: toVerdict(raw.state),
     updatedAt: raw.participated_on ?? null,
+    ...(raw.role === "REVIEWER" || marked.has(user.ref) ? { requested: true as const } : {}),
   };
 }
 

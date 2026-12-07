@@ -189,6 +189,25 @@ describe("syncRepository", () => {
     expect(count(db, "pr_reviewer")).toBe(1);
   });
 
+  it("remembers who was added as a reviewer", async () => {
+    provider.open = [
+      pullRequest({
+        number: 1,
+        reviewers: [
+          { user: { ref: "u:3", name: "B" }, verdict: null, updatedAt: null, requested: true },
+          { user: { ref: "u:4", name: "C" }, verdict: null, updatedAt: "2026-11-21T10:00:00Z" },
+        ],
+      }),
+    ];
+
+    await syncRepository(db, provider, REPO, "t1");
+
+    expect(db.prepare("SELECT user_ref, requested FROM pr_reviewer ORDER BY user_ref").all()).toEqual([
+      { user_ref: "u:3", requested: 1 },
+      { user_ref: "u:4", requested: 0 },
+    ]);
+  });
+
   it("asks the provider what became of a pull request that left the open set", async () => {
     provider.open = [pullRequest({ number: 1 })];
     await syncRepository(db, provider, REPO, "t1");

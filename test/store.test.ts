@@ -198,6 +198,20 @@ describe("listQueue", () => {
     expect(byNumber.get(2)!.detail).toEqual({ target: "qa", base: "main" });
   });
 
+  it("sets aside a pull request I am not a reviewer on when the repository asks for it", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    addPullRequest(db, repositoryId, { number: 2 });
+    db.prepare(
+      "INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at, requested) VALUES (?, 2, ?, 'Me', NULL, NULL, 1)",
+    ).run(repositoryId, ME);
+
+    const states = (): string[] => listQueue(db).map((item) => item.classification.state);
+    expect(states()).toEqual(["awaiting_review", "awaiting_review"]);
+
+    setPolicy(db, "only_when_requested", repositoryId, true, NOW);
+    expect(states()).toEqual(["not_requested", "awaiting_review"]);
+  });
+
   it("uses the merge check when one has been recorded", () => {
     addPullRequest(db, repositoryId, { number: 1 });
     recordMergeCheck(db, repositoryId, 1, { conflict: "conflict", commitsBehind: 3 }, NOW);

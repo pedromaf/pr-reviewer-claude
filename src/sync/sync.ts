@@ -177,13 +177,21 @@ function writeReviewers(db: Database, repositoryId: number, pr: PullRequest): vo
   db.prepare("DELETE FROM pr_reviewer WHERE repository_id = ? AND number = ?").run(repositoryId, pr.number);
 
   const insert = db.prepare(
-    `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at, requested)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   );
 
   for (const reviewer of pr.reviewers) {
     if (reviewer.user.ref === "") continue;
-    insert.run(repositoryId, pr.number, reviewer.user.ref, reviewer.user.name, reviewer.verdict, reviewer.updatedAt);
+    insert.run(
+      repositoryId,
+      pr.number,
+      reviewer.user.ref,
+      reviewer.user.name,
+      reviewer.verdict,
+      reviewer.updatedAt,
+      reviewer.requested === true ? 1 : 0,
+    );
   }
 }
 

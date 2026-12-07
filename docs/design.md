@@ -323,6 +323,14 @@ The catalogue:
   this filter and for the sync gate: conflict checks and syncing always use each
   pull request's own target. Migration 0005 turned every existing base branch
   into this rule, so nothing changed tab.
+- `only_when_requested` (filter, off by default) — on, a pull request waits for
+  my review only when I am one of its reviewers; the others go to *not
+  requested*, their own tab, which the agent and autonomous mode never pick up.
+  A pull request I already gave a verdict on keeps following me. The sync keeps
+  `pr_reviewer.requested` (migration 0021): on Bitbucket, a participant with the
+  `REVIEWER` role or anyone in the pull request's `reviewers` list, who may
+  not have taken part yet; on GitHub, a pending review request or a submitted
+  review, since GitHub drops the request once the review is in.
 - `max_reviewers` (filter, `0` = no limit) and `review_counts` (filter,
   `verdict` or `verdict_or_comment`) — once that many *other* people reviewed a
   pull request, it is theirs. The author and I never count, and a pull request

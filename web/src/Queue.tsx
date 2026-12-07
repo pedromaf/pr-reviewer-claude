@@ -14,6 +14,7 @@ const ORDER: QueueState[] = [
   "awaiting_author",
   "blocked_conflict",
   "other_reviewer",
+  "not_requested",
   "stacked",
 ];
 
@@ -25,6 +26,7 @@ export const STATE_LABEL: Record<QueueState, MessageKey> = {
   blocked_conflict: "stateBlockedConflict",
   blocked_draft: "stateBlockedDraft",
   other_reviewer: "stateOtherReviewer",
+  not_requested: "stateNotRequested",
   stacked: "stateStacked",
 };
 
@@ -36,6 +38,7 @@ export const STATE_COLOR: Record<QueueState, string> = {
   blocked_conflict: "red",
   blocked_draft: "default",
   other_reviewer: "default",
+  not_requested: "default",
   stacked: "orange",
 };
 
@@ -85,6 +88,7 @@ const RULE_LABEL: Record<string, MessageKey> = {
   reviewer_limit: "ruleOneReviewer",
   unreviewed: "ruleUnreviewed",
   more_reviewers_needed: "ruleMoreReviewers",
+  not_requested: "ruleNotRequested",
   my_pull_request_changes_requested: "ruleMyChangesRequested",
   my_pull_request_conflict: "ruleMyConflict",
   my_pull_request_changes_sent: "ruleMyChangesSent",
