@@ -16,6 +16,7 @@ import { instructionsFor } from "../rules/store.ts";
 import { cleanEnvironment } from "./binary.ts";
 import { checkAgent } from "./check.ts";
 import { buildArguments } from "./invocation.ts";
+import { failureMessage, type Failure, type FailureCode, type FailureParams } from "../shared/failures.ts";
 import { effortFor, readCatalog, readiness } from "./models.ts";
 import {
   PREVIOUS_ANSWER_FILE,
@@ -77,9 +78,12 @@ export type CycleDependencies = {
 
 class Stop extends Error {
   readonly status: RunStatus | "paused";
-  constructor(status: RunStatus | "paused", message: string) {
-    super(message);
+  readonly failure: Failure;
+  constructor(status: RunStatus | "paused", code: FailureCode, params: FailureParams = {}) {
+    const failure = { code, params };
+    super(failureMessage(failure));
     this.status = status;
+    this.failure = failure;
   }
 }
 
@@ -102,24 +106,26 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
   let cost = run.costUsd ?? 0;
   try {
     const item = listQueue(db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
-    if (item === undefined) throw new Stop("skipped", "the pull request is no longer open");
+    if (item === undefined) throw new Stop("skipped", "pr_not_open");
     if (!REVIEWABLE_STATES.includes(item.classification.state)) {
-      throw new Stop("skipped", `the pull request is not waiting for review (${item.classification.rule})`);
+      throw new Stop("skipped", "not_awaiting_review", { rule: item.classification.rule ?? "" });
     }
 
     const settings = readAgentSettings(db);
 
     const catalog = readCatalog(db);
     const unready = readiness(settings, catalog);
-    if (unready.length > 0) throw new Stop("failed", `the agent's ${unready.includes("model_unavailable") ? "model" : "effort"} is not available`);
+    if (unready.length > 0) throw new Stop("failed", unready.includes("model_unavailable") ? "model_unavailable" : "effort_unavailable");
 
     const check = await (dependencies.check ?? checkAgent)(settings.binary);
     const blocking = check.problems.filter((problem) => problem !== "login_expiring");
-    if (check.binary === null || blocking.length > 0) throw new Stop("failed", `Claude Code is not ready: ${blocking.join(", ") || "not found"}`);
+    if (check.binary === null || blocking.length > 0) {
+      throw blocking.length > 0 ? new Stop("failed", "claude_not_ready", { problems: blocking.join(", ") }) : new Stop("failed", "claude_not_found");
+    }
 
     const connection = listConnections(db).find((candidate) => candidate.id === item.connectionId);
     const token = getConnectionToken(db, item.connectionId);
-    if (connection === undefined || token === null) throw new Stop("failed", "unknown connection");
+    if (connection === undefined || token === null) throw new Stop("failed", "unknown_connection");
     const provider = (dependencies.providerFactory ?? createProvider)(connection, token);
 
     note("prepare", "fetching");
@@ -132,19 +138,19 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     );
 
     const detail = await provider.pullRequestDetail(item.repository, item.number);
-    if (detail === null || detail.pullRequest.state !== "open") throw new Stop("skipped", "the pull request is no longer open");
+    if (detail === null || detail.pullRequest.state !== "open") throw new Stop("skipped", "pr_not_open");
     const head = await (dependencies.head ?? resolveRef)(mirror, detail.pullRequest.head);
-    if (head === null) throw new Stop("failed", "the head commit is not in the mirror yet; refresh and try again");
+    if (head === null) throw new Stop("failed", "head_not_in_mirror");
 
     const merge = await (dependencies.merge ?? checkMerge)(mirror, `refs/heads/${item.targetBranch}`, head);
-    if (merge.conflict === "conflict") throw new Stop("skipped", "it conflicts with its target branch");
+    if (merge.conflict === "conflict") throw new Stop("skipped", "review_conflict");
 
     const parent = run.parentRunId === null ? null : getRun(db, run.parentRunId);
-    if (run.parentRunId !== null && (parent === null || parent.head === null)) throw new Stop("failed", "the review being revised is gone");
+    if (run.parentRunId !== null && (parent === null || parent.head === null)) throw new Stop("failed", "revised_review_gone");
     const mode: Mode = parent?.mode ?? (item.myVerdict === "changes_requested" ? "rereview" : "review");
     const pinned = resuming && run.head !== null ? run.head : (parent?.head ?? null);
     const reviewed = pinned === null ? head : await (dependencies.head ?? resolveRef)(mirror, pinned);
-    if (reviewed === null) throw new Stop("failed", "the reviewed commit is gone from the mirror");
+    if (reviewed === null) throw new Stop("failed", "reviewed_commit_gone");
     if (pinned !== null && !sameCommit(reviewed, head)) note("prepare", "head_moved", "the pull request changed since this review started; publishing will refuse");
     updateRun(db, runId, { head: reviewed, mode });
     note("prepare", "checkout", head.slice(0, 12));
@@ -206,7 +212,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       recordUsage(db, { agent: "reviewer", runId, repository: item.repository, number: item.number, pass }, outcome.result?.models ?? [], now());
       if (outcome.status === "paused") throw new Stop("paused", "paused");
       if (outcome.status === "stopped") throw new Stop("cancelled", "stopped");
-      if (outcome.status !== "done") throw new Stop("failed", `${pass}: ${outcome.error ?? outcome.status}`);
+      if (outcome.status !== "done") throw new Stop("failed", "agent_failed", { pass, detail: outcome.error ?? outcome.status });
       const structured = outcome.result?.structured ?? null;
       run.outputs[pass] = structured;
       updateRun(db, runId, { outputs: run.outputs });
@@ -237,7 +243,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       read = revised?.answer ?? null;
       reply = revised?.reply ?? null;
     }
-    if (read === null) throw new Stop("failed", "the review answer could not be read");
+    if (read === null) throw new Stop("failed", "answer_unreadable", { pass: "review" });
     const answer = onlyKnownThreads(read, new Set(mode === "rereview" ? threads.mine.map((thread) => thread.id) : []));
 
     const drafts = items(answer);
@@ -247,7 +253,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     let checks = null;
     if (drafts.some((_comment, index) => anchors[index] === null) || checkText) {
       checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts, checkText ? answer.summary : null)));
-      if (checks === null) throw new Stop("failed", "the second pass answer could not be read");
+      if (checks === null) throw new Stop("failed", "answer_unreadable", { pass: "verify" });
     }
 
     const judged = judge(drafts, anchors, checks);
@@ -293,12 +299,12 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       finishedAt: now(),
     });
   } catch (error) {
-    const stop = error instanceof Stop ? error : new Stop("failed", error instanceof Error ? error.message : String(error));
+    const stop = error instanceof Stop ? error : new Stop("failed", "unexpected", { detail: error instanceof Error ? error.message : String(error) });
     if (stop.status === "paused") {
       updateRun(db, runId, { status: "queued", pausedAt: now(), costUsd: cost });
       note("prepare", "paused");
     } else {
-      updateRun(db, runId, { status: stop.status, error: stop.message, costUsd: cost, finishedAt: now() });
+      updateRun(db, runId, { status: stop.status, error: stop.message, failure: stop.failure, costUsd: cost, finishedAt: now() });
     }
   } finally {
     await workspace?.dispose().catch(() => undefined);
@@ -326,8 +332,8 @@ async function act(action: Action): Promise<void> {
   const at = (): string => new Date().toISOString();
 
   const fresh = await provider.getPullRequest(item.repository, item.number);
-  if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "the pull request closed during the review; nothing was posted");
-  if (!sameCommit(fresh.head, head)) throw new Stop("stale", "new commits arrived during the review; nothing was posted");
+  if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "closed_during_review");
+  if (!sameCommit(fresh.head, head)) throw new Stop("stale", "commits_during_review");
 
   const toPost = action.toPost;
   const verdict = decision === "approve" ? "approved" : "changes_requested";
@@ -354,11 +360,11 @@ async function act(action: Action): Promise<void> {
     note("decide", "posted", `${posted} of ${toPost.length} comments`);
   }
 
-  if (result.verdictError !== null) throw new Stop("failed", `the verdict was not applied: ${result.verdictError}`);
+  if (result.verdictError !== null) throw new Stop("failed", "verdict_not_applied", { detail: result.verdictError });
   recordReview(db, item.repositoryId, item.number, head, verdict, at());
   writeEvent(db, item.repositoryId, item.number, decision, at(), null, "reviewer_agent");
   note("decide", verdict);
-  if (posted < toPost.length) throw new Stop("failed", `${toPost.length - posted} comments could not be posted`);
+  if (posted < toPost.length) throw new Stop("failed", "comments_not_posted", { count: toPost.length - posted });
 
   if (decision === "approve" && item.policies.mergeAfterApproval) await mergeIfAllowed(action);
 }
@@ -418,32 +424,35 @@ function previousAnswer(db: Database, parent: RunRow): Record<string, unknown> {
 
 export class PublishError extends Error {
   readonly status: 404 | 409 | 502;
-  constructor(status: 404 | 409 | 502, message: string) {
-    super(message);
+  readonly failure: Failure;
+  constructor(status: 404 | 409 | 502, code: FailureCode, params: FailureParams = {}) {
+    const failure = { code, params };
+    super(failureMessage(failure));
     this.status = status;
+    this.failure = failure;
   }
 }
 
 export async function publishRun(db: Database, runId: number, dependencies: CycleDependencies): Promise<void> {
   const run = getRun(db, runId);
-  if (run === null) throw new PublishError(404, "Unknown review.");
-  if (!publishable(run)) throw new PublishError(409, "This review cannot be published.");
+  if (run === null) throw new PublishError(404, "unknown_run");
+  if (!publishable(run)) throw new PublishError(409, "not_publishable");
 
   const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
   if (run.status === "needs_you" && standing.some((comment) => comment.choice === "pending")) {
-    throw new PublishError(409, "Approve or reject every comment first.");
+    throw new PublishError(409, "decide_every_comment");
   }
   const approved = standing.filter((comment) => comment.choice !== "rejected");
   const decision = publishDecision(approved, run.threads);
 
   const item = listQueue(db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
-  if (item === undefined) throw new PublishError(409, "The pull request is no longer open.");
+  if (item === undefined) throw new PublishError(409, "pr_not_open");
   const connection = listConnections(db).find((candidate) => candidate.id === item.connectionId);
   const token = getConnectionToken(db, item.connectionId);
-  if (connection === undefined || token === null) throw new PublishError(404, "Unknown connection.");
+  if (connection === undefined || token === null) throw new PublishError(404, "unknown_connection");
   const provider = (dependencies.providerFactory ?? createProvider)(connection, token);
   if (provider.features.requestChangesBody && decision === "request_changes" && (run.summary ?? "").trim() === "") {
-    throw new PublishError(409, "Write the review text first: this provider needs it to ask for changes.");
+    throw new PublishError(409, "review_text_required");
   }
   const credentials = provider.gitCredentials();
   const note = (pass: Pass, kind: string, detail: string | null = null): void => {
@@ -475,8 +484,8 @@ export async function publishRun(db: Database, runId: number, dependencies: Cycl
       toPost: approved,
     });
   } catch (error) {
-    if (error instanceof Stop) throw new PublishError(409, error.message);
-    throw new PublishError(502, error instanceof Error ? error.message : String(error));
+    if (error instanceof Stop) throw new PublishError(409, error.failure.code, error.failure.params);
+    throw new PublishError(502, "unexpected", { detail: error instanceof Error ? error.message : String(error) });
   } finally {
     dependencies.onChange?.();
   }

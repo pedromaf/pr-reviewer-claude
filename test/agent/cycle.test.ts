@@ -197,7 +197,7 @@ describe("reviewCycle, in rehearsal", () => {
 
     await cycle(db, runId, dependencies);
 
-    expect(getRun(db, runId)).toMatchObject({ status: "skipped", error: "it conflicts with its target branch" });
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "review_conflict" } });
     expect(passes).toEqual([]);
   });
 
@@ -227,7 +227,11 @@ describe("reviewCycle, in rehearsal", () => {
 
     const garbled = setup({ review: { verdict: "perhaps" } });
     await cycle(garbled.db, garbled.runId, garbled.dependencies);
-    expect(getRun(garbled.db, garbled.runId)).toMatchObject({ status: "failed", error: "the review answer could not be read" });
+    expect(getRun(garbled.db, garbled.runId)).toMatchObject({
+      status: "failed",
+      error: "The agent's answer in the review pass could not be read.",
+      failure: { code: "answer_unreadable", params: { pass: "review" } },
+    });
   });
 });
 
@@ -536,7 +540,7 @@ describe("publishing what waits for the person", () => {
     });
     await cycle(db, runId, dependencies);
 
-    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/new commits/);
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/New commits arrived/);
     expect(calls).toEqual([]);
   });
 });

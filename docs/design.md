@@ -41,6 +41,14 @@ asked.
 All code is written in English. User-facing strings go through i18n and are
 never inlined.
 
+That includes why an agent stopped. A run keeps a `failure` — a code from a
+closed catalog plus its details — next to the English `error` that the log and
+older runs use. The catalog (`src/shared/failures.ts`) holds both languages and
+is read by the server, for the Windows toast, and by the interface, for the
+panels and the bell, so a reason is written once and never shown in the wrong
+language. A reason says what is missing and where to fix it, not only what
+failed.
+
 ## Data model
 
 Two groups of tables, and the split is the point.
@@ -571,7 +579,7 @@ The second agent works on **my own** pull requests: it resolves conflicts with t
 1. **Can it work?** My pull request, open, not a draft; an environment for the repository, with its commit identity, that still passes the checks; Docker answering. Otherwise the run ends **unable**, with the reason, and the pull request stays with me.
 2. **Prepare.** The clone is brought to the remote head (H0). Nothing to do — current with its base and no reviewer waiting on me — ends there.
 3. **Only a clean merge of the base?** It is committed and pushed, with neither agent nor suite: a clean merge changes nothing of mine.
-4. **Otherwise, a baseline first.** The prepare command runs if a trigger file changed since the last time, then the full suite runs on H0, so failures that were already there are told apart from new ones. A suite that already fails with no JUnit report cannot tell them apart, so the run is unable.
+4. **Otherwise, a baseline first.** The prepare command runs if a trigger file changed since the last time, then the full suite runs on H0, so failures that were already there are told apart from new ones. A suite that already fails with no JUnit report cannot tell them apart, so the run is unable, with a reason that says the report is missing and where to set it.
 5. **Conflict pass**, when the base does not merge cleanly: the app merges and leaves the markers, the agent resolves them, and the app refuses the result while any marker is left, then commits the merge.
 6. **Threads pass**: the reviewers' threads still waiting on me — not resolved, last word not mine — go to the agent, which answers each one *fixed*, *disagree* or *question*, with the reply, and groups its changes into commits. The app makes those commits; groups that do not add up to exactly the changed files become one commit.
 7. **The full suite again.** A new failure goes back to the agent in the same session, twice at most; still failing, nothing is pushed.

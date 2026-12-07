@@ -4,6 +4,7 @@ import { Alert, App as AntApp, Button, Collapse, Empty, Flex, Input, List, Popco
 import { CheckOutlined, CloseOutlined, SendOutlined } from "@ant-design/icons";
 
 import { api, type AuthorReply, type AuthorView, type SuiteRecord } from "./api.ts";
+import { runFailure } from "./failures.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const STATUS: Record<string, { label: MessageKey; color: string }> = {
@@ -34,7 +35,7 @@ function suiteText(suite: SuiteRecord, t: Translate): string {
 }
 
 export function AuthorPanel({ view, onChanged }: { view: AuthorView; onChanged: () => void }): ReactElement {
-  const { t } = useTranslate();
+  const { t, locale } = useTranslate();
   const { message } = AntApp.useApp();
   const [edits, setEdits] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
@@ -54,6 +55,7 @@ export function AuthorPanel({ view, onChanged }: { view: AuthorView; onChanged: 
   }
 
   const status = STATUS[run.status] ?? STATUS["queued"]!;
+  const finished = run.status === "done" || run.status === "needs_you";
   const deciding = run.appliedAt === null && (run.status === "needs_you" || (run.status === "done" && run.rehearsal && run.resultHead !== run.startHead));
   const drafts = view.replies.filter((reply) => reply.status === "draft");
   const pending = drafts.filter((reply) => reply.choice === "pending").length;
@@ -87,8 +89,8 @@ export function AuthorPanel({ view, onChanged }: { view: AuthorView; onChanged: 
         <Tag color={status.color}>{t(status.label)}</Tag>
         {run.rehearsal ? <Tag color="purple">{t("agentRehearsal")}</Tag> : null}
         {run.appliedAt !== null ? <Tag color="green">{t("authorApplied")}</Tag> : null}
-        {run.work?.mergedBase ? <Tag>{t("authorWorkMerged")}</Tag> : null}
-        {run.work?.conflict ? <Tag color="orange">{t("authorWorkConflict")}</Tag> : null}
+        {run.work?.mergedBase ? <Tag>{t(finished ? "authorWorkMerged" : "authorWorkBehind")}</Tag> : null}
+        {run.work?.conflict ? <Tag color="orange">{t(finished ? "authorWorkConflict" : "authorWorkConflicted")}</Tag> : null}
         {run.work !== null && run.work.threads > 0 ? <Tag>{t("authorWorkThreads", { n: run.work.threads })}</Tag> : null}
         {run.costUsd === null ? null : (
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -97,7 +99,7 @@ export function AuthorPanel({ view, onChanged }: { view: AuthorView; onChanged: 
         )}
       </Flex>
 
-      {run.error === null ? null : <Alert type={run.status === "failed" ? "error" : "warning"} showIcon message={run.error} />}
+      {run.error === null ? null : <Alert type={run.status === "failed" ? "error" : "warning"} showIcon message={runFailure(run, locale)} />}
       {run.summary === null || run.summary === "" ? null : <Typography.Paragraph style={{ whiteSpace: "pre-wrap", margin: 0 }}>{run.summary}</Typography.Paragraph>}
 
       {run.baseline === null && run.final === null ? null : (

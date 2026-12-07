@@ -3,7 +3,8 @@ import { Badge, Button, Empty, Flex, List, Popover, Typography } from "antd";
 import { BellOutlined } from "@ant-design/icons";
 
 import type { NotificationItem } from "./api.ts";
-import { useTranslate, type Translate } from "./i18n.ts";
+import { useTranslate, type Locale, type Translate } from "./i18n.ts";
+import { unableReason } from "./failures.ts";
 
 export function notificationTitle(item: NotificationItem, t: Translate): string {
   switch (item.kind) {
@@ -22,12 +23,13 @@ export function notificationTitle(item: NotificationItem, t: Translate): string 
   }
 }
 
-export function notificationBody(item: NotificationItem, t: Translate): string {
+export function notificationBody(item: NotificationItem, t: Translate, locale: Locale): string {
   if (item.kind === "queue_done") {
     return t("notifQueueDoneDetail", { total: item.detail["total"] ?? 0, needsYou: item.detail["needsYou"] ?? 0 });
   }
-  if (item.kind === "author_unable" && typeof item.detail["reason"] === "string" && item.detail["reason"] !== "") {
-    return `${item.label ?? ""} — ${item.detail["reason"]}`;
+  if (item.kind === "author_unable") {
+    const reason = unableReason(item.detail, locale);
+    if (reason !== "") return `${item.label ?? ""} — ${reason}`;
   }
   return item.label ?? "";
 }
@@ -45,7 +47,7 @@ export function NotificationBell({
   onReadAll: () => void;
   onClear: () => void;
 }): ReactElement {
-  const { t } = useTranslate();
+  const { t, locale } = useTranslate();
 
   const content = (
     <Flex vertical gap={8} style={{ width: 380, maxWidth: "80vw" }}>
@@ -74,7 +76,7 @@ export function NotificationBell({
                   {notificationTitle(item, t)}
                 </Typography.Text>
                 <Typography.Text type="secondary" ellipsis style={{ fontSize: 12 }}>
-                  {notificationBody(item, t)}
+                  {notificationBody(item, t, locale)}
                 </Typography.Text>
                 <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                   {new Date(item.createdAt).toLocaleString()}
