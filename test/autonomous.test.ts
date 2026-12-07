@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { openDatabase, type Database } from "../src/db/database.ts";
 import { createConnection, createRepository, listQueue, setRepositoryActive, setRepositoryAutonomous } from "../src/db/store.ts";
 import { createRun, updateRun } from "../src/agent/runs.ts";
+import { authorStore, createAuthorRun, updateAuthorRun } from "../src/author/runs.ts";
 import type { QueueSnapshot } from "../src/agent/runQueue.ts";
 import { Autonomous, autonomousRepositories, autonomousStatus, readAutonomous, writeAutonomous } from "../src/service/autonomous.ts";
 import { Poller } from "../src/service/poller.ts";
@@ -267,5 +268,121 @@ describe("Poller in autonomous mode", () => {
     await poller.checkAutonomous();
 
     expect(calls).toBe(0);
+  });
+});
+
+describe("autonomous mode for my pull requests", () => {
+  let db: Database;
+  let ids: { first: number; second: number };
+  let reviewer: FakeQueue;
+  let author: FakeQueue;
+  let autonomous: Autonomous;
+
+  const mine = (number: number, head = "aaaa1111", createdAt = NOW): void => addPullRequest(db, ids.first, number, { authorRef: "account:me", head, createdAt });
+  const check = (number: number, conflict: "clean" | "conflict", behind: number): void => {
+    db.prepare(
+      `INSERT INTO merge_check (repository_id, number, conflict, commits_behind, checked_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (repository_id, number) DO UPDATE SET conflict = excluded.conflict, commits_behind = excluded.commits_behind`,
+    ).run(ids.first, number, conflict, behind, NOW);
+  };
+  const changesRequested = (number: number, at: string): void => {
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, ?, 'account:reviewer', 'Reviewer', 'changes_requested', ?)
+       ON CONFLICT DO UPDATE SET updated_at = excluded.updated_at`,
+    ).run(ids.first, number, at);
+  };
+  const ranOn = (number: number, status: "unable" | "failed" | "done" | "cancelled"): number => {
+    const runId = authorStore(db).create(ids.first, number, false);
+    updateAuthorRun(db, runId, { status });
+    return runId;
+  };
+
+  beforeEach(() => {
+    db = openDatabase(":memory:");
+    ids = seed(db);
+    reviewer = new FakeQueue();
+    author = new FakeQueue();
+    autonomous = new Autonomous(db, reviewer, () => true, { queue: author, rehearsal: () => false });
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+  });
+
+  it("sends my pull requests with changes requested, a conflict or behind a clean base to the author agent, oldest first", () => {
+    mine(1, "aaaa1111", "2026-12-02T10:00:00.000Z");
+    changesRequested(1, NOW);
+    mine(2, "bbbb2222", "2026-12-01T10:00:00.000Z");
+    check(2, "conflict", 3);
+    mine(3);
+    check(3, "clean", 4);
+    mine(4);
+    check(4, "clean", 0);
+    addPullRequest(db, ids.second, 5, { authorRef: "account:me" });
+
+    expect(autonomous.enqueue()).toBe(3);
+    expect(author.enqueued).toEqual([
+      { repositoryId: ids.first, number: 2, rehearsal: false },
+      { repositoryId: ids.first, number: 1, rehearsal: false },
+      { repositoryId: ids.first, number: 3, rehearsal: false },
+    ]);
+    expect(reviewer.enqueued).toEqual([]);
+  });
+
+  it("does not sync with the base when the repository switched syncing off", () => {
+    setPolicy(db, "base_sync", ids.first, "off", NOW);
+    mine(1);
+    check(1, "clean", 4);
+
+    expect(autonomous.enqueue()).toBe(0);
+  });
+
+  it("skips a run that could not finish until something changes in the pull request", () => {
+    mine(1);
+    check(1, "conflict", 2);
+    ranOn(1, "unable");
+    autonomous = new Autonomous(db, reviewer, () => true, { queue: author, rehearsal: () => false });
+
+    expect(autonomous.enqueue()).toBe(0);
+
+    db.prepare("UPDATE pull_request SET head = 'cccc3333' WHERE repository_id = ? AND number = 1").run(ids.first);
+    expect(autonomous.enqueue()).toBe(1);
+  });
+
+  it("goes back to a pull request when a reviewer asks for something new", () => {
+    mine(1);
+    changesRequested(1, "2026-12-03T10:00:00.000Z");
+    ranOn(1, "done");
+
+    expect(autonomous.enqueue()).toBe(0);
+
+    changesRequested(1, "2026-12-03T13:00:00.000Z");
+    expect(autonomous.enqueue()).toBe(1);
+  });
+
+  it("tries again what the app stopped by closing", () => {
+    mine(1);
+    check(1, "conflict", 1);
+    ranOn(1, "cancelled");
+
+    expect(autonomous.enqueue()).toBe(1);
+  });
+
+  it("treats a run from before work keys by its head", () => {
+    mine(1, "aaaa1111");
+    check(1, "conflict", 1);
+    const runId = createAuthorRun(db, ids.first, 1, false, NOW);
+    updateAuthorRun(db, runId, { status: "unable", startHead: "aaaa1111" });
+
+    expect(autonomous.enqueue()).toBe(0);
+
+    db.prepare("UPDATE pull_request SET head = 'bbbb2222' WHERE repository_id = ? AND number = 1").run(ids.first);
+    expect(autonomous.enqueue()).toBe(1);
+  });
+
+  it("leaves a pull request alone while the author agent holds it", () => {
+    mine(1);
+    check(1, "conflict", 1);
+    author.state = { running: { runId: 9, repositoryId: ids.first, number: 1 }, queued: [], paused: [] };
+
+    expect(autonomous.enqueue()).toBe(0);
   });
 });

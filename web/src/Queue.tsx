@@ -62,7 +62,9 @@ const TABS: { key: string; label: MessageKey; color: string }[] = [
 const AUTHOR_WORK = new Set(["my_pull_request_changes_requested", "my_pull_request_conflict"]);
 
 export function authorHasWork(item: QueueItem): boolean {
-  return item.classification.state === "mine" && !item.draft && AUTHOR_WORK.has(item.classification.rule);
+  if (item.classification.state !== "mine" || item.draft || item.fork) return false;
+  const behind = item.conflict === "clean" && (item.commitsBehind ?? 0) > 0 && item.policies.baseSync !== "off";
+  return AUTHOR_WORK.has(item.classification.rule) || behind;
 }
 
 export function reviewable(item: QueueItem): boolean {

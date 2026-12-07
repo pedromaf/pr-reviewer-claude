@@ -492,4 +492,10 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE author_run ADD COLUMN failure TEXT;
     `,
   },
+  {
+    name: "0023-author-work-key",
+    sql: `
+      ALTER TABLE author_run ADD COLUMN work_key TEXT;
+    `,
+  },
 ];

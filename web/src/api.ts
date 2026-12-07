@@ -62,6 +62,7 @@ export type QueueItem = {
   url: string;
   head: string;
   draft: boolean;
+  fork: boolean;
   sourceBranch: string;
   targetBranch: string;
   createdAt: string;

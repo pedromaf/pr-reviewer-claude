@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { AgentQueue } from "../src/agent/queue.ts";
 import { createRun, getRun, updateRun } from "../src/agent/runs.ts";
+import { createAuthorRun, getAuthorRun, NOTHING_TO_DO, updateAuthorRun } from "../src/author/runs.ts";
 import { openDatabase, type Database } from "../src/db/database.ts";
 import { createConnection, createRepository, setSetting } from "../src/db/store.ts";
 import { setPolicy } from "../src/rules/store.ts";
@@ -65,6 +66,19 @@ describe("Notifications", () => {
 
     expect(notifications.list().map((item) => [item.kind, item.number, item.detail["reason"]])).toEqual([["to_review", 7, "new"]]);
     expect(toasts.map((toast) => toast.title)).toEqual(["Novo PR para revisar"]);
+  });
+
+  it("stays quiet when the author agent found nothing to do, and speaks when it did something", () => {
+    const { db, notifications, repositoryId } = context;
+    const idle = createAuthorRun(db, repositoryId, 7, false, NOW);
+    updateAuthorRun(db, idle, { status: "done", reason: NOTHING_TO_DO });
+    notifications.fromAuthorRun(getAuthorRun(db, idle)!);
+    expect(notifications.list()).toEqual([]);
+
+    const worked = createAuthorRun(db, repositoryId, 8, false, NOW);
+    updateAuthorRun(db, worked, { status: "done" });
+    notifications.fromAuthorRun(getAuthorRun(db, worked)!);
+    expect(notifications.list().map((item) => [item.kind, item.number])).toEqual([["author_done", 8]]);
   });
 
   it("says in the interface language why the author agent could not work", () => {

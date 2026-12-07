@@ -46,6 +46,7 @@ import {
   discardOtherAuthorRuns,
   getAuthorRun,
   markReply,
+  NOTHING_TO_DO,
   runReplies,
   saveReplies,
   updateAuthorRun,
@@ -190,7 +191,7 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     const threads = openThreads(detail.comments, connection.identityRef);
     if (behind === 0 && threads.length === 0) {
       note("decide", "nothing_to_do");
-      updateAuthorRun(db, runId, { status: "done", summary: "Up to date with its base and no open threads.", resultHead: start, costUsd: cost, finishedAt: now() });
+      updateAuthorRun(db, runId, { status: "done", summary: "Up to date with its base and no open threads.", reason: NOTHING_TO_DO, resultHead: start, costUsd: cost, finishedAt: now() });
       return;
     }
 
