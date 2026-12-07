@@ -302,7 +302,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       });
       return c.json({ ok: true });
     } catch (error) {
-      if (error instanceof PublishError) return c.json({ error: error.message }, error.status);
+      if (error instanceof PublishError) return c.json({ error: error.message, failure: error.failure }, error.status);
       throw error;
     }
   });

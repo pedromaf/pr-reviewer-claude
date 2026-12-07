@@ -12,6 +12,7 @@ import {
 } from "@ant-design/icons";
 
 import { api, type AgentComment, type AgentQueueSnapshot, type AgentRun, type PullRequestAgent, type QueueEntry } from "./api.ts";
+import { runFailure } from "./failures.ts";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { Snippet } from "./Snippet.tsx";
 
@@ -177,7 +178,7 @@ export function AgentPanel({
   reviewText: boolean;
   onChanged: () => void;
 }): ReactElement {
-  const { t } = useTranslate();
+  const { t, locale } = useTranslate();
   const { message } = AntApp.useApp();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -256,7 +257,7 @@ export function AgentPanel({
       )}
 
       {run.error === null ? null : (
-        <Alert type={run.status === "skipped" ? "info" : "error"} showIcon message={run.error} />
+        <Alert type={run.status === "skipped" ? "info" : "error"} showIcon message={runFailure(run, locale)} />
       )}
       {reviewText && (deciding || applying) ? (
         <Flex vertical gap={2}>

@@ -67,6 +67,23 @@ describe("Notifications", () => {
     expect(toasts.map((toast) => toast.title)).toEqual(["Novo PR para revisar"]);
   });
 
+  it("says in the interface language why the author agent could not work", () => {
+    const row = {
+      id: 1,
+      kind: "author_unable" as const,
+      repositoryId: 1,
+      number: 5,
+      label: "app #5 — My change",
+      detail: { reason: "english text", code: "baseline_failing_without_junit", params: "{}" },
+      createdAt: NOW,
+      readAt: null,
+    };
+
+    expect(toastFor(row, "pt-BR", "http://x").body).toMatch(/^app #5 — My change — A suíte de testes já falha neste PR antes de qualquer mudança do agente/);
+    expect(toastFor(row, "en", "http://x").body).toMatch(/— The test suite already fails on this pull request/);
+    expect(toastFor({ ...row, detail: { reason: "an old reason" } }, "pt-BR", "http://x").body).toBe("app #5 — My change — an old reason");
+  });
+
   it("does not repeat what is still unread, and announces again once read", () => {
     const { notifications, repositoryId } = context;
     notifications.fromSync([outcome(repositoryId, [], [7])]);

@@ -485,4 +485,11 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE pr_reviewer ADD COLUMN requested INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    name: "0022-run-failure",
+    sql: `
+      ALTER TABLE agent_run ADD COLUMN failure TEXT;
+      ALTER TABLE author_run ADD COLUMN failure TEXT;
+    `,
+  },
 ];

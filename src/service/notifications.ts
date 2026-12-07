@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import type { RunRow } from "../agent/runs.ts";
 import type { AuthorRun } from "../author/runs.ts";
 import type { Database } from "../db/database.ts";
+import { unableReason } from "../shared/failures.ts";
 import { getSetting, listQueue } from "../db/store.ts";
 import type { Notifier, Toast } from "./notifier.ts";
 import type { RefreshOutcome } from "./refresh.ts";
@@ -113,7 +114,13 @@ export class Notifications {
       repositoryId: run.repositoryId,
       number: run.number,
       label: item === undefined ? `#${run.number}` : `${item.repository} #${item.number} — ${item.title}`,
-      detail: kind === "author_unable" ? { reason: (run.error ?? "").slice(0, 300) } : { rehearsal: run.rehearsal ? 1 : 0 },
+      detail:
+        kind === "author_unable"
+          ? {
+              reason: (run.error ?? "").slice(0, 300),
+              ...(run.failure === null ? {} : { code: run.failure.code, params: JSON.stringify(run.failure.params) }),
+            }
+          : { rehearsal: run.rehearsal ? 1 : 0 },
     });
   }
 
@@ -187,12 +194,14 @@ export function toastFor(row: NotificationRow, locale: "pt-BR" | "en", baseUrl: 
       };
     case "author_needs_you":
       return { title: pt ? "Meu PR: o agente autor precisa de você" : "My pull request: the author agent needs you", body: row.label ?? "", url: target };
-    case "author_unable":
+    case "author_unable": {
+      const reason = unableReason(row.detail, locale);
       return {
         title: pt ? "Meu PR: o agente autor não conseguiu" : "My pull request: the author agent could not do it",
-        body: `${row.label ?? ""}${row.detail["reason"] ? ` — ${String(row.detail["reason"])}` : ""}`,
+        body: `${row.label ?? ""}${reason === "" ? "" : ` — ${reason}`}`,
         url: target,
       };
+    }
     case "author_done":
       return {
         title: row.detail["rehearsal"] === 1 ? (pt ? "Meu PR: ensaio pronto" : "My pull request: rehearsal ready") : pt ? "Meu PR: atualizado pelo agente autor" : "My pull request: updated by the author agent",

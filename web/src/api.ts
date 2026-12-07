@@ -1,3 +1,6 @@
+import { failureText } from "../../src/shared/failures.ts";
+import { storedLocale } from "./i18n.ts";
+
 export type QueueState =
   | "mine"
   | "stacked"
@@ -352,6 +355,7 @@ export type AgentRun = {
   summary: string | null;
   reason: string | null;
   error: string | null;
+  failure: { code: string; params: Record<string, string | number> } | null;
   model: string | null;
   costUsd: number | null;
   createdAt: string;
@@ -426,6 +430,7 @@ export type AuthorRun = {
   summary: string | null;
   reason: string | null;
   error: string | null;
+  failure: { code: string; params: Record<string, string | number> } | null;
   model: string | null;
   costUsd: number | null;
   pausedAt: string | null;
@@ -492,8 +497,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body: unknown = text === "" ? {} : JSON.parse(text);
 
   if (!response.ok) {
-    const { error, gone } = body as { error?: string; gone?: "merged" | "closed" | null };
-    const message = error ?? `Request failed with ${response.status}`;
+    const { error, gone, failure } = body as { error?: string; gone?: "merged" | "closed" | null; failure?: { code: string; params: Record<string, string | number> } };
+    const message = (failure === undefined ? null : failureText(failure, storedLocale())) ?? error ?? `Request failed with ${response.status}`;
     if (gone !== undefined) throw new PullRequestGone(gone, message);
     throw new Error(message);
   }

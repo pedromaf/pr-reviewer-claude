@@ -1,5 +1,6 @@
 import type { Database } from "../db/database.ts";
 import type { RunStore } from "../agent/runQueue.ts";
+import type { Failure } from "../shared/failures.ts";
 
 export type AuthorStatus = "queued" | "running" | "needs_you" | "done" | "unable" | "stale" | "failed" | "cancelled";
 
@@ -27,6 +28,7 @@ export type AuthorRun = {
   summary: string | null;
   reason: string | null;
   error: string | null;
+  failure: Failure | null;
   model: string | null;
   costUsd: number | null;
   sessions: Record<string, string>;
@@ -85,6 +87,7 @@ function toRun(raw: Raw): AuthorRun {
     summary: (raw["summary"] as string | null) ?? null,
     reason: (raw["reason"] as string | null) ?? null,
     error: (raw["error"] as string | null) ?? null,
+    failure: json<Failure | null>(raw["failure"], null),
     model: (raw["model"] as string | null) ?? null,
     costUsd: (raw["cost_usd"] as number | null) ?? null,
     sessions: json<Record<string, string>>(raw["sessions"], {}),
@@ -132,7 +135,9 @@ export function pausedAuthorRuns(db: Database): AuthorRun[] {
 }
 
 export function cancelUnfinishedAuthorRuns(db: Database, now: string): void {
-  db.prepare("UPDATE author_run SET status = 'cancelled', finished_at = ? WHERE status IN ('queued', 'running') AND paused_at IS NULL").run(now);
+  db.prepare(
+    "UPDATE author_run SET status = 'cancelled', finished_at = ?, error = 'the app stopped', failure = '{\"code\":\"app_stopped\",\"params\":{}}' WHERE status IN ('queued', 'running') AND paused_at IS NULL",
+  ).run(now);
 }
 
 const COLUMNS: Record<string, string> = {
@@ -147,6 +152,7 @@ const COLUMNS: Record<string, string> = {
   summary: "summary",
   reason: "reason",
   error: "error",
+  failure: "failure",
   model: "model",
   costUsd: "cost_usd",
   sessions: "sessions",
@@ -157,7 +163,7 @@ const COLUMNS: Record<string, string> = {
   appliedAt: "applied_at",
 };
 
-const JSON_FIELDS = new Set(["work", "baseline", "final", "commits", "sessions", "outputs"]);
+const JSON_FIELDS = new Set(["work", "baseline", "final", "commits", "sessions", "outputs", "failure"]);
 
 export function updateAuthorRun(db: Database, id: number, changes: Partial<Omit<AuthorRun, "id" | "repositoryId" | "number" | "rehearsal" | "createdAt">>): void {
   const entries = Object.entries(changes).filter(([key]) => key in COLUMNS);

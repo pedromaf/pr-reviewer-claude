@@ -1,4 +1,5 @@
 import type { Database } from "../db/database.ts";
+import type { Failure } from "../shared/failures.ts";
 import type { Decision, JudgedComment, Mode, ThreadVerdict } from "./review.ts";
 
 export type RunStatus = "queued" | "running" | "done" | "needs_you" | "skipped" | "stale" | "failed" | "cancelled";
@@ -17,6 +18,7 @@ export type RunRow = {
   summary: string | null;
   reason: string | null;
   error: string | null;
+  failure: Failure | null;
   model: string | null;
   costUsd: number | null;
   createdAt: string;
@@ -50,6 +52,7 @@ type RawRun = {
   summary: string | null;
   reason: string | null;
   error: string | null;
+  failure: string | null;
   model: string | null;
   cost_usd: number | null;
   created_at: string;
@@ -101,7 +104,7 @@ export function updateRun(
       | "agentReply"
       | "appliedAt"
       | "pausedAt"
-    > & { threads: ThreadVerdict[]; sessions: Record<string, string>; outputs: Record<string, unknown> }
+    > & { threads: ThreadVerdict[]; sessions: Record<string, string>; outputs: Record<string, unknown>; failure: Failure | null }
   >,
 ): void {
   const columns: Record<string, string> = {
@@ -111,6 +114,7 @@ export function updateRun(
     summary: "summary",
     reason: "reason",
     error: "error",
+    failure: "failure",
     model: "model",
     costUsd: "cost_usd",
     startedAt: "started_at",
@@ -127,7 +131,7 @@ export function updateRun(
   if (entries.length === 0) return;
   db.prepare(`UPDATE agent_run SET ${entries.map(([key]) => `${columns[key]} = ?`).join(", ")} WHERE id = ?`).run(
     ...entries.map(([key, value]) =>
-      value === undefined ? null : ["threads", "sessions", "outputs"].includes(key) ? JSON.stringify(value) : (value as string | number | null),
+      value === undefined ? null : ["threads", "sessions", "outputs", "failure"].includes(key) ? (value === null ? null : JSON.stringify(value)) : (value as string | number | null),
     ),
     id,
   );
@@ -235,7 +239,7 @@ export function runComments(db: Database, runId: number): RunComment[] {
 export function cancelUnfinished(db: Database, now: string): number {
   const result = db
     .prepare(
-      "UPDATE agent_run SET status = 'cancelled', finished_at = ?, error = 'the app stopped' WHERE status IN ('queued', 'running') AND paused_at IS NULL",
+      "UPDATE agent_run SET status = 'cancelled', finished_at = ?, error = 'the app stopped', failure = '{\"code\":\"app_stopped\",\"params\":{}}' WHERE status IN ('queued', 'running') AND paused_at IS NULL",
     )
     .run(now);
   return Number(result.changes);
@@ -254,6 +258,7 @@ function toRun(row: RawRun): RunRow {
     summary: row.summary,
     reason: row.reason,
     error: row.error,
+    failure: readFailure(row.failure),
     model: row.model,
     costUsd: row.cost_usd,
     createdAt: row.created_at,
@@ -268,6 +273,15 @@ function toRun(row: RawRun): RunRow {
     sessions: readObject(row.sessions) as Record<string, string>,
     outputs: readObject(row.outputs),
   };
+}
+
+function readFailure(raw: string | null): Failure | null {
+  if (raw === null) return null;
+  try {
+    return JSON.parse(raw) as Failure;
+  } catch {
+    return null;
+  }
 }
 
 function readObject(raw: string | null): Record<string, unknown> {

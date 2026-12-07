@@ -249,7 +249,7 @@ describe("authorCycle", { timeout: 30_000 }, () => {
 
     await cycle(db, runId, dependencies);
 
-    expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", error: "conflict markers remain in app.ts" });
+    expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", failure: { code: "markers_remain", params: { files: "app.ts" } } });
     expect(await head("feature")).toBe(before);
   });
 
@@ -286,7 +286,7 @@ describe("authorCycle", { timeout: 30_000 }, () => {
 
     await cycle(db, runId, dependencies);
 
-    expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", error: "the suite still fails after 2 attempts: a › b" });
+    expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", failure: { code: "suite_still_fails", params: { rounds: 2, tests: "a › b" } } });
     expect(await head("feature")).toBe(before);
   });
 
@@ -351,15 +351,32 @@ describe("authorCycle", { timeout: 30_000 }, () => {
     await commit("main.ts", "x\n", "base moved");
     const missing = await setup({ environment: false });
     await cycle(missing.db, missing.runId, missing.dependencies);
-    expect(getAuthorRun(missing.db, missing.runId)).toMatchObject({ status: "unable", error: "this repository has no author agent environment (Rules → Author agent environment)" });
+    expect(getAuthorRun(missing.db, missing.runId)).toMatchObject({ status: "unable", failure: { code: "no_environment" } });
 
     const anonymous = await setup({ identity: false });
     await cycle(anonymous.db, anonymous.runId, anonymous.dependencies);
-    expect(getAuthorRun(anonymous.db, anonymous.runId)).toMatchObject({ status: "unable", error: expect.stringMatching(/commit identity of this repository/) });
+    expect(getAuthorRun(anonymous.db, anonymous.runId)).toMatchObject({ status: "unable", failure: { code: "no_commit_identity" } });
 
     const noDocker = await setup({ dockerProblem: "Docker is not responding: pipe not found" });
     await cycle(noDocker.db, noDocker.runId, noDocker.dependencies);
-    expect(getAuthorRun(noDocker.db, noDocker.runId)).toMatchObject({ status: "unable", error: "Docker is not responding: pipe not found" });
+    expect(getAuthorRun(noDocker.db, noDocker.runId)).toMatchObject({
+      status: "unable",
+      failure: { code: "docker_unavailable", params: { detail: "Docker is not responding: pipe not found" } },
+    });
+  });
+
+  it("turns the pull request down, saying why, when the suite already fails and there is no JUnit report to tell old failures from new ones", async () => {
+    const before = await head("feature");
+    const { db, runId, dependencies, passes } = await setup({
+      comments: [thread("41", "Make it 2.")],
+      suites: [{ code: 1, timedOut: false, stopped: false, output: "2 failed", junit: null }],
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", failure: { code: "baseline_failing_without_junit", params: {} } });
+    expect(passes).toEqual([]);
+    expect(await head("feature")).toBe(before);
   });
 
   it("splits the commits as the agent grouped them, or makes one when the groups do not add up", async () => {
