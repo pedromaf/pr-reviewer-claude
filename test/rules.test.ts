@@ -58,6 +58,12 @@ describe("rules in the database", () => {
     otherRepositoryId = createRepository(db, { connectionId, name: "api" }, NOW);
   });
 
+  it("starts a new repository reviewing only what I was asked to review", () => {
+    pullRequest(repositoryId, "qa");
+
+    expect(listQueue(db).map((item) => item.classification.state)).toEqual(["not_requested"]);
+  });
+
   function pullRequest(repository: number, targetBranch: string): void {
     db.prepare(
       `INSERT INTO pull_request (repository_id, number, title, author_ref, author_name, source_branch,
@@ -99,6 +105,8 @@ describe("rules in the database", () => {
   });
 
   it("accepts a pull request to any branch until a target branch is set", () => {
+    setPolicy(db, "only_when_requested", repositoryId, false, NOW);
+    setPolicy(db, "only_when_requested", otherRepositoryId, false, NOW);
     pullRequest(repositoryId, "qa");
     pullRequest(otherRepositoryId, "qa");
     expect(listQueue(db).map((item) => item.classification.state)).toEqual(["awaiting_review", "awaiting_review"]);

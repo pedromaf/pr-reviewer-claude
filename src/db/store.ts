@@ -2,7 +2,7 @@ import type { Database } from "./database.ts";
 import type { ConflictState } from "../git/mergeCheck.ts";
 import type { ProviderKind, Verdict } from "../providers/types.ts";
 import { sameCommit } from "../git/commit.ts";
-import { classify, type Classification, type ReviewerState } from "../queue/classify.ts";
+import { REVIEWABLE_STATES, classify, type Classification, type ReviewerState } from "../queue/classify.ts";
 import { countApprovals, gatesFor, type ActionName, type Gate } from "../queue/gates.ts";
 import { policiesFor, type Policies } from "../rules/catalog.ts";
 import { ensurePolicies, listPolicySettings } from "../rules/store.ts";
@@ -342,7 +342,7 @@ export function listQueue(db: Database): QueueItem[] {
       approvals,
       policies,
       classification,
-      needsYou: classification.state === "awaiting_review" && awaitsMe(row.agent_run, row.head),
+      needsYou: REVIEWABLE_STATES.includes(classification.state) && awaitsMe(row.agent_run, row.head),
       actions: gatesFor({
         state: classification.state,
         draft: row.draft === 1,

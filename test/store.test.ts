@@ -18,6 +18,7 @@ import {
   setRepositoryActive,
 } from "../src/db/store.ts";
 import { setPolicy } from "../src/rules/store.ts";
+import { createRun, updateRun } from "../src/agent/runs.ts";
 import { writeEvent } from "../src/service/records.ts";
 
 const NOW = "2026-11-26T12:00:00.000Z";
@@ -38,6 +39,7 @@ function seed(db: Database): { connectionId: number; repositoryId: number } {
     NOW,
   );
   const repositoryId = createRepository(db, { connectionId, name: "app" }, NOW);
+  setPolicy(db, "only_when_requested", repositoryId, false, NOW);
   return { connectionId, repositoryId };
 }
 
@@ -210,6 +212,15 @@ describe("listQueue", () => {
 
     setPolicy(db, "only_when_requested", repositoryId, true, NOW);
     expect(states()).toEqual(["not_requested", "awaiting_review"]);
+  });
+
+  it("says a review the agent left for me needs me, also on a pull request I was not asked to review", () => {
+    addPullRequest(db, repositoryId, { number: 1 });
+    setPolicy(db, "only_when_requested", repositoryId, true, NOW);
+    const runId = createRun(db, repositoryId, 1, "review", false, NOW);
+    updateRun(db, runId, { status: "needs_you", head: "aaaa1111" });
+
+    expect(listQueue(db)[0]).toMatchObject({ classification: { state: "not_requested" }, needsYou: true });
   });
 
   it("uses the merge check when one has been recorded", () => {

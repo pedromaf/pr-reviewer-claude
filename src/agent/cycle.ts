@@ -4,6 +4,7 @@ import type { Database } from "../db/database.ts";
 import { getConnectionToken, listConnections, listQueue, type QueueItem } from "../db/store.ts";
 import { sameCommit } from "../git/commit.ts";
 import { ProviderError, type Provider } from "../providers/types.ts";
+import { REVIEWABLE_STATES } from "../queue/classify.ts";
 import { countApprovals } from "../queue/gates.ts";
 import { recordMerged, recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
 import { recordUsage, recordWindows } from "../service/usage.ts";
@@ -102,7 +103,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
   try {
     const item = listQueue(db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
     if (item === undefined) throw new Stop("skipped", "the pull request is no longer open");
-    if (item.classification.state !== "awaiting_review") {
+    if (!REVIEWABLE_STATES.includes(item.classification.state)) {
       throw new Stop("skipped", `the pull request is not waiting for review (${item.classification.rule})`);
     }
 

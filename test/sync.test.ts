@@ -208,6 +208,16 @@ describe("syncRepository", () => {
     ]);
   });
 
+  it("reports a pull request I was just asked to review, once, and not on its first sight", async () => {
+    const me = { user: { ref: "me", name: "Me" }, verdict: null, updatedAt: null, requested: true as const };
+    provider.open = [pullRequest({ number: 1 }), pullRequest({ number: 2, reviewers: [me] })];
+    expect((await syncRepository(db, provider, REPO, "t1")).requested).toEqual([]);
+
+    provider.open = [pullRequest({ number: 1, reviewers: [me] }), pullRequest({ number: 2, reviewers: [me] })];
+    expect((await syncRepository(db, provider, REPO, "t2")).requested).toEqual([1]);
+    expect((await syncRepository(db, provider, REPO, "t3")).requested).toEqual([]);
+  });
+
   it("asks the provider what became of a pull request that left the open set", async () => {
     provider.open = [pullRequest({ number: 1 })];
     await syncRepository(db, provider, REPO, "t1");
