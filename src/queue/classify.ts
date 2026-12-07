@@ -11,6 +11,7 @@ export type QueueState =
   | "awaiting_author"
   | "ready_to_merge"
   | "other_reviewer"
+  | "not_requested"
   | "awaiting_review";
 
 export type WaitingOn = "me" | "author" | "other_reviewer" | "base_pull_request";
@@ -27,6 +28,7 @@ export type ReviewerState = {
   name: string | null;
   verdict: Verdict | null;
   participatedAt: string | null;
+  requested?: true;
 };
 
 export type ClassifyInput = {
@@ -43,7 +45,7 @@ export type ClassifyInput = {
   headCommittedAt: string | null;
   authoredAt: string | null;
   conflict: ConflictState | null;
-  policies: Pick<Policies, "targetBranch" | "maxReviewers" | "reviewCounts">;
+  policies: Pick<Policies, "targetBranch" | "onlyWhenRequested" | "maxReviewers" | "reviewCounts">;
 };
 
 export function classify(input: ClassifyInput): Classification {
@@ -77,6 +79,10 @@ export function classify(input: ClassifyInput): Classification {
 
   if (input.myVerdict === "approved") {
     return { state: "ready_to_merge", waitingOn: "me", rule: "approved_and_clean", detail: null };
+  }
+
+  if (input.policies.onlyWhenRequested && !requestedMe(input)) {
+    return { state: "not_requested", waitingOn: "other_reviewer", rule: "not_requested", detail: null };
   }
 
   const others = otherReviewers(input);
@@ -176,6 +182,10 @@ function mine(input: ClassifyInput): Classification {
   }
 
   return { state: "mine", waitingOn: "me", rule: "my_pull_request_no_reviewer", detail: null };
+}
+
+function requestedMe(input: ClassifyInput): boolean {
+  return input.reviewers.some((reviewer) => reviewer.userRef === input.identityRef && reviewer.requested === true);
 }
 
 function otherReviewers(input: ClassifyInput): ReviewerState[] {

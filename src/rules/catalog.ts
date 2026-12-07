@@ -12,6 +12,7 @@ export const BASE_SYNC: readonly BaseSync[] = ["off", "single", "batch"];
 
 export type Policies = {
   targetBranch: string | null;
+  onlyWhenRequested: boolean;
   maxReviewers: number;
   reviewCounts: ReviewCounts;
   minApprovals: number;
@@ -22,6 +23,7 @@ export type Policies = {
 
 export type PolicyKey =
   | "target_branch"
+  | "only_when_requested"
   | "max_reviewers"
   | "review_counts"
   | "min_approvals"
@@ -45,6 +47,7 @@ export const NO_REVIEWER_LIMIT = 0;
 
 export const POLICY_CATALOG: readonly PolicySpec[] = [
   { key: "target_branch", type: "filter", kind: "branch", initial: ANY_BRANCH },
+  { key: "only_when_requested", type: "filter", kind: "boolean", initial: false },
   { key: "max_reviewers", type: "filter", kind: "integer", min: NO_REVIEWER_LIMIT, max: 10, initial: 1 },
   { key: "review_counts", type: "filter", kind: "choice", choices: REVIEW_COUNTS, initial: "verdict_or_comment" },
   { key: "min_approvals", type: "gate", kind: "integer", min: 1, max: 10, initial: 1 },
@@ -83,6 +86,7 @@ export function policiesFor(settings: readonly PolicySetting[], repositoryId: nu
 
   return {
     targetBranch: target === ANY_BRANCH ? null : target,
+    onlyWhenRequested: value("only_when_requested") as boolean,
     maxReviewers: value("max_reviewers") as number,
     reviewCounts: value("review_counts") as ReviewCounts,
     minApprovals: value("min_approvals") as number,

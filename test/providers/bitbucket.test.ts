@@ -187,6 +187,33 @@ describe("listOpenPullRequests", () => {
     });
   });
 
+  it("tells who was added as a reviewer, including one who has not taken part yet", async () => {
+    const provider = providerWith({
+      [listUrl()]: {
+        body: {
+          values: [
+            {
+              ...onePullRequest,
+              participants: [
+                { user: { account_id: "u:2", display_name: "Reviewer" }, role: "REVIEWER", state: null, participated_on: null },
+                { user: { account_id: "u:3", display_name: "Other" }, role: "PARTICIPANT", state: null, participated_on: "2026-11-21T11:00:00+00:00" },
+              ],
+              reviewers: [{ account_id: "u:2", display_name: "Reviewer" }, { account_id: "u:4", display_name: "Added" }],
+            },
+          ],
+        },
+      },
+    });
+
+    const [pr] = await provider.listOpenPullRequests("app");
+
+    expect(pr!.reviewers).toEqual([
+      { user: { ref: "u:2", name: "Reviewer" }, verdict: null, updatedAt: null, requested: true },
+      { user: { ref: "u:3", name: "Other" }, verdict: null, updatedAt: "2026-11-21T11:00:00+00:00" },
+      { user: { ref: "u:4", name: "Added" }, verdict: null, updatedAt: null, requested: true },
+    ]);
+  });
+
   it("keeps a reviewer who has not decided, with a null verdict", async () => {
     const provider = providerWith({ [listUrl()]: { body: { values: [onePullRequest] } } });
 

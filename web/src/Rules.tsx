@@ -170,6 +170,14 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
             onChange={(next) => void save("target_branch", next)}
           />
         </RuleRow>
+        <RuleRow label={t("policyOnlyWhenRequested")} hint={t("policyOnlyWhenRequestedHint")}>
+          <Switch
+            checked={value("only_when_requested") === true}
+            checkedChildren={t("policyOn")}
+            unCheckedChildren={t("policyOff")}
+            onChange={(checked) => void save("only_when_requested", checked)}
+          />
+        </RuleRow>
         <RuleRow label={t("policyMaxReviewers")} hint={t("policyMaxReviewersHint")}>
           {count("max_reviewers")}
         </RuleRow>

@@ -185,10 +185,10 @@ describe("pull requests", () => {
       state: "open",
     });
     expect(first!.reviewers).toEqual([
-      { user: { ref: "2", name: "Ana" }, verdict: "approved", updatedAt: "2026-11-20T12:00:00Z" },
-      { user: { ref: "3", name: "bruno" }, verdict: null, updatedAt: "2026-11-20T13:00:00Z" },
+      { user: { ref: "2", name: "Ana" }, verdict: "approved", updatedAt: "2026-11-20T12:00:00Z", requested: true },
+      { user: { ref: "3", name: "bruno" }, verdict: null, updatedAt: "2026-11-20T13:00:00Z", requested: true },
       { user: { ref: "4", name: "carla" }, verdict: null, updatedAt: "2026-11-20T16:00:00Z" },
-      { user: { ref: "5", name: "waiting" }, verdict: null, updatedAt: null },
+      { user: { ref: "5", name: "waiting" }, verdict: null, updatedAt: null, requested: true },
     ]);
     expect(second).toMatchObject({ number: 43, draft: true, fork: true, reviewers: [] });
   });

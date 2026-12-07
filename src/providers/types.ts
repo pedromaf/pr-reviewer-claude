@@ -16,6 +16,7 @@ export type Reviewer = {
   user: Identity;
   verdict: Verdict | null;
   updatedAt: string | null;
+  requested?: true;
 };
 
 export type PullRequest = {
