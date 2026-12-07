@@ -379,9 +379,9 @@ export const dictionary = {
     autonomous: "Autonomous",
     autonomousColumn: "Allow autonomous mode",
     autonomousHint:
-      "While autonomous mode is on in the app bar, the repositories switched on here are fully refreshed on every update, and every pull request waiting for my review goes to the reviewer agent, oldest first. Rehearsal follows the agent settings.",
+      "While autonomous mode is on in the app bar, the repositories switched on here are fully refreshed on every update. Every pull request waiting for my review goes to the reviewer agent, oldest first; every pull request of mine with changes requested, a conflict or behind its base goes to the author agent. A run that could not finish is not tried again until something changes in the pull request; you are notified instead. Rehearsal follows the agent settings.",
     autonomousOnTip: "On: watching {n} repository(ies)",
-    autonomousOffTip: "Off: the agent only reviews what you start",
+    autonomousOffTip: "Off: the agents only work on what you start",
     autonomousIdle: "On, but no repository is chosen: switch them on in Settings, under Repositories",
     you: "You",
     approveComment: "Approve",
@@ -913,9 +913,9 @@ export const dictionary = {
     autonomous: "Automático",
     autonomousColumn: "Permitir modo automático",
     autonomousHint:
-      "Com o modo automático ligado na barra do topo, os repositórios ligados aqui são atualizados por completo a cada atualização, e todo PR aguardando a minha revisão vai para o agente revisor, do mais antigo para o mais novo. O Ensaio segue as configurações do agente.",
+      "Com o modo automático ligado na barra do topo, os repositórios ligados aqui são atualizados por completo a cada atualização. Todo PR aguardando a minha revisão vai para o agente revisor, do mais antigo para o mais novo; todo PR meu com mudanças pedidas, conflito ou atrás da base vai para o agente autor. Execução que não conseguiu terminar não é tentada de novo até algo mudar no PR; você recebe um aviso. O Ensaio segue as configurações de cada agente.",
     autonomousOnTip: "Ligado: observando {n} repositório(s)",
-    autonomousOffTip: "Desligado: o agente só revisa o que você manda",
+    autonomousOffTip: "Desligado: os agentes só trabalham no que você manda",
     autonomousIdle: "Ligado, mas nenhum repositório escolhido: ligue-os em Configurações, na lista de repositórios",
     you: "Você",
     approveComment: "Aprovar",

@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 
 import type { RunRow } from "../agent/runs.ts";
-import type { AuthorRun } from "../author/runs.ts";
+import { NOTHING_TO_DO, type AuthorRun } from "../author/runs.ts";
 import type { Database } from "../db/database.ts";
 import { unableReason } from "../shared/failures.ts";
 import { getSetting, listQueue } from "../db/store.ts";
@@ -107,7 +107,7 @@ export class Notifications {
 
   fromAuthorRun(run: AuthorRun): void {
     const kind = run.status === "needs_you" ? "author_needs_you" : run.status === "unable" || run.status === "failed" ? "author_unable" : run.status === "done" ? "author_done" : null;
-    if (kind === null) return;
+    if (kind === null || (kind === "author_done" && run.reason === NOTHING_TO_DO)) return;
     const item = listQueue(this.#db).find((candidate) => candidate.repositoryId === run.repositoryId && candidate.number === run.number);
     this.add({
       kind,

@@ -42,7 +42,10 @@ const agentQueue = new AgentQueue(db, { dataDir: config.dataDir }, undefined, {
 const authorQueue = new RunQueue(db, authorStore(db), { dataDir: config.dataDir }, authorCycle, {
   onFinished: (run) => notifications.fromAuthorRun(run),
 });
-const autonomous = new Autonomous(db, agentQueue, () => readAgentSettings(db).rehearsal);
+const autonomous = new Autonomous(db, agentQueue, () => readAgentSettings(db).rehearsal, {
+  queue: authorQueue,
+  rehearsal: () => readAgentSettings(db).authorRehearsal,
+});
 const poller = new Poller(db, {
   dataDir: config.dataDir,
   intervalMs: readSettings(db).pollIntervalSeconds * 1000,

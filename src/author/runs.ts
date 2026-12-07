@@ -1,6 +1,8 @@
 import type { Database } from "../db/database.ts";
 import type { RunStore } from "../agent/runQueue.ts";
 import type { Failure } from "../shared/failures.ts";
+import { listQueue } from "../db/store.ts";
+import { authorWorkKey } from "./work.ts";
 
 export type AuthorStatus = "queued" | "running" | "needs_you" | "done" | "unable" | "stale" | "failed" | "cancelled";
 
@@ -12,12 +14,15 @@ export type CommitRecord = { sha: string; message: string };
 
 export type AuthorWork = { mergedBase: boolean; conflict: boolean; threads: number };
 
+export const NOTHING_TO_DO = "nothing_to_do";
+
 export type AuthorRun = {
   id: number;
   repositoryId: number;
   number: number;
   status: AuthorStatus;
   rehearsal: boolean;
+  workKey: string | null;
   startHead: string | null;
   resultHead: string | null;
   branch: string | null;
@@ -77,6 +82,7 @@ function toRun(raw: Raw): AuthorRun {
     number: raw["number"] as number,
     status: raw["status"] as AuthorStatus,
     rehearsal: raw["rehearsal"] === 1,
+    workKey: (raw["work_key"] as string | null) ?? null,
     startHead: (raw["start_head"] as string | null) ?? null,
     resultHead: (raw["result_head"] as string | null) ?? null,
     branch: (raw["branch"] as string | null) ?? null,
@@ -100,12 +106,13 @@ function toRun(raw: Raw): AuthorRun {
   };
 }
 
-export function createAuthorRun(db: Database, repositoryId: number, number: number, rehearsal: boolean, now: string): number {
-  db.prepare("INSERT INTO author_run (repository_id, number, status, rehearsal, created_at) VALUES (?, ?, 'queued', ?, ?)").run(
+export function createAuthorRun(db: Database, repositoryId: number, number: number, rehearsal: boolean, now: string, workKey: string | null = null): number {
+  db.prepare("INSERT INTO author_run (repository_id, number, status, rehearsal, created_at, work_key) VALUES (?, ?, 'queued', ?, ?, ?)").run(
     repositoryId,
     number,
     rehearsal ? 1 : 0,
     now,
+    workKey,
   );
   return Number((db.prepare("SELECT last_insert_rowid() AS id").get() as { id: number }).id);
 }
@@ -236,7 +243,10 @@ export function markReply(db: Database, replyId: number, status: AuthorReply["st
 
 export function authorStore(db: Database): RunStore<AuthorRun> {
   return {
-    create: (repositoryId, number, rehearsal) => createAuthorRun(db, repositoryId, number, rehearsal, new Date().toISOString()),
+    create: (repositoryId, number, rehearsal) => {
+      const item = listQueue(db).find((candidate) => candidate.repositoryId === repositoryId && candidate.number === number);
+      return createAuthorRun(db, repositoryId, number, rehearsal, new Date().toISOString(), item === undefined ? null : authorWorkKey(item));
+    },
     get: (id) => getAuthorRun(db, id),
     remove: (id) => deleteAuthorRun(db, id),
     paused: () => pausedAuthorRuns(db),
