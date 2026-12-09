@@ -462,6 +462,7 @@ type RawPullRequest = {
   links?: { html?: { href?: string } };
   participants?: RawParticipant[];
   reviewers?: RawUser[];
+  closed_by?: RawUser | null;
 };
 
 type RawPullRequestDetail = Omit<RawPullRequest, "participants"> & {
@@ -536,6 +537,7 @@ function toPullRequest(raw: RawPullRequest): PullRequest {
     createdAt: raw.created_on ?? "",
     updatedAt: raw.updated_on ?? null,
     reviewers: toReviewers(raw),
+    ...(raw.closed_by == null ? {} : { closedBy: toIdentity(raw.closed_by) }),
   };
 }
 

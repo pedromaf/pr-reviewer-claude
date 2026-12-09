@@ -268,6 +268,14 @@ describe("listOpenPullRequests", () => {
     expect((await provider.listOpenPullRequests("app"))[0]!.state).toBe(expected);
   });
 
+  it("tells who merged or declined a pull request", async () => {
+    const provider = providerWith({
+      [listUrl()]: { body: { values: [{ ...onePullRequest, state: "MERGED", closed_by: { account_id: "acc-9", display_name: "Some Reviewer" } }] } },
+    });
+
+    expect((await provider.listOpenPullRequests("app"))[0]!.closedBy).toEqual({ ref: "acc-9", name: "Some Reviewer" });
+  });
+
   it("survives a response missing the optional pieces", async () => {
     const provider = providerWith({ [listUrl()]: { body: { values: [{ id: 7 }] } } });
 

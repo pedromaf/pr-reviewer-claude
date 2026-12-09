@@ -178,6 +178,7 @@ export type ActivityEvent = {
   at: string;
   detail: string | null;
   actor: string | null;
+  actorName: string | null;
   title: string | null;
   author: string | null;
   url: string | null;

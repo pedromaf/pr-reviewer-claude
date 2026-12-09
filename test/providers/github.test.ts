@@ -209,6 +209,14 @@ describe("pull requests", () => {
     );
     expect((await provider.getPullRequest("app", 42))!.state).toBe("merged");
   });
+
+  it("tells who merged a pull request", async () => {
+    const mergedBy = { __typename: "User", login: "someone", databaseId: 9, name: "Some Reviewer" };
+    const provider = providerWith((call) =>
+      operation(call) === "PullRequest" ? { body: { data: { repository: { pullRequest: { ...RAW_PULL_REQUEST, state: "MERGED", mergedBy } } } } } : undefined,
+    );
+    expect((await provider.getPullRequest("app", 42))!.closedBy).toEqual({ ref: "9", name: "Some Reviewer" });
+  });
 });
 
 describe("pull request page", () => {

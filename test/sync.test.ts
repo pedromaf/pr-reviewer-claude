@@ -227,7 +227,21 @@ describe("syncRepository", () => {
     const result = await syncRepository(db, provider, REPO, "t2");
 
     expect(provider.getCalls).toEqual([1]);
-    expect(result.departed).toEqual([{ number: 1, title: "Done", state: "merged" }]);
+    expect(result.departed).toEqual([{ number: 1, title: "Done", state: "merged", by: null }]);
+  });
+
+  it("names who opened a pull request and who merged it, as the provider tells", async () => {
+    provider.open = [pullRequest({ number: 1, author: { ref: "u:1", name: "Some Author" } })];
+    await syncRepository(db, provider, REPO, "t1");
+
+    provider.open = [];
+    provider.final.set(1, pullRequest({ number: 1, state: "merged", closedBy: { ref: "u:2", name: "Some Reviewer" } }));
+    await syncRepository(db, provider, REPO, "t2");
+
+    expect(db.prepare("SELECT type, detail, actor, actor_name FROM event ORDER BY id").all()).toEqual([
+      { type: "discovered", detail: null, actor: "sync", actor_name: "Some Author" },
+      { type: "departed", detail: "merged", actor: "sync", actor_name: "Some Reviewer" },
+    ]);
   });
 
   it("treats a pull request the provider no longer returns as closed", async () => {
@@ -237,7 +251,7 @@ describe("syncRepository", () => {
     provider.open = [];
     const result = await syncRepository(db, provider, REPO, "t2");
 
-    expect(result.departed).toEqual([{ number: 1, title: "Gone", state: "closed" }]);
+    expect(result.departed).toEqual([{ number: 1, title: "Gone", state: "closed", by: null }]);
   });
 
   it("reports a departure once, then drops it on the next run", async () => {

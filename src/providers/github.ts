@@ -41,6 +41,7 @@ const PULL_REQUEST = `
   number title state isDraft isCrossRepository createdAt updatedAt url
   headRefName headRefOid baseRefName
   author { ${ACTOR} }
+  mergedBy { ${ACTOR} }
   reviewRequests(first: 50) { nodes { requestedReviewer { ${ACTOR} } } }
   reviews(last: 100) { nodes { state submittedAt author { ${ACTOR} } } }
   comments(last: 100) { nodes { createdAt author { ${ACTOR} } } }
@@ -642,6 +643,7 @@ type RawPullRequest = {
   headRefOid?: string;
   baseRefName?: string;
   author?: RawActor;
+  mergedBy?: RawActor | null;
   reviewRequests?: { nodes: { requestedReviewer?: RawActor }[] };
   reviews?: { nodes: { state?: string; submittedAt?: string | null; author?: RawActor }[] };
   comments?: { nodes: { createdAt?: string; author?: RawActor }[] };
@@ -710,6 +712,7 @@ function toPullRequest(raw: RawPullRequest): PullRequest {
     createdAt: raw.createdAt ?? "",
     updatedAt: raw.updatedAt ?? null,
     reviewers: toReviewers(raw, author.ref),
+    ...(raw.mergedBy == null ? {} : { closedBy: actorIdentity(raw.mergedBy) }),
   };
 }
 

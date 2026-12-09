@@ -33,6 +33,7 @@ export type PullRequest = {
   createdAt: string;
   updatedAt: string | null;
   reviewers: Reviewer[];
+  closedBy?: Identity;
 };
 
 export type ReviewComment = {
