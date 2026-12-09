@@ -314,7 +314,7 @@ export function AgentPanel({
         </Popconfirm>
       ) : null}
 
-      {deciding ? (
+      {deciding || applying ? (
         <Flex vertical gap={6}>
           <Typography.Text strong>{t("talkToAgent")}</Typography.Text>
           <Input.TextArea

@@ -231,16 +231,15 @@ export function judge(comments: DraftComment[], anchors: (string | null)[], chec
   });
 }
 
-export function decide(answer: ReviewAnswer, judged: JudgedComment[], missing: readonly string[] = []): Decision {
-  if (missing.length > 0) return "needs_you";
-  if (judged.some((comment) => comment.inReplyTo !== null && comment.status === "dropped")) return "needs_you";
+export function settleThreads(threads: ThreadVerdict[], judged: JudgedComment[]): ThreadVerdict[] {
+  const refuted = new Set(judged.filter((comment) => comment.inReplyTo !== null && comment.status === "dropped").map((comment) => comment.inReplyTo));
+  return threads.map((thread) => (thread.status === "author_right" && refuted.has(thread.id) ? { ...thread, status: "still_open" } : thread));
+}
 
+export function decide(answer: ReviewAnswer, judged: JudgedComment[]): "request_changes" | "approve" {
   const standing = judged.filter((comment) => comment.inReplyTo === null && comment.status !== "dropped");
-  if (answer.verdict === "unclear" || standing.some((comment) => (comment.doubt ?? null) !== null)) return "needs_you";
   const openThread = answer.threads.some((thread) => thread.status === "still_open");
-  if (openThread || standing.length > 0) return "request_changes";
-  if (answer.verdict !== "approve") return "needs_you";
-  return "approve";
+  return openThread || standing.length > 0 ? "request_changes" : "approve";
 }
 
 function squash(text: string): string {

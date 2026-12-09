@@ -12,6 +12,7 @@ import {
   readChecks,
   readReview,
   readRevision,
+  settleThreads,
   type DraftComment,
   type ReviewAnswer,
 } from "../../src/agent/review.ts";
@@ -108,13 +109,13 @@ describe("judge and decide", () => {
     expect(decide(answer("approve"), [])).toBe("approve");
   });
 
-  it("hands over when the agent doubts a comment, even next to sure ones", () => {
+  it("asks for changes when the agent doubts a comment: the doubt goes to the author as a question", () => {
     const sure = comment();
     const unsure = comment({ doubt: "Cannot confirm the business rule." });
     const keep = { outcome: "keep", body: null, reason: "" } as const;
     expect(
       decide(answer("request_changes", [sure, unsure]), judge([sure, unsure], [null, null], [{ index: 0, ...keep }, { index: 1, ...keep }])),
-    ).toBe("needs_you");
+    ).toBe("request_changes");
   });
 
   it("reads the doubt, kept apart from what the author would read", () => {
@@ -138,15 +139,11 @@ describe("judge and decide", () => {
     expect(decide(answer("approve", [soft]), judge([soft], [null], [{ index: 0, outcome: "keep", body: null, reason: "" }]))).toBe("request_changes");
   });
 
-  it("hands over, not approves, when the check drops every blocking point", () => {
+  it("approves when the check drops every point: nothing left holds the pull request back", () => {
     const judged = judge([comment()], [null], [{ index: 0, outcome: "drop", body: null, reason: "not true" }]);
 
     expect(judged[0]).toMatchObject({ status: "dropped", note: "not true" });
-    expect(decide(answer("request_changes", [comment()]), judged)).toBe("needs_you");
-  });
-
-  it("hands over when the agent could not tell", () => {
-    expect(decide(answer("unclear"), [])).toBe("needs_you");
+    expect(decide(answer("request_changes", [comment()]), judged)).toBe("approve");
   });
 
   it("drops what failed the anchor check, and what the check did not confirm", () => {
@@ -252,14 +249,16 @@ describe("second reviews", () => {
     expect(decide(answer, kept(items(answer)))).toBe("request_changes");
   });
 
-  it("hands over when a reply did not survive the check", () => {
+  it("keeps the point open, without the reply, when the check refutes that the author was right", () => {
     const answer = second([{ id: "2", status: "author_right", blocking: false, reply: "You are right." }]);
     const judged = judge(items(answer), [null], [{ index: 0, outcome: "drop", body: null, reason: "the author is not right" }]);
+    const settled = { ...answer, threads: settleThreads(answer.threads, judged) };
 
-    expect(decide(answer, judged)).toBe("needs_you");
+    expect(settled.threads[0]?.status).toBe("still_open");
+    expect(decide(settled, judged)).toBe("request_changes");
   });
 
-  it("hands over when a reply the author is owed is missing", () => {
+  it("goes on without a reply the author is owed, and the open points still hold", () => {
     const answer = second([
       { id: "1", status: "author_right", blocking: false, reply: null },
       { id: "2", status: "still_open", blocking: true, reply: null },
@@ -269,7 +268,7 @@ describe("second reviews", () => {
     const missing = missingReplies(answer, new Set(["2"]));
 
     expect(missing).toEqual(["1", "2"]);
-    expect(decide(answer, [], missing)).toBe("needs_you");
+    expect(decide(answer, [])).toBe("request_changes");
   });
 });
 

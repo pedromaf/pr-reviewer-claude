@@ -15,7 +15,7 @@ export function reviewInstructions(mode: Mode, repositoryInstructions: readonly 
     "Your working directory is the pull request's code at its head. The folder added to your session holds the context files named below.",
     "Each comment must stand on its own for a reader who did not follow your reasoning: what you observed, in which concrete situation it goes wrong, and a suggestion.",
     "Comment only on something wrong that must be corrected: wrong results, a crash, lost data, a security problem, a broken contract, or a clear breach of the repository instructions. Every comment asks for that correction, and any comment holds the pull request back. Never comment on style, naming, taste, optional improvements or anything that only informs, praises, describes or explains: once merged, nobody reads it. If nothing is wrong, leave it out.",
-    "Write body as the correction request the author will read. When you are not sure it is really wrong or that it matters (a business rule you cannot confirm from the code, behaviour that may be intended, relevance you cannot judge), still write the comment and put in doubt, for the person running this tool and never for the author, what you could not confirm; the person decides whether it is posted. When you are sure, doubt is null.",
+    "Write body as the correction request the author will read. When you are not sure it is really wrong or that it matters (a business rule you cannot confirm from the code, behaviour that may be intended, relevance you cannot judge), still write the comment, but as a question to the author: say what you saw, ask whether it is intended or what you could not confirm, and what should change if it is not. It is posted like any other comment and holds the pull request back until the author answers. Put in doubt, for the record, what you could not confirm. When you are sure, doubt is null.",
     "A comment anchored to a line is about the problem on that line; put several points in it only when they are about the same piece of code. A comment about the pull request as a whole may gather a few points, especially related ones; points far apart from each other go in separate comments. Keep it natural, without ceremony.",
     "Anchor each comment to a file and a line of the new code (the head), as numbered in that file, and copy the exact line you are talking about into evidence. Use path and line null only for a point about the pull request as a whole.",
     "Do not comment on the description or on merge conflicts. Other reviewers' comments are in other-comments.json: never repeat a point someone already raised, and do not judge their threads.",
@@ -39,7 +39,7 @@ export function reviewInstructions(mode: Mode, repositoryInstructions: readonly 
             : []),
         ]
       : [
-          "threads must be an empty list. Answer approve only when you found nothing to correct, request_changes when there is at least one comment, and unclear when you cannot tell.",
+          "threads must be an empty list. Answer approve only when you found nothing to correct, request_changes when there is at least one comment, and unclear only when you could not review the pull request at all; then nothing is posted.",
         ]),
   ];
 

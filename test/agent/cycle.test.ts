@@ -134,6 +134,10 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
 
 const blocking = { path: "src/app.ts", line: 3, body: "Breaks on an empty list.", blocking: true, evidence: "const first = items[0].name;" };
 
+function leftForPerson(db: Database, runId: number): void {
+  updateRun(db, runId, { status: "needs_you", decision: "needs_you" });
+}
+
 async function cycle(db: Database, runId: number, dependencies: CycleDependencies): Promise<void> {
   await reviewCycle(db, runId, dependencies, new AbortController().signal);
 }
@@ -334,7 +338,7 @@ describe("reviewCycle, for real", () => {
     expect(getRun(db, runId)?.summary).toBe("One crash on an empty list.");
   });
 
-  it("stops for me when the review text does not hold up, posting nothing", async () => {
+  it("fails, posting nothing, when the review text does not hold up", async () => {
     const verify = { checks: [...keep.checks, { index: 1, outcome: "drop", body: null, reason: "claims a second bug" }] };
     const { db, runId, calls, dependencies } = live({
       review: { summary: "Two bugs.", verdict: "request_changes", reason: "", comments: [blocking] },
@@ -345,7 +349,7 @@ describe("reviewCycle, for real", () => {
     await cycle(db, runId, dependencies);
 
     expect(calls).toEqual([]);
-    expect(getRun(db, runId)).toMatchObject({ status: "needs_you", decision: "needs_you" });
+    expect(getRun(db, runId)).toMatchObject({ status: "failed", failure: { code: "review_text_missing" } });
     expect(runEvents(db, runId).map((event) => event.kind)).toContain("review_text_missing");
   });
 
@@ -356,7 +360,7 @@ describe("reviewCycle, for real", () => {
       requestChangesBody: true,
     });
     await cycle(db, runId, dependencies);
-    expect(getRun(db, runId)?.status).toBe("needs_you");
+    leftForPerson(db, runId);
     chooseComment(db, runComments(db, runId)[0]!.id, "approved", null);
 
     await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/review text/);
@@ -417,13 +421,36 @@ describe("reviewCycle, for real", () => {
     expect(getRun(db, runId)?.status).toBe("stale");
   });
 
-  it("never acts on what needs the person", async () => {
-    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "unclear", reason: "", comments: [] } });
+  it("posts nothing when the agent could not finish the review", async () => {
+    const { db, runId, calls, dependencies } = live({ review: { summary: "", verdict: "unclear", reason: "Could not read the diff.", comments: [] } });
 
     await cycle(db, runId, dependencies);
 
     expect(calls).toEqual([]);
-    expect(getRun(db, runId)?.status).toBe("needs_you");
+    expect(getRun(db, runId)).toMatchObject({ status: "failed", failure: { code: "review_unclear", params: { reason: "Could not read the diff." } } });
+  });
+
+  it("posts a doubt to the author as a change request, without waiting for the person", async () => {
+    const { db, runId, calls, dependencies } = live({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [{ ...blocking, body: "Is this intended? If not, guard the empty list.", doubt: "May be intended." }] },
+      verify: keep,
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:1:changes_requested"]);
+    expect(getRun(db, runId)).toMatchObject({ status: "done", decision: "request_changes" });
+  });
+
+  it("approves when the agent leaned to changes but nothing it said held up", async () => {
+    const { db, runId, calls, dependencies } = live({
+      review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] },
+      verify: { checks: [{ index: 0, outcome: "drop", body: null, reason: "not true" }] },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(calls).toEqual(["submit:0:approved", "merge"]);
   });
 });
 
@@ -518,7 +545,7 @@ describe("publishing what waits for the person", () => {
   it("waits for a choice on every comment, then posts only the approved ones and asks for changes, never approving or merging", async () => {
     const { db, runId, calls, dependencies } = setup({ review: two, verify: keepBoth });
     await cycle(db, runId, dependencies);
-    expect(getRun(db, runId)?.status).toBe("needs_you");
+    leftForPerson(db, runId);
     expect(runComments(db, runId).map((comment) => comment.doubt)).toEqual(["Cannot tell if the rule allows it.", "May be intended."]);
 
     const [first, second] = runComments(db, runId);
@@ -786,7 +813,7 @@ describe("losing the pull request to another reviewer", () => {
     const answers: Answers = { review: doubtful, verify: keep };
     const { db, runId, calls, dependencies } = setup(answers);
     await cycle(db, runId, dependencies);
-    expect(getRun(db, runId)?.status).toBe("needs_you");
+    leftForPerson(db, runId);
     chooseComment(db, runComments(db, runId)[0]!.id, "approved", null);
     answers.reviewers = jefferson;
 
@@ -811,6 +838,7 @@ describe("losing the pull request to another reviewer", () => {
   it("lets what waits for the person expire when another reviewer takes the slot or the pull request closes", async () => {
     const { db, runId, repositoryId, dependencies } = setup({ review: doubtful, verify: keep });
     await cycle(db, runId, dependencies);
+    leftForPerson(db, runId);
 
     expect(expireNeedsYou(db, NOW)).toEqual([]);
     expect(getRun(db, runId)?.status).toBe("needs_you");
@@ -824,6 +852,7 @@ describe("losing the pull request to another reviewer", () => {
   it("lets it expire when the pull request was merged", async () => {
     const { db, runId, repositoryId, dependencies } = setup({ review: doubtful, verify: keep });
     await cycle(db, runId, dependencies);
+    leftForPerson(db, runId);
     db.prepare("UPDATE pull_request SET state = 'merged' WHERE repository_id = ? AND number = 7").run(repositoryId);
 
     expect(expireNeedsYou(db, NOW)).toHaveLength(1);

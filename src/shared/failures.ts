@@ -65,6 +65,14 @@ const CATALOG = {
     en: "{reviewer} reviewed this pull request first, and that filled the repository's reviewer limit. Nothing was posted.",
     "pt-BR": "{reviewer} revisou este PR antes, e com isso o limite de revisores do repositório foi atingido. Nada foi publicado.",
   },
+  review_unclear: {
+    en: "The agent could not finish this review, so nothing was posted: {reason}",
+    "pt-BR": "O agente não conseguiu concluir esta revisão, então nada foi publicado: {reason}",
+  },
+  review_text_missing: {
+    en: "The agent asked for changes without a review text that passed the check, and this provider needs one. Nothing was posted; run it again.",
+    "pt-BR": "O agente pediu mudanças sem um texto de revisão que passasse na conferência, e este provedor exige esse texto. Nada foi publicado; rode de novo.",
+  },
   verdict_not_applied: { en: "The verdict was not applied: {detail}", "pt-BR": "O veredito não foi aplicado: {detail}" },
   comments_not_posted: { en: "{count} comment(s) could not be posted.", "pt-BR": "{count} comentário(s) não puderam ser publicados." },
   not_mine: { en: "This is not my pull request.", "pt-BR": "Este PR não é seu." },
