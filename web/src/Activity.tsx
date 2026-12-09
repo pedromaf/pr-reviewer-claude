@@ -14,7 +14,6 @@ const ACTOR: Record<string, MessageKey> = {
   me: "actorMe",
   reviewer_agent: "actorReviewerAgent",
   author_agent: "actorAuthorAgent",
-  sync: "actorSync",
 };
 
 function actionLabel(event: ActivityEvent, t: Translate): string {
