@@ -56,6 +56,10 @@ export function markHeadFromSync(db: Database, repositoryId: number, number: num
   );
 }
 
+export function markBaseMergedByAuthor(db: Database, repositoryId: number, number: number, commit: string): void {
+  db.prepare("UPDATE review SET reviewed_head = ?, head_source = 'sync' WHERE repository_id = ? AND number = ?").run(commit, repositoryId, number);
+}
+
 export type EventActor = "me" | "reviewer_agent" | "author_agent" | "sync";
 
 export function writeEvent(
