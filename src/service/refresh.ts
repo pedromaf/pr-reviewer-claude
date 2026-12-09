@@ -3,7 +3,9 @@ import { listConnections, listRepositories, recordMergeCheck, type RepositoryRow
 import { getConnectionToken } from "../db/store.ts";
 import { basicAuthEnv } from "../git/git.ts";
 import { checkMerge } from "../git/mergeCheck.ts";
-import { authoredDate, commitDate, ensureMirror, newestHead, resolveRef } from "../git/mirror.ts";
+import { sameCommit } from "../git/commit.ts";
+import { authoredDate, commitDate, ensureMirror, newestHead, onlyBaseMerges, resolveRef } from "../git/mirror.ts";
+import { markBaseMergedByAuthor } from "./records.ts";
 import { createProvider } from "../providers/factory.ts";
 import type { Provider } from "../providers/types.ts";
 import { syncRepository, type SyncResult } from "../sync/sync.ts";
@@ -83,9 +85,11 @@ export async function refreshRepository(
 
   const open = db
     .prepare(
-      "SELECT number, head, target_branch FROM pull_request WHERE repository_id = ? AND state = 'open'",
+      `SELECT p.number, p.head, p.target_branch, v.reviewed_head
+       FROM pull_request p LEFT JOIN review v ON v.repository_id = p.repository_id AND v.number = p.number
+       WHERE p.repository_id = ? AND p.state = 'open'`,
     )
-    .all(repository.id) as { number: number; head: string; target_branch: string }[];
+    .all(repository.id) as { number: number; head: string; target_branch: string; reviewed_head: string | null }[];
 
   const setCommittedAt = db.prepare(
     "UPDATE pull_request SET head_committed_at = ? WHERE repository_id = ? AND number = ?",
@@ -101,6 +105,14 @@ export async function refreshRepository(
     recordMergeCheck(db, repository.id, pullRequest.number, outcome, now());
     setCommittedAt.run(await commitDate(mirror, pullRequest.head), repository.id, pullRequest.number);
     setAuthoredAt.run(await authoredDate(mirror, pullRequest.head, pullRequest.target_branch), repository.id, pullRequest.number);
+    const reviewed = pullRequest.reviewed_head;
+    if (reviewed !== null && !sameCommit(reviewed, pullRequest.head)) {
+      const head = await resolveRef(mirror, pullRequest.head);
+      const from = await resolveRef(mirror, reviewed);
+      if (head !== null && from !== null && (await onlyBaseMerges(mirror, from, head, pullRequest.target_branch))) {
+        markBaseMergedByAuthor(db, repository.id, pullRequest.number, head);
+      }
+    }
     checked++;
   }
 

@@ -91,6 +91,24 @@ export async function authoredDate(path: string, head: string, target: string): 
   return value === "" ? null : value;
 }
 
+export async function onlyBaseMerges(path: string, from: string, to: string, target: string): Promise<boolean> {
+  const base = await resolveRef(path, target);
+  if (base === null) return false;
+  if ((await runGit(["merge-base", "--is-ancestor", from, to], { cwd: path })).code !== 0) return false;
+  const added = await runGit(["rev-list", "--parents", `${from}..${to}`, `^${base}`], { cwd: path });
+  if (added.code !== 0) return false;
+  for (const line of added.stdout.split("\n").filter((entry) => entry.trim() !== "")) {
+    const [commit, first, ...merged] = line.trim().split(" ");
+    if (commit === undefined || first === undefined || merged.length === 0) return false;
+    for (const parent of merged) {
+      if ((await runGit(["merge-base", "--is-ancestor", parent, base], { cwd: path })).code !== 0) return false;
+    }
+    const own = await runGit(["diff-tree", "--cc", "--no-commit-id", "--name-only", "-r", commit], { cwd: path });
+    if (own.code !== 0 || own.stdout.trim() !== "") return false;
+  }
+  return true;
+}
+
 export async function resolveRef(path: string, ref: string): Promise<string | null> {
   const result = await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { cwd: path });
   if (result.code !== 0) return null;

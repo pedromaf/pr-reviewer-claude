@@ -19,7 +19,7 @@ import {
 } from "../src/db/store.ts";
 import { setPolicy } from "../src/rules/store.ts";
 import { createRun, updateRun } from "../src/agent/runs.ts";
-import { writeEvent } from "../src/service/records.ts";
+import { markBaseMergedByAuthor, writeEvent } from "../src/service/records.ts";
 
 const NOW = "2026-11-26T12:00:00.000Z";
 const ME = "account:me";
@@ -221,6 +221,18 @@ describe("listQueue", () => {
     updateRun(db, runId, { status: "needs_you", head: "aaaa1111" });
 
     expect(listQueue(db)[0]).toMatchObject({ classification: { state: "not_requested" }, needsYou: true });
+  });
+
+  it("keeps waiting on the author when all they pushed since my request was a merge of the base", () => {
+    addPullRequest(db, repositoryId, { number: 1, head: "bbbb2222" });
+    db.prepare(
+      "INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict) VALUES (?, 1, ?, 'aaaa1111', 'author', 'changes_requested')",
+    ).run(repositoryId, NOW);
+    expect(listQueue(db)[0]?.classification).toMatchObject({ state: "awaiting_review", rule: "pushed_after_review" });
+
+    markBaseMergedByAuthor(db, repositoryId, 1, "bbbb2222");
+
+    expect(listQueue(db)[0]?.classification).toMatchObject({ state: "awaiting_author", rule: "changes_requested" });
   });
 
   it("uses the merge check when one has been recorded", () => {
