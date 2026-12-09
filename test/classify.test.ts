@@ -160,6 +160,20 @@ describe("classify", () => {
     expect(result).toMatchObject({ state: "awaiting_author", waitingOn: "author" });
   });
 
+  it("comes back to me when the author answers after my request, even without a commit", () => {
+    const author = (participatedAt: string) => ({ userRef: "author", name: "Author", verdict: null, participatedAt });
+    const asked = { myVerdict: "changes_requested" as const, reviewedHead: "aaaa", myVerdictAt: "2026-12-07T19:41:39.525902+00:00" };
+
+    expect(classify(input({ ...asked, reviewers: [author("2026-12-07T20:04:10.754388+00:00")] }))).toMatchObject({
+      state: "awaiting_review",
+      waitingOn: "me",
+      rule: "replied_after_review",
+      detail: { repliedAt: "2026-12-07T20:04:10.754388+00:00" },
+    });
+    expect(classify(input({ ...asked, reviewers: [author("2026-12-07T19:30:00+00:00")] }))).toMatchObject({ state: "awaiting_author", rule: "changes_requested" });
+    expect(classify(input({ ...asked, reviewers: [{ ...author("2026-12-07T20:04:10+00:00"), userRef: "someone" }] }))).toMatchObject({ state: "awaiting_author" });
+  });
+
   it("comes back to me once the author pushes after my request", () => {
     const result = classify(
       input({ myVerdict: "changes_requested", reviewedHead: "aaaa", head: "bbbb" }),

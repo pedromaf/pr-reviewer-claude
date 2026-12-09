@@ -189,6 +189,7 @@ describe("pull requests", () => {
       { user: { ref: "3", name: "bruno" }, verdict: null, updatedAt: "2026-11-20T13:00:00Z", requested: true },
       { user: { ref: "4", name: "carla" }, verdict: null, updatedAt: "2026-11-20T16:00:00Z" },
       { user: { ref: "5", name: "waiting" }, verdict: null, updatedAt: null, requested: true },
+      { user: { ref: "1", name: "The Author" }, verdict: null, updatedAt: "2026-11-20T15:00:00Z" },
     ]);
     expect(second).toMatchObject({ number: 43, draft: true, fork: true, reviewers: [] });
   });
@@ -321,6 +322,7 @@ describe("pull request page", () => {
       ["3", "participant"],
       ["4", "participant"],
       ["5", "reviewer"],
+      ["1", "participant"],
     ]);
   });
 

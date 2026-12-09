@@ -727,10 +727,18 @@ function toReviewers(raw: RawPullRequest, authorRef: string): Reviewer[] {
   const touch = (reviewer: Reviewer, at: string | null | undefined): void => {
     if (typeof at === "string" && at !== "" && (reviewer.updatedAt === null || at > reviewer.updatedAt)) reviewer.updatedAt = at;
   };
+  const author: { reviewer: Reviewer | null } = { reviewer: null };
+  const byAuthor = (actor: RawActor | undefined, at: string | null | undefined): void => {
+    const user = actorIdentity(actor);
+    if (authorRef === "" || user.ref !== authorRef) return;
+    author.reviewer ??= { user, verdict: null, updatedAt: null };
+    touch(author.reviewer, at);
+  };
 
   const reviews = [...(raw.reviews?.nodes ?? [])].sort((a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""));
   for (const review of reviews) {
     if (review.state === "PENDING") continue;
+    byAuthor(review.author, review.submittedAt);
     const reviewer = person(review.author);
     if (reviewer === null) continue;
     reviewer.requested = true;
@@ -740,6 +748,7 @@ function toReviewers(raw: RawPullRequest, authorRef: string): Reviewer[] {
     touch(reviewer, review.submittedAt);
   }
   for (const comment of raw.comments?.nodes ?? []) {
+    byAuthor(comment.author, comment.createdAt);
     const reviewer = person(comment.author);
     if (reviewer !== null) touch(reviewer, comment.createdAt);
   }
@@ -748,7 +757,7 @@ function toReviewers(raw: RawPullRequest, authorRef: string): Reviewer[] {
     const reviewer = person(request.requestedReviewer);
     if (reviewer !== null) reviewer.requested = true;
   }
-  return [...people.values()];
+  return [...people.values(), ...(author.reviewer === null || author.reviewer.updatedAt === null ? [] : [author.reviewer])];
 }
 
 function requested(raw: RawPullRequest, ref: string): boolean {

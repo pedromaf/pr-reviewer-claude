@@ -74,9 +74,10 @@ export function classify(input: ClassifyInput): Classification {
   }
 
   if (input.myVerdict === "changes_requested") {
-    return pushedAfterReview(input)
-      ? { state: "awaiting_review", waitingOn: "me", rule: "pushed_after_review", detail: null }
-      : { state: "awaiting_author", waitingOn: "author", rule: "changes_requested", detail: null };
+    if (pushedAfterReview(input)) return { state: "awaiting_review", waitingOn: "me", rule: "pushed_after_review", detail: null };
+    const replied = authorRepliedAt(input);
+    if (replied !== null) return { state: "awaiting_review", waitingOn: "me", rule: "replied_after_review", detail: { repliedAt: replied } };
+    return { state: "awaiting_author", waitingOn: "author", rule: "changes_requested", detail: null };
   }
 
   if (input.myVerdict === "approved") {
@@ -120,6 +121,12 @@ export function pushedAfterReview(input: ClassifyInput): boolean {
   }
 
   return isAfter(input.headCommittedAt, input.myVerdictAt);
+}
+
+function authorRepliedAt(input: ClassifyInput): string | null {
+  const author = input.reviewers.find((reviewer) => reviewer.userRef === input.authorRef);
+  if (author === undefined || author.participatedAt === null) return null;
+  return isAfter(author.participatedAt, input.myVerdictAt) ? author.participatedAt : null;
 }
 
 function isAfter(later: string | null, earlier: string | null): boolean {
