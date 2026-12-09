@@ -61,6 +61,10 @@ const CATALOG = {
     en: "New commits arrived during the review; nothing was posted. Run it again.",
     "pt-BR": "Chegaram commits novos durante a revisão; nada foi publicado. Rode de novo.",
   },
+  slot_taken: {
+    en: "{reviewer} reviewed this pull request first, and that filled the repository's reviewer limit. Nothing was posted.",
+    "pt-BR": "{reviewer} revisou este PR antes, e com isso o limite de revisores do repositório foi atingido. Nada foi publicado.",
+  },
   verdict_not_applied: { en: "The verdict was not applied: {detail}", "pt-BR": "O veredito não foi aplicado: {detail}" },
   comments_not_posted: { en: "{count} comment(s) could not be posted.", "pt-BR": "{count} comentário(s) não puderam ser publicados." },
   not_mine: { en: "This is not my pull request.", "pt-BR": "Este PR não é seu." },

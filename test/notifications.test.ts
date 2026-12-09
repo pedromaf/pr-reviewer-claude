@@ -133,6 +133,16 @@ describe("Notifications", () => {
     expect(notifications.unread()).toBe(0);
   });
 
+  it("takes back the unread call for help on a pull request whose review expired, and nothing else", () => {
+    const { notifications, repositoryId } = context;
+    notifications.add({ kind: "needs_you", repositoryId, number: 7, label: "app #7", detail: {} });
+    notifications.add({ kind: "needs_you", repositoryId, number: 8, label: "app #8", detail: {} });
+
+    notifications.dismiss("needs_you", repositoryId, 7);
+
+    expect(notifications.list().map((row) => row.number)).toEqual([8]);
+  });
+
   it("clears everything, read or not", () => {
     const { notifications, repositoryId } = context;
     notifications.fromSync([outcome(repositoryId, [], [7])]);

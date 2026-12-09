@@ -154,6 +154,11 @@ export class Notifications {
     this.#changed();
   }
 
+  dismiss(kind: NotificationKind, repositoryId: number, number: number): void {
+    this.#db.prepare("DELETE FROM notification WHERE kind = ? AND repository_id = ? AND number = ? AND read_at IS NULL").run(kind, repositoryId, number);
+    this.#changed();
+  }
+
   clear(): void {
     this.#db.prepare("DELETE FROM notification").run();
     this.#changed();

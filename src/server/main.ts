@@ -18,6 +18,7 @@ import { listRepositories } from "../db/store.ts";
 import { Notifications } from "../service/notifications.ts";
 import { createNotifier } from "../service/notifier.ts";
 import { cancelUnfinished } from "../agent/runs.ts";
+import { expireNeedsYou } from "../agent/expiry.ts";
 import { RunQueue } from "../agent/runQueue.ts";
 import { authorCycle } from "../author/cycle.ts";
 import { authorStore, cancelUnfinishedAuthorRuns } from "../author/runs.ts";
@@ -52,6 +53,9 @@ const poller = new Poller(db, {
   lightCheck: () => listRepositories(db).filter((repository) => repository.active).map((repository) => repository.id),
   autonomous: () => autonomous.repositories(),
   onSynced: (outcomes) => {
+    const expired = expireNeedsYou(db, new Date().toISOString());
+    for (const run of expired) notifications.dismiss("needs_you", run.repositoryId, run.number);
+    if (expired.length > 0) agentQueue.announce();
     notifications.fromSync(outcomes);
     autonomous.enqueue();
   },

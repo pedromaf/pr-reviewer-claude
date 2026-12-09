@@ -111,6 +111,10 @@ export class RunQueue<R extends QueuedRun, D extends { onChange?: () => void }> 
     this.#changed();
   }
 
+  announce(): void {
+    this.#changed();
+  }
+
   snapshot(): QueueSnapshot {
     const running =
       this.#running === null ? null : { runId: this.#running.runId, repositoryId: this.#running.repositoryId, number: this.#running.number };
