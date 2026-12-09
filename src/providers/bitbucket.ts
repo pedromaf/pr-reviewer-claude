@@ -169,7 +169,7 @@ export class BitbucketProvider implements Provider {
   }
 
   async getPullRequest(repository: string, number: number): Promise<PullRequest | null> {
-    const fields = PULL_REQUEST_FIELDS.replaceAll("values.", "").replace(",next", "");
+    const fields = `${PULL_REQUEST_FIELDS.replaceAll("values.", "").replace(",next", "")},closed_by.account_id,closed_by.display_name`;
     const path =
       `/repositories/${this.#workspace}/${repository}/pullrequests/${number}` +
       `?fields=${encodeURIComponent(fields)}`;

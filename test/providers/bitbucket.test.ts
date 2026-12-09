@@ -268,6 +268,22 @@ describe("listOpenPullRequests", () => {
     expect((await provider.listOpenPullRequests("app"))[0]!.state).toBe(expected);
   });
 
+  it("asks for who closed a pull request when it reads one", async () => {
+    const seen: string[] = [];
+    const provider = new BitbucketProvider({
+      host: "api.bitbucket.org",
+      workspace: "acme",
+      token: "secret-token",
+      fetch: (async (input: string | URL | Request) => {
+        seen.push(String(input));
+        return new Response(JSON.stringify({ ...onePullRequest, state: "MERGED", closed_by: { account_id: "acc-9", display_name: "Some Reviewer" } }), { status: 200 });
+      }) as typeof globalThis.fetch,
+    });
+
+    expect((await provider.getPullRequest("app", 42))!.closedBy).toEqual({ ref: "acc-9", name: "Some Reviewer" });
+    expect(new URL(seen[0]!).searchParams.get("fields")?.split(",")).toEqual(expect.arrayContaining(["closed_by.account_id", "closed_by.display_name"]));
+  });
+
   it("tells who merged or declined a pull request", async () => {
     const provider = providerWith({
       [listUrl()]: { body: { values: [{ ...onePullRequest, state: "MERGED", closed_by: { account_id: "acc-9", display_name: "Some Reviewer" } }] } },
