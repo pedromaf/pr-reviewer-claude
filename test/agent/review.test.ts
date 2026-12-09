@@ -174,6 +174,16 @@ describe("reviewInstructions", () => {
     expect(reviewInstructions("rereview", [])).toContain("Judge fixes in the code, never by replies or resolved flags");
   });
 
+  it("does not answer a promise, and weighs only the replies, opening code when needed, when no commit arrived", () => {
+    const afterCommit = reviewInstructions("rereview", []);
+    const repliesOnly = reviewInstructions("rereview", [], false, true);
+
+    expect(afterCommit).toContain("A reply that only promises a change still to come is not an argument");
+    expect(afterCommit).not.toContain("No commit arrived since your review");
+    expect(repliesOnly).toContain("Open code or the diff only when you need it to confirm or refute what a reply claims about the code");
+    expect(repliesOnly).toContain("comments must be empty");
+  });
+
   it("says the summary is published only where the provider posts it with a change request", () => {
     expect(reviewInstructions("review", [], true)).toContain("your summary is posted as the text of that review");
     expect(reviewInstructions("review", [])).not.toContain("your summary is posted");

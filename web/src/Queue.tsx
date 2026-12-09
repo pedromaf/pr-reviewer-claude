@@ -90,6 +90,8 @@ const RULE_LABEL: Record<string, MessageKey> = {
   conflict: "ruleConflict",
   changes_requested: "ruleChangesRequested",
   pushed_after_review: "rulePushedAfterReview",
+  replied_after_review: "ruleRepliedAfterReview",
+  author_working: "ruleAuthorWorking",
   approved_and_clean: "ruleApprovedAndClean",
   reviewer_limit: "ruleOneReviewer",
   unreviewed: "ruleUnreviewed",

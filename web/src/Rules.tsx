@@ -184,6 +184,9 @@ export function Rules({ onChanged }: { onChanged: () => void }): ReactElement {
         <RuleRow label={t("policyReviewCounts")} hint={t("policyReviewCountsHint")}>
           {choice("review_counts", COUNTS, !limited)}
         </RuleRow>
+        <RuleRow label={t("policyAuthorQuiet")} hint={t("policyAuthorQuietHint")}>
+          {count("author_quiet_minutes")}
+        </RuleRow>
       </Card>
 
       <Card size="small" title={<CardTitle icon={<BranchesOutlined />} text={t("rulesMerge")} tag={t("rulesAppliedByApp")} />}>

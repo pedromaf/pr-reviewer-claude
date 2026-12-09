@@ -33,6 +33,10 @@ export function autonomousStatus(db: Database): AutonomousStatus {
   return { on: readAutonomous(db), repositoryIds: autonomousRepositories(db) };
 }
 
+function repliedAt(item: QueueItem): string | null {
+  return item.classification.rule === "replied_after_review" ? (item.classification.detail?.["repliedAt"] ?? null) : null;
+}
+
 function busyKeys(snapshot: QueueSnapshot): Set<string> {
   return new Set(
     [snapshot.running, ...snapshot.queued, ...snapshot.paused].filter((entry) => entry !== null).map((entry) => `${entry.repositoryId}#${entry.number}`),
@@ -51,6 +55,8 @@ export function candidates(
     .filter((item) => {
       const run = latest(item.repositoryId, item.number);
       if (run === null || run.head === null || !sameCommit(run.head, item.head)) return true;
+      const replied = repliedAt(item);
+      if (replied !== null && Date.parse(run.createdAt) < Date.parse(replied)) return true;
       return run.status === "failed" || run.status === "cancelled";
     })
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.number - b.number);
@@ -104,7 +110,7 @@ export class Autonomous {
     if (repositoryIds.length === 0) return 0;
 
     const busy = busyKeys(this.#queue.snapshot());
-    const key = (item: QueueItem): string => `${item.repositoryId}#${item.number}@${item.head}`;
+    const key = (item: QueueItem): string => `${item.repositoryId}#${item.number}@${item.head}|${repliedAt(item) ?? ""}`;
     const chosen = candidates(
       listQueue(this.#db),
       repositoryIds,

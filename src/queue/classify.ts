@@ -47,7 +47,8 @@ export type ClassifyInput = {
   headCommittedAt: string | null;
   authoredAt: string | null;
   conflict: ConflictState | null;
-  policies: Pick<Policies, "targetBranch" | "onlyWhenRequested" | "maxReviewers" | "reviewCounts">;
+  policies: Pick<Policies, "targetBranch" | "onlyWhenRequested" | "maxReviewers" | "reviewCounts"> & Partial<Pick<Policies, "authorQuietMinutes">>;
+  now?: string;
 };
 
 export function classify(input: ClassifyInput): Classification {
@@ -74,9 +75,13 @@ export function classify(input: ClassifyInput): Classification {
   }
 
   if (input.myVerdict === "changes_requested") {
-    return pushedAfterReview(input)
-      ? { state: "awaiting_review", waitingOn: "me", rule: "pushed_after_review", detail: null }
-      : { state: "awaiting_author", waitingOn: "author", rule: "changes_requested", detail: null };
+    const pushed = pushedAfterReview(input);
+    const replied = authorRepliedAt(input);
+    if (!pushed && replied === null) return { state: "awaiting_author", waitingOn: "author", rule: "changes_requested", detail: null };
+    const until = quietUntil(input, pushed ? input.headCommittedAt : null, replied);
+    if (until !== null) return { state: "awaiting_author", waitingOn: "author", rule: "author_working", detail: { until } };
+    if (pushed) return { state: "awaiting_review", waitingOn: "me", rule: "pushed_after_review", detail: null };
+    return { state: "awaiting_review", waitingOn: "me", rule: "replied_after_review", detail: { repliedAt: replied! } };
   }
 
   if (input.myVerdict === "approved") {
@@ -120,6 +125,21 @@ export function pushedAfterReview(input: ClassifyInput): boolean {
   }
 
   return isAfter(input.headCommittedAt, input.myVerdictAt);
+}
+
+function quietUntil(input: ClassifyInput, ...activity: (string | null)[]): string | null {
+  const minutes = input.policies.authorQuietMinutes ?? 0;
+  if (minutes <= 0 || input.now === undefined) return null;
+  const last = Math.max(...activity.map((at) => (at === null ? Number.NaN : Date.parse(at))).filter((at) => !Number.isNaN(at)));
+  if (!Number.isFinite(last)) return null;
+  const until = last + minutes * 60_000;
+  return until > Date.parse(input.now) ? new Date(until).toISOString() : null;
+}
+
+function authorRepliedAt(input: ClassifyInput): string | null {
+  const author = input.reviewers.find((reviewer) => reviewer.userRef === input.authorRef);
+  if (author === undefined || author.participatedAt === null) return null;
+  return isAfter(author.participatedAt, input.myVerdictAt) ? author.participatedAt : null;
 }
 
 function isAfter(later: string | null, earlier: string | null): boolean {

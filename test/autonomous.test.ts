@@ -156,6 +156,33 @@ describe("autonomous mode", () => {
     expect(autonomous.enqueue()).toBe(1);
   });
 
+  it("reviews again, once, when the author answers my request without a commit", () => {
+    writeAutonomous(db, true, NOW);
+    setRepositoryAutonomous(db, ids.first, true);
+    addPullRequest(db, ids.first, 1, { head: "aaaa1111" });
+    const runId = createRun(db, ids.first, 1, "review", false, "2026-12-03T12:00:00.000Z");
+    updateRun(db, runId, { status: "done", head: "aaaa1111" });
+    db.prepare(
+      `INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict) VALUES (?, 1, ?, 'aaaa1111', 'author', 'changes_requested')`,
+    ).run(ids.first, "2026-12-03T12:05:00.000Z");
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 1, 'account:me', 'Me', 'changes_requested', ?)`,
+    ).run(ids.first, "2026-12-03T12:05:00.000Z");
+
+    expect(autonomous.enqueue()).toBe(0);
+
+    db.prepare(
+      `INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 1, 'account:author', 'Author', NULL, ?)`,
+    ).run(ids.first, "2026-12-03T13:00:00.000Z");
+    expect(listQueue(db).find((item) => item.number === 1)?.classification.rule).toBe("replied_after_review");
+    expect(autonomous.enqueue()).toBe(1);
+    expect(autonomous.enqueue()).toBe(0);
+
+    const again = createRun(db, ids.first, 1, "rereview", false, "2026-12-03T13:10:00.000Z");
+    updateRun(db, again, { status: "done", head: "aaaa1111" });
+    expect(new Autonomous(db, queue, () => true).enqueue()).toBe(0);
+  });
+
   it("tries a failed review once more, but not over and over", () => {
     writeAutonomous(db, true, NOW);
     setRepositoryAutonomous(db, ids.first, true);

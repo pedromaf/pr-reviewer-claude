@@ -343,6 +343,12 @@ The catalogue:
   `REVIEWER` role or anyone in the pull request's `reviewers` list, who may
   not have taken part yet; on GitHub, a pending review request or a submitted
   review, since GitHub drops the request once the review is in.
+- `author_quiet_minutes` (filter, 0 by default, existing repositories too) — after I asked
+  for changes, a commit or a reply from the author brings the pull request back to
+  review. With minutes set, it stays in *awaiting author* (`author_working`) until
+  the author has done nothing new for that long, so a reply followed by a commit
+  is reviewed once. At 0 it comes back at once: fluidity first, at the price of a
+  review that may turn out unnecessary.
 - `max_reviewers` (filter, `0` = no limit) and `review_counts` (filter,
   `verdict` or `verdict_or_comment`) — once that many *other* people reviewed a
   pull request, it is theirs. The author and I never count, and a pull request
@@ -527,6 +533,8 @@ A new review of a pull request **discards every earlier run of it** — events, 
 One review at a time, in a queue that never holds the same pull request twice. Before the agent is asked anything, the app checks, in code, that the pull request is still awaiting review, that it does not conflict (a conflicted one is skipped without a word), that the model and effort are still offered and that Claude Code is logged in with the subscription.
 
 The head is checked out of the mirror into a worktree that is reused per repository; a context folder per run holds the pull request, its diff against the merge base and, on a second review, the earlier comments and what changed since. The diff is handed over ready, so the agent reads it once instead of reconstructing it.
+
+**An answer is a reason to look again, not a commit only.** After a change request, the author replying in a thread brings the pull request back to review (`replied_after_review`), as a new commit does (`pushed_after_review`); on GitHub the author's own activity is kept among the participants for that. A second review after a commit works as it always did, over the code. A second review with no commit since mine is light: the context says the code did not change and which threads were answered after my last word, and the agent starts from those replies, opening code only to confirm or refute what a reply claims about it. Threads nobody answered stay open untouched, no new comment can come out of it, and a reply that only promises a fix to come is not answered.
 
 **Two passes, then code.** The first pass reviews with the repository's instructions. Every comment must name its file, its line and the exact code it is about; the app drops any whose file is not in the pull request, whose line does not exist or whose quoted code is not on that line. A second, separate session — without the repository's instructions, since style does not change whether a claim is true — checks each remaining comment in the code and keeps, corrects or drops it. A comment the second pass does not mention is dropped: only what was confirmed may be posted under a person's name.
 
