@@ -4,6 +4,7 @@ import type { AgentCheck } from "../../src/agent/check.ts";
 import { publishRun, reviewCycle, type CycleDependencies } from "../../src/agent/cycle.ts";
 import { AgentQueue } from "../../src/agent/queue.ts";
 import type { RunOptions, RunOutcome } from "../../src/agent/runner.ts";
+import { expireNeedsYou } from "../../src/agent/expiry.ts";
 import { chooseComment, conversation, createRun, getRun, publishable, runComments, runEvents, updateRun } from "../../src/agent/runs.ts";
 import { writeAgentSettings } from "../../src/agent/settings.ts";
 import { setPolicy } from "../../src/rules/store.ts";
@@ -56,6 +57,7 @@ type Answers = {
   status?: RunOutcome["status"];
   freshHead?: string;
   reviewers?: { user: { ref: string; name: string }; verdict: "approved" | "changes_requested" | null; updatedAt: null }[];
+  detailReviewers?: { user: { ref: string; name: string }; verdict: "approved" | "changes_requested" | null; updatedAt: null }[];
   mergeRefused?: boolean;
   comments?: PullRequestDetail["comments"];
   requestChangesBody?: boolean;
@@ -82,7 +84,7 @@ function setup(answers: Answers, overrides: Partial<CycleDependencies> = {}) {
   const provider = {
     gitCredentials: () => ({ username: "x", token: "t" }),
     cloneUrl: () => "url",
-    pullRequestDetail: async () => ({ ...detail(), comments: answers.comments ?? [] }),
+    pullRequestDetail: async () => ({ ...detail(), pullRequest: { ...detail().pullRequest, reviewers: answers.detailReviewers ?? [] }, comments: answers.comments ?? [] }),
     features: { inlineOutsideDiff: true, requestChangesBody: answers.requestChangesBody ?? false, tasks: true, mergeStrategies: ["merge_commit"] },
     getPullRequest: async () => ({ ...detail().pullRequest, head: answers.freshHead ?? "abc123", reviewers: answers.reviewers ?? [] }),
     submitReview: async (_repository: string, _number: number, submission: { comments: unknown[]; verdict: string | null; body: string | null }) => {
@@ -738,5 +740,93 @@ describe("resuming a paused review", () => {
       result: { kind: "result", isError: false, subtype: "success", text: null, structured: { summary: "", verdict: "approve", reason: "", comments: [], threads: [], reply_to_person: "Because." }, costUsd: 0, turns: 1, durationMs: 1, models: [] },
     }) });
     expect(getRun(db, newer)).not.toBeNull();
+  });
+});
+
+describe("losing the pull request to another reviewer", () => {
+  const jefferson = [{ user: { ref: "other", name: "Other Reviewer" }, verdict: "approved" as const, updatedAt: null }];
+  const doubtful = {
+    summary: "",
+    verdict: "approve",
+    reason: "",
+    comments: [{ ...blocking, doubt: "May be intended." }],
+  };
+  const keep = { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] };
+
+  it("does not start when another reviewer already filled the slot", async () => {
+    const { db, runId, passes, dependencies } = setup({ review: {}, detailReviewers: jefferson });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "slot_taken", params: { reviewer: "Other Reviewer" } } });
+    expect(passes).toEqual([]);
+  });
+
+  it("stops before the second pass when the slot was taken during the first", async () => {
+    const { db, runId, passes, dependencies } = setup({ review: { summary: "", verdict: "request_changes", reason: "", comments: [blocking] }, verify: keep, reviewers: jefferson });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "slot_taken" } });
+    expect(passes).toEqual(["review"]);
+  });
+
+  it("posts nothing when the slot was taken right before acting", async () => {
+    const { db, repositoryId, dependencies, calls } = setup({ review: { summary: "Fine.", verdict: "approve", reason: "", comments: [] }, reviewers: jefferson });
+    writeAgentSettings(db, { rehearsal: false }, NOW);
+    const runId = createRun(db, repositoryId, 7, "review", false, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "slot_taken" } });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses to publish what waited for the person once the slot was taken, and closes it", async () => {
+    const answers: Answers = { review: doubtful, verify: keep };
+    const { db, runId, calls, dependencies } = setup(answers);
+    await cycle(db, runId, dependencies);
+    expect(getRun(db, runId)?.status).toBe("needs_you");
+    chooseComment(db, runComments(db, runId)[0]!.id, "approved", null);
+    answers.reviewers = jefferson;
+
+    await expect(publishRun(db, runId, dependencies)).rejects.toThrow(/Other Reviewer reviewed this pull request first/);
+
+    expect(calls).toEqual([]);
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "slot_taken" } });
+  });
+
+  it("keeps a second review going, since the pull request stays mine once I asked for changes", async () => {
+    const { db, repositoryId, dependencies, calls } = setup({ review: { summary: "Fixed.", verdict: "approve", reason: "", comments: [], threads: [] }, reviewers: jefferson, detailReviewers: jefferson, freshHead: "abc123" });
+    writeAgentSettings(db, { rehearsal: false }, NOW);
+    recordReview(db, repositoryId, 7, "old999", "changes_requested", "2026-11-30T12:00:00.000Z");
+    const runId = createRun(db, repositoryId, 7, "review", false, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    expect(getRun(db, runId)?.status).toBe("done");
+    expect(calls[0]).toBe("submit:0:approved");
+  });
+
+  it("lets what waits for the person expire when another reviewer takes the slot or the pull request closes", async () => {
+    const { db, runId, repositoryId, dependencies } = setup({ review: doubtful, verify: keep });
+    await cycle(db, runId, dependencies);
+
+    expect(expireNeedsYou(db, NOW)).toEqual([]);
+    expect(getRun(db, runId)?.status).toBe("needs_you");
+
+    db.prepare("INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 7, 'other', 'Other Reviewer', 'approved', ?)").run(repositoryId, NOW);
+    expect(expireNeedsYou(db, NOW)).toEqual([{ runId, repositoryId, number: 7 }]);
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "slot_taken", params: { reviewer: "Other Reviewer" } } });
+    expect(publishable(getRun(db, runId)!)).toBe(false);
+  });
+
+  it("lets it expire when the pull request was merged", async () => {
+    const { db, runId, repositoryId, dependencies } = setup({ review: doubtful, verify: keep });
+    await cycle(db, runId, dependencies);
+    db.prepare("UPDATE pull_request SET state = 'merged' WHERE repository_id = ? AND number = 7").run(repositoryId);
+
+    expect(expireNeedsYou(db, NOW)).toHaveLength(1);
+    expect(getRun(db, runId)).toMatchObject({ status: "skipped", failure: { code: "pr_not_open" } });
   });
 });

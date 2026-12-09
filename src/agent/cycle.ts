@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import type { Database } from "../db/database.ts";
 import { getConnectionToken, listConnections, listQueue, type QueueItem } from "../db/store.ts";
 import { sameCommit } from "../git/commit.ts";
-import { ProviderError, type Provider } from "../providers/types.ts";
-import { REVIEWABLE_STATES } from "../queue/classify.ts";
+import { ProviderError, type Provider, type PullRequest } from "../providers/types.ts";
+import { REVIEWABLE_STATES, slotTakenBy } from "../queue/classify.ts";
 import { countApprovals } from "../queue/gates.ts";
 import { recordMerged, recordPostedComment, recordReview, writeEvent } from "../service/records.ts";
 import { recordUsage, recordWindows } from "../service/usage.ts";
@@ -139,6 +139,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
 
     const detail = await provider.pullRequestDetail(item.repository, item.number);
     if (detail === null || detail.pullRequest.state !== "open") throw new Stop("skipped", "pr_not_open");
+    ensureSlot(detail.pullRequest, item, connection.identityRef);
     const head = await (dependencies.head ?? resolveRef)(mirror, detail.pullRequest.head);
     if (head === null) throw new Stop("failed", "head_not_in_mirror");
 
@@ -261,6 +262,11 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     const checkText = reviewText && mayRequestChanges && answer.summary.trim() !== "";
     let checks = null;
     if (drafts.some((_comment, index) => anchors[index] === null) || checkText) {
+      if (!("verify" in run.outputs)) {
+        const fresh = await provider.getPullRequest(item.repository, item.number);
+        if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "pr_not_open");
+        ensureSlot(fresh, item, connection.identityRef);
+      }
       checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts, checkText ? answer.summary : null)));
       if (checks === null) throw new Stop("failed", "answer_unreadable", { pass: "verify" });
     }
@@ -342,6 +348,7 @@ async function act(action: Action): Promise<void> {
 
   const fresh = await provider.getPullRequest(item.repository, item.number);
   if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "closed_during_review");
+  ensureSlot(fresh, item, action.identityRef);
   if (!sameCommit(fresh.head, head)) throw new Stop("stale", "commits_during_review");
 
   const toPost = action.toPost;
@@ -406,6 +413,22 @@ async function mergeIfAllowed(action: Action): Promise<void> {
   recordMerged(db, item.repositoryId, item.number, mergedAt);
   writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, null, "reviewer_agent");
   note("decide", "merged");
+}
+
+function ensureSlot(pullRequest: PullRequest, item: QueueItem, identityRef: string): void {
+  const taken = slotTakenBy({
+    identityRef,
+    authorRef: pullRequest.author.ref,
+    myVerdict: item.myVerdict,
+    policies: item.policies,
+    reviewers: pullRequest.reviewers.map((reviewer) => ({
+      userRef: reviewer.user.ref,
+      name: reviewer.user.name,
+      verdict: reviewer.verdict,
+      participatedAt: reviewer.updatedAt,
+    })),
+  });
+  if (taken !== null) throw new Stop("skipped", "slot_taken", { reviewer: taken });
 }
 
 function previousAnswer(db: Database, parent: RunRow): Record<string, unknown> {
@@ -493,7 +516,13 @@ export async function publishRun(db: Database, runId: number, dependencies: Cycl
       toPost: approved,
     });
   } catch (error) {
-    if (error instanceof Stop) throw new PublishError(409, error.failure.code, error.failure.params);
+    if (error instanceof Stop) {
+      if (error.status === "skipped") {
+        updateRun(db, runId, { status: "skipped", error: error.message, failure: error.failure, finishedAt: new Date().toISOString() });
+        note("decide", "expired", error.failure.code);
+      }
+      throw new PublishError(409, error.failure.code, error.failure.params);
+    }
     throw new PublishError(502, "unexpected", { detail: error instanceof Error ? error.message : String(error) });
   } finally {
     dependencies.onChange?.();

@@ -94,7 +94,7 @@ export function classify(input: ClassifyInput): Classification {
 
   const others = otherReviewers(input);
   const limit = input.policies.maxReviewers;
-  if (limit !== NO_REVIEWER_LIMIT && others.length >= limit) {
+  if (reviewerLimitReached(input) !== null) {
     return {
       state: "other_reviewer",
       waitingOn: "other_reviewer",
@@ -210,7 +210,22 @@ function requestedMe(input: ClassifyInput): boolean {
   return input.reviewers.some((reviewer) => reviewer.userRef === input.identityRef && reviewer.requested === true);
 }
 
-function otherReviewers(input: ClassifyInput): ReviewerState[] {
+export type SlotInput = Pick<ClassifyInput, "identityRef" | "authorRef" | "reviewers"> & { policies: Pick<Policies, "maxReviewers" | "reviewCounts"> };
+
+export function reviewerLimitReached(input: SlotInput): ReviewerState[] | null {
+  const others = otherReviewers(input);
+  const limit = input.policies.maxReviewers;
+  return limit !== NO_REVIEWER_LIMIT && others.length >= limit ? others : null;
+}
+
+export function slotTakenBy(input: SlotInput & { myVerdict: Verdict | null }): string | null {
+  if (input.myVerdict !== null) return null;
+  if (input.reviewers.some((reviewer) => reviewer.userRef === input.identityRef && reviewer.verdict !== null)) return null;
+  const others = reviewerLimitReached(input);
+  return others === null ? null : others.map((reviewer) => reviewer.name ?? reviewer.userRef).join(", ");
+}
+
+function otherReviewers(input: SlotInput): ReviewerState[] {
   const countsComments = input.policies.reviewCounts === "verdict_or_comment";
   return input.reviewers.filter(
     (reviewer) =>
