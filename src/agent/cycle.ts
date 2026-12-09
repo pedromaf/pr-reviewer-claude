@@ -38,6 +38,7 @@ import {
   readChecks,
   readReview,
   readRevision,
+  settleThreads,
   REVISION_SCHEMA,
   REVIEW_SCHEMA,
   VERIFY_SCHEMA,
@@ -254,12 +255,12 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
       reply = revised?.reply ?? null;
     }
     if (read === null) throw new Stop("failed", "answer_unreadable", { pass: "review" });
-    const answer = onlyKnownThreads(read, new Set(mode === "rereview" ? threads.mine.map((thread) => thread.id) : []));
+    const known = onlyKnownThreads(read, new Set(mode === "rereview" ? threads.mine.map((thread) => thread.id) : []));
 
-    const drafts = items(answer);
+    const drafts = items(known);
     const anchors = drafts.map((comment) => anchorProblem(comment, space, provider.features.inlineOutsideDiff));
-    const mayRequestChanges = drafts.length > 0 || answer.threads.some((thread) => thread.status === "still_open");
-    const checkText = reviewText && mayRequestChanges && answer.summary.trim() !== "";
+    const mayRequestChanges = drafts.length > 0 || known.threads.some((thread) => thread.status !== "fixed");
+    const checkText = reviewText && mayRequestChanges && known.summary.trim() !== "";
     let checks = null;
     if (drafts.some((_comment, index) => anchors[index] === null) || checkText) {
       if (!("verify" in run.outputs)) {
@@ -267,26 +268,27 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
         if (fresh === null || fresh.state !== "open") throw new Stop("skipped", "pr_not_open");
         ensureSlot(fresh, item, connection.identityRef);
       }
-      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts, checkText ? answer.summary : null)));
+      checks = readChecks(await invoke("verify", VERIFY_SCHEMA, VERIFY_INSTRUCTIONS, verifyPrompt(drafts, checkText ? known.summary : null)));
       if (checks === null) throw new Stop("failed", "answer_unreadable", { pass: "verify" });
     }
 
     const judged = judge(drafts, anchors, checks);
+    const answer = { ...known, threads: settleThreads(known.threads, judged) };
     const missing = missingReplies(answer, answeredByOthers(threads.mine));
     if (missing.length > 0) note("decide", "missing_reply", missing.join(", "));
     const textCheck = checkText ? checks?.find((check) => check.index === drafts.length) : undefined;
     const summary = textCheck?.outcome === "fix" && textCheck.body !== null ? textCheck.body : answer.summary;
-    let decision = decide(answer, judged, missing);
+    const decision = decide(answer, judged);
+    saveComments(db, runId, judged);
+    updateRun(db, runId, { threads: answer.threads, agentReply: reply, summary, reason: answer.reason });
+    if (answer.verdict === "unclear" && decision === "approve") throw new Stop("failed", "review_unclear", { reason: answer.reason });
     if (reviewText && decision === "request_changes" && (summary.trim() === "" || textCheck === undefined || textCheck.outcome === "drop")) {
       note("decide", "review_text_missing", textCheck?.reason ?? null);
-      decision = "needs_you";
+      throw new Stop("failed", "review_text_missing");
     }
-    saveComments(db, runId, judged);
     note("decide", decision, `${judged.filter((comment) => comment.status !== "dropped").length} of ${judged.length} comments stand`);
 
-    updateRun(db, runId, { threads: answer.threads, agentReply: reply });
-
-    if (!run.rehearsal && parent === null && decision !== "needs_you") {
+    if (!run.rehearsal && parent === null) {
       const standing = runComments(db, runId).filter((comment) => comment.status !== "dropped");
       await act({
         db,
@@ -306,7 +308,7 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     }
 
     updateRun(db, runId, {
-      status: decision === "needs_you" ? "needs_you" : "done",
+      status: "done",
       decision,
       summary,
       reason: answer.reason,

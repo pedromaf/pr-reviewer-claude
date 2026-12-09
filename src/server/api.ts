@@ -312,7 +312,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
     const run = getRun(db, Number(c.req.param("id")));
     const body = (await c.req.json()) as Record<string, unknown>;
     if (run === null) return c.json({ error: "Unknown review." }, 404);
-    if (run.status !== "needs_you" || run.appliedAt !== null) return c.json({ error: "Only a review waiting for you can be talked over." }, 409);
+    if (!publishable(run)) return c.json({ error: "Only a review waiting for you can be talked over." }, 409);
     if (!isText(body["message"])) return c.json({ error: "message is required." }, 400);
     const entry = agentQueue.revise(run, body["message"].trim());
     return entry === null ? c.json({ error: "This pull request already has a review queued or running." }, 409) : c.json(entry, 202);
