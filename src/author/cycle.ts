@@ -524,7 +524,15 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
         item.number,
       );
     }
-    writeEvent(db, item.repositoryId, item.number, "pushed", at(), String(run.commits.length), "author_agent");
+    writeEvent(
+      db,
+      item.repositoryId,
+      item.number,
+      "pushed",
+      at(),
+      JSON.stringify({ commits: run.commits.length, mergedBase: run.work?.mergedBase === true, conflict: run.work?.conflict === true }),
+      "author_agent",
+    );
     note("publish", "pushed", `${run.commits.length} commits`);
   }
   if (replies.length === 0) return;
@@ -542,6 +550,7 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
     body: null,
   });
   let posted = 0;
+  const outcomes: Record<string, number> = {};
   for (const [index, reply] of replies.entries()) {
     const outcome = result.comments[index];
     if (outcome?.externalId == null) {
@@ -549,12 +558,13 @@ async function publish({ db, run, provider, clone, auth, item, replies, note }: 
       continue;
     }
     posted++;
+    outcomes[reply.outcome] = (outcomes[reply.outcome] ?? 0) + 1;
     markReply(db, reply.id, "posted", outcome.externalId, null);
     if (reply.outcome === "fixed" && reply.path !== null && provider.resolveComment !== undefined) {
       await provider.resolveComment(item.repository, item.number, reply.threadId).catch(() => undefined);
     }
   }
-  writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "author_agent");
+  writeEvent(db, item.repositoryId, item.number, "commented", at(), JSON.stringify({ replies: posted, ...outcomes }), "author_agent");
   note("publish", "replied", `${posted} of ${replies.length}`);
   if (posted < replies.length) throw new Stop("failed", "replies_not_posted", { count: replies.length - posted });
 }

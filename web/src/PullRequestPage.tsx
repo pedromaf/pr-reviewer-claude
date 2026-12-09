@@ -44,7 +44,8 @@ import {
 import { AgentPanel, ReviewButton, agentPosition } from "./AgentPanel.tsx";
 import { AuthorPanel } from "./AuthorPanel.tsx";
 import type { AuthorView } from "./api.ts";
-import { EVENT_COLOR, EVENT_LABEL, eventDetail, eventType } from "./events.ts";
+import { EVENT_COLOR, EVENT_LABEL, eventType } from "./events.ts";
+import { eventSummary } from "./eventSummary.ts";
 import { Snippet } from "./Snippet.tsx";
 import { useTranslate, type MessageKey } from "./i18n.ts";
 import { GitState, authorHasWork, STATE_COLOR, STATE_LABEL, WAITING_LABEL, initials, reason, reviewable, verdictColor, verdictLabel } from "./Queue.tsx";
@@ -444,7 +445,7 @@ export function PullRequestPage({
                         <TimelineEntry
                           label={label === undefined ? type : t(label)}
                           at={event.at}
-                          detail={eventDetail(event)}
+                          detail={eventSummary(event, t)}
                         />
                       ),
                     };

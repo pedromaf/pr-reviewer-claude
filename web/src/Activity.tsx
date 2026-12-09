@@ -4,7 +4,8 @@ import { App as AntApp, Button, Card, Descriptions, Empty, Flex, Modal, Popconfi
 import { DeleteOutlined, ExportOutlined } from "@ant-design/icons";
 
 import { api, type ActivityEvent, type Repository } from "./api.ts";
-import { EVENT_COLOR, EVENT_LABEL, eventDetail, eventType } from "./events.ts";
+import { EVENT_COLOR, EVENT_LABEL, eventType } from "./events.ts";
+import { eventSummary } from "./eventSummary.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const PAGE = 25;
@@ -175,7 +176,7 @@ export function Activity({ repositories, tick }: { repositories: Repository[]; t
                     </Tag>
                   ),
                 },
-                { key: "detail", label: t("activityDetail"), children: eventDetail(opened) ?? "—" },
+                { key: "detail", label: t("activityDetail"), children: eventSummary(opened, t) ?? "—" },
                 { key: "when", label: t("columnWhen"), children: new Date(opened.at).toLocaleString() },
                 { key: "by", label: t("activityBy"), children: actorLabel(opened, t) },
                 { key: "repository", label: t("activityRepository"), children: opened.repository },

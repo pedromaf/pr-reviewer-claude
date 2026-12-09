@@ -61,14 +61,14 @@ export async function runAction(
 
       await provider.setVerdict(item.repository, number, verdict);
       recordReview(db, repositoryId, number, item.head, verdict, now);
-      writeEvent(db, repositoryId, number, action, now, null);
+      writeEvent(db, repositoryId, number, action, now, JSON.stringify({ head: item.head.slice(0, 8) }));
       return { ok: true, detail: verdict ?? "cleared" };
     }
 
     if (action === "merge") {
       await provider.merge(item.repository, number, { strategy: item.policies.mergeStrategy, head: item.head });
       recordMerged(db, repositoryId, number, now);
-      writeEvent(db, repositoryId, number, "merged", now, null);
+      writeEvent(db, repositoryId, number, "merged", now, JSON.stringify({ strategy: item.policies.mergeStrategy }));
       return { ok: true, detail: "merged" };
     }
 
@@ -90,7 +90,7 @@ export async function runAction(
     );
     if (!result.alreadyUpToDate) {
       markHeadFromSync(db, repositoryId, number, result.commit);
-      writeEvent(db, repositoryId, number, "synced", now, result.commit.slice(0, 8));
+      writeEvent(db, repositoryId, number, "synced", now, JSON.stringify({ commit: result.commit.slice(0, 8) }));
     }
     return { ok: true, detail: result.alreadyUpToDate ? "already up to date" : result.commit };
   } catch (error) {

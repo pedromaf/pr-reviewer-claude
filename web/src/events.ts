@@ -4,10 +4,6 @@ export function eventType(event: { type: string; detail: string | null }): strin
   return event.type === "departed" && (event.detail === "merged" || event.detail === "closed") ? event.detail : event.type;
 }
 
-export function eventDetail(event: { type: string; detail: string | null }): string | null {
-  return eventType(event) === event.type ? event.detail : null;
-}
-
 export const EVENT_LABEL: Record<string, MessageKey> = {
   discovered: "eventDiscovered",
   head_changed: "eventHeadChanged",
