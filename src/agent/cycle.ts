@@ -156,7 +156,16 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     note("prepare", "checkout", head.slice(0, 12));
 
     const threads = buildThreads(detail.comments, connection.identityRef, detail.pullRequest.author.ref);
-    const previous: PreviousReview | null = mode === "review" ? null : { reviewedHead: item.reviewedHead, threads: threads.mine };
+    const repliesOnly = mode === "rereview" && parent === null && item.reviewedHead !== null && sameCommit(item.reviewedHead, head);
+    const previous: PreviousReview | null =
+      mode === "review"
+        ? null
+        : {
+            reviewedHead: item.reviewedHead,
+            codeChanged: !repliesOnly,
+            threads: threads.mine.map((thread) => ({ ...thread, answered: thread.replies.length > 0 && !thread.replies[thread.replies.length - 1]!.byMe })),
+          };
+    if (repliesOnly) note("prepare", "replies_only", "no new commit since my review: only the replies are weighed");
 
     workspace = await (dependencies.prepare ?? prepareWorkspace)({
       dataDir: dependencies.dataDir,
@@ -233,11 +242,11 @@ export async function reviewCycle(db: Database, runId: number, dependencies: Cyc
     };
 
     const reviewText = provider.features.requestChangesBody;
-    const instructions = reviewInstructions(mode, instructionsFor(db, item.repositoryId), reviewText);
+    const instructions = reviewInstructions(mode, instructionsFor(db, item.repositoryId), reviewText, repliesOnly);
     let read;
     let reply: string | null = null;
     if (parent === null) {
-      read = readReview(await invoke("review", REVIEW_SCHEMA, instructions, reviewPrompt(mode)));
+      read = readReview(await invoke("review", REVIEW_SCHEMA, instructions, reviewPrompt(mode, repliesOnly)));
     } else {
       const revised = readRevision(await invoke("review", REVISION_SCHEMA, `${instructions}\n${REVISION_RULES}`, revisionPrompt(run.personNote ?? "")));
       read = revised?.answer ?? null;

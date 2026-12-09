@@ -310,6 +310,7 @@ export function listQueue(db: Database): QueueItem[] {
       authoredAt: row.authored_at,
       conflict: row.conflict,
       policies,
+      now: new Date().toISOString(),
     });
 
     return {

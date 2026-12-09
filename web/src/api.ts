@@ -209,7 +209,8 @@ export type PolicyKey =
   | "min_approvals"
   | "merge_strategy"
   | "merge_after_approval"
-  | "base_sync";
+  | "base_sync"
+  | "author_quiet_minutes";
 
 export type PolicyValue = boolean | number | string;
 

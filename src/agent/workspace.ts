@@ -10,7 +10,8 @@ import type { Thread } from "./threads.ts";
 
 export type PreviousReview = {
   reviewedHead: string | null;
-  threads: Thread[];
+  codeChanged: boolean;
+  threads: (Thread & { answered: boolean })[];
 };
 
 export type WorkspaceInput = {

@@ -19,6 +19,7 @@ export type Policies = {
   mergeStrategy: MergeStrategy;
   mergeAfterApproval: boolean;
   baseSync: BaseSync;
+  authorQuietMinutes: number;
 };
 
 export type PolicyKey =
@@ -29,7 +30,8 @@ export type PolicyKey =
   | "min_approvals"
   | "merge_strategy"
   | "merge_after_approval"
-  | "base_sync";
+  | "base_sync"
+  | "author_quiet_minutes";
 
 export type PolicyValue = boolean | number | string;
 
@@ -49,6 +51,7 @@ export const POLICY_CATALOG: readonly PolicySpec[] = [
   { key: "target_branch", type: "filter", kind: "branch", initial: ANY_BRANCH },
   { key: "only_when_requested", type: "filter", kind: "boolean", initial: true },
   { key: "max_reviewers", type: "filter", kind: "integer", min: NO_REVIEWER_LIMIT, max: 10, initial: 1 },
+  { key: "author_quiet_minutes", type: "filter", kind: "integer", min: 0, max: 240, initial: 0 },
   { key: "review_counts", type: "filter", kind: "choice", choices: REVIEW_COUNTS, initial: "verdict_or_comment" },
   { key: "min_approvals", type: "gate", kind: "integer", min: 1, max: 10, initial: 1 },
   { key: "merge_strategy", type: "gate", kind: "choice", choices: MERGE_STRATEGIES, initial: "merge_commit" },
@@ -93,6 +96,7 @@ export function policiesFor(settings: readonly PolicySetting[], repositoryId: nu
     mergeStrategy: value("merge_strategy") as MergeStrategy,
     mergeAfterApproval: value("merge_after_approval") as boolean,
     baseSync: value("base_sync") as BaseSync,
+    authorQuietMinutes: value("author_quiet_minutes") as number,
   };
 }
 

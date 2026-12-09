@@ -174,6 +174,26 @@ describe("classify", () => {
     expect(classify(input({ ...asked, reviewers: [{ ...author("2026-12-07T20:04:10+00:00"), userRef: "someone" }] }))).toMatchObject({ state: "awaiting_author" });
   });
 
+  it("waits for the author to stop for a while before it comes back, when the repository asks for it", () => {
+    const asked = {
+      myVerdict: "changes_requested" as const,
+      reviewedHead: "aaaa",
+      head: "bbbb",
+      myVerdictAt: "2026-12-07T19:00:00Z",
+      headCommittedAt: "2026-12-07T20:00:00Z",
+      reviewers: [{ userRef: "author", name: "Author", verdict: null, participatedAt: "2026-12-07T20:10:00Z" }],
+    };
+    const waiting = { ...OPEN, authorQuietMinutes: 30 };
+
+    expect(classify(input({ ...asked, policies: waiting, now: "2026-12-07T20:30:00Z" }))).toMatchObject({
+      state: "awaiting_author",
+      rule: "author_working",
+      detail: { until: "2026-12-07T20:40:00.000Z" },
+    });
+    expect(classify(input({ ...asked, policies: waiting, now: "2026-12-07T20:41:00Z" }))).toMatchObject({ state: "awaiting_review", rule: "pushed_after_review" });
+    expect(classify(input({ ...asked, policies: { ...OPEN, authorQuietMinutes: 0 }, now: "2026-12-07T20:11:00Z" }))).toMatchObject({ state: "awaiting_review" });
+  });
+
   it("comes back to me once the author pushes after my request", () => {
     const result = classify(
       input({ myVerdict: "changes_requested", reviewedHead: "aaaa", head: "bbbb" }),

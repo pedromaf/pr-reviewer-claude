@@ -462,6 +462,45 @@ describe("reviewCycle, a second review", () => {
   });
 });
 
+describe("reviewCycle, a second review with only replies", () => {
+  it("tells the agent that the code did not change and which threads were answered", async () => {
+    const thread = [
+      { id: "c1", parentId: null, author: { ref: "me", name: "Me" }, body: "Crashes on an empty list.", createdAt: "1", updatedAt: null, inline: { path: "src/app.ts", from: null, to: 3, outdated: false }, resolved: false },
+      { id: "c2", parentId: "c1", author: { ref: "author", name: "Author" }, body: "It cannot be empty here.", createdAt: "2", updatedAt: null, inline: null, resolved: false },
+      { id: "c3", parentId: null, author: { ref: "me", name: "Me" }, body: "Leaks the token.", createdAt: "3", updatedAt: null, inline: { path: "src/app.ts", from: null, to: 5, outdated: false }, resolved: false },
+    ];
+    const context = setup({
+      comments: thread,
+      review: {
+        summary: "",
+        verdict: "approve",
+        reason: "",
+        comments: [],
+        threads: [
+          { id: "c1", status: "author_right", blocking: true, reply: "Right, it is filtered before." },
+          { id: "c3", status: "fixed", blocking: true, reply: null },
+        ],
+      },
+      verify: { checks: [{ index: 0, outcome: "keep", body: null, reason: "" }] },
+    });
+    const { db, repositoryId, dependencies } = context;
+    db.prepare("INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 7, 'me', 'Me', 'changes_requested', ?)").run(repositoryId, NOW);
+    db.prepare("INSERT INTO review (repository_id, number, reviewed_at, reviewed_head, head_source, my_verdict) VALUES (?, 7, ?, 'abc123', 'author', 'changes_requested')").run(repositoryId, NOW);
+    db.prepare("INSERT INTO pr_reviewer (repository_id, number, user_ref, user_name, verdict, updated_at) VALUES (?, 7, 'author', 'Author', NULL, '2099-01-01T00:00:00Z')").run(repositoryId);
+    const runId = createRun(db, repositoryId, 7, "review", true, NOW);
+
+    await cycle(db, runId, dependencies);
+
+    const input = context.prepared[0] as { previous: { codeChanged: boolean; threads: { id: string; answered: boolean }[] } };
+    expect(input.previous.codeChanged).toBe(false);
+    expect(input.previous.threads.map((item) => [item.id, item.answered])).toEqual([
+      ["c1", true],
+      ["c3", false],
+    ]);
+    expect(runEvents(db, runId).some((event) => event.kind === "replies_only")).toBe(true);
+  });
+});
+
 describe("publishing what waits for the person", () => {
   const two = {
     summary: "Two points.",
