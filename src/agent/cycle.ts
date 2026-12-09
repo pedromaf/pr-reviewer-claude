@@ -363,10 +363,12 @@ async function act(action: Action): Promise<void> {
   });
 
   let posted = 0;
+  let postedReplies = 0;
   toPost.forEach((comment, index) => {
     const outcome = result.comments[index];
     if (outcome?.externalId != null) {
       posted++;
+      if (comment.inReplyTo !== null) postedReplies++;
       markComment(db, comment.id, "posted", outcome.externalId, null);
       if (comment.inReplyTo === null) recordPostedComment(db, item.repositoryId, item.number, { ...comment, externalId: outcome.externalId }, at());
     } else {
@@ -374,13 +376,13 @@ async function act(action: Action): Promise<void> {
     }
   });
   if (toPost.length > 0) {
-    writeEvent(db, item.repositoryId, item.number, "commented", at(), String(posted), "reviewer_agent");
+    writeEvent(db, item.repositoryId, item.number, "commented", at(), JSON.stringify({ comments: posted - postedReplies, replies: postedReplies }), "reviewer_agent");
     note("decide", "posted", `${posted} of ${toPost.length} comments`);
   }
 
   if (result.verdictError !== null) throw new Stop("failed", "verdict_not_applied", { detail: result.verdictError });
   recordReview(db, item.repositoryId, item.number, head, verdict, at());
-  writeEvent(db, item.repositoryId, item.number, decision, at(), null, "reviewer_agent");
+  writeEvent(db, item.repositoryId, item.number, decision, at(), JSON.stringify({ head: head.slice(0, 8) }), "reviewer_agent");
   note("decide", verdict);
   if (posted < toPost.length) throw new Stop("failed", "comments_not_posted", { count: toPost.length - posted });
 
@@ -413,7 +415,7 @@ async function mergeIfAllowed(action: Action): Promise<void> {
   }
   const mergedAt = new Date().toISOString();
   recordMerged(db, item.repositoryId, item.number, mergedAt);
-  writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, null, "reviewer_agent");
+  writeEvent(db, item.repositoryId, item.number, "merged", mergedAt, JSON.stringify({ strategy: item.policies.mergeStrategy }), "reviewer_agent");
   note("decide", "merged");
 }
 

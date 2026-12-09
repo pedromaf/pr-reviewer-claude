@@ -81,7 +81,8 @@ export async function syncRepository(
       writeEvent(db, repository.id, number, "discovered", now, null, "sync", author?.name ?? null);
     }
     for (const number of pushed) {
-      writeEvent(db, repository.id, number, "head_changed", now, null, "sync");
+      const head = live.find((pr) => pr.number === number)?.head ?? null;
+      writeEvent(db, repository.id, number, "head_changed", now, head === null ? null : JSON.stringify({ head: head.slice(0, 8) }), "sync");
     }
     for (const item of departed) {
       markDeparted(db, repository.id, item, now);
