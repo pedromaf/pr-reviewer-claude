@@ -70,12 +70,13 @@ export function writeEvent(
   at: string,
   detail: string | null,
   actor: EventActor = "me",
+  actorName: string | null = null,
 ): void {
   db.prepare(
-    `INSERT INTO event (repository_id, number, type, at, detail, actor, title, author, url, source_branch, target_branch)
-     SELECT ?, ?, ?, ?, ?, ?, p.title, COALESCE(p.author_name, p.author_ref), p.url, p.source_branch, p.target_branch
+    `INSERT INTO event (repository_id, number, type, at, detail, actor, actor_name, title, author, url, source_branch, target_branch)
+     SELECT ?, ?, ?, ?, ?, ?, ?, p.title, COALESCE(p.author_name, p.author_ref), p.url, p.source_branch, p.target_branch
      FROM (SELECT 1) LEFT JOIN pull_request p ON p.repository_id = ? AND p.number = ?`,
-  ).run(repositoryId, number, type, at, detail, actor, repositoryId, number);
+  ).run(repositoryId, number, type, at, detail, actor, actorName, repositoryId, number);
 }
 
 export function recordPostedComment(

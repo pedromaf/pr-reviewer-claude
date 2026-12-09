@@ -4,7 +4,7 @@ import { App as AntApp, Button, Card, Descriptions, Empty, Flex, Modal, Popconfi
 import { DeleteOutlined, ExportOutlined } from "@ant-design/icons";
 
 import { api, type ActivityEvent, type Repository } from "./api.ts";
-import { EVENT_COLOR, EVENT_LABEL } from "./events.ts";
+import { EVENT_COLOR, EVENT_LABEL, eventDetail, eventType } from "./events.ts";
 import { useTranslate, type MessageKey, type Translate } from "./i18n.ts";
 
 const PAGE = 25;
@@ -17,11 +17,13 @@ const ACTOR: Record<string, MessageKey> = {
 };
 
 function actionLabel(event: ActivityEvent, t: Translate): string {
-  const key = EVENT_LABEL[event.type];
-  return key === undefined ? event.type : t(key);
+  const type = eventType(event);
+  const key = EVENT_LABEL[type];
+  return key === undefined ? type : t(key);
 }
 
 function actorLabel(event: ActivityEvent, t: Translate): string {
+  if (event.actorName !== null) return event.actorName;
   const key = event.actor === null ? undefined : ACTOR[event.actor];
   return key === undefined ? "—" : t(key);
 }
@@ -135,7 +137,7 @@ export function Activity({ repositories, tick }: { repositories: Repository[]; t
               dataIndex: "type",
               width: 200,
               render: (_type: string, event) => (
-                <Tag color={EVENT_COLOR[event.type] ?? "default"} style={{ marginInlineEnd: 0 }}>
+                <Tag color={EVENT_COLOR[eventType(event)] ?? "default"} style={{ marginInlineEnd: 0 }}>
                   {actionLabel(event, t)}
                 </Tag>
               ),
@@ -168,12 +170,12 @@ export function Activity({ repositories, tick }: { repositories: Repository[]; t
                   key: "action",
                   label: t("activityAction"),
                   children: (
-                    <Tag color={EVENT_COLOR[opened.type] ?? "default"} style={{ marginInlineEnd: 0 }}>
+                    <Tag color={EVENT_COLOR[eventType(opened)] ?? "default"} style={{ marginInlineEnd: 0 }}>
                       {actionLabel(opened, t)}
                     </Tag>
                   ),
                 },
-                { key: "detail", label: t("activityDetail"), children: opened.detail ?? "—" },
+                { key: "detail", label: t("activityDetail"), children: eventDetail(opened) ?? "—" },
                 { key: "when", label: t("columnWhen"), children: new Date(opened.at).toLocaleString() },
                 { key: "by", label: t("activityBy"), children: actorLabel(opened, t) },
                 { key: "repository", label: t("activityRepository"), children: opened.repository },

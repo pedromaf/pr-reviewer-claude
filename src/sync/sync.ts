@@ -12,6 +12,7 @@ export type Departed = {
   number: number;
   title: string;
   state: Exclude<PullRequestState, "open">;
+  by: string | null;
 };
 
 export type SyncResult = {
@@ -76,14 +77,15 @@ export async function syncRepository(
     }
 
     for (const number of discovered) {
-      writeEvent(db, repository.id, number, "discovered", now, null, "sync");
+      const author = live.find((pr) => pr.number === number)?.author;
+      writeEvent(db, repository.id, number, "discovered", now, null, "sync", author?.name ?? null);
     }
     for (const number of pushed) {
       writeEvent(db, repository.id, number, "head_changed", now, null, "sync");
     }
     for (const item of departed) {
       markDeparted(db, repository.id, item, now);
-      writeEvent(db, repository.id, item.number, "departed", now, item.state, "sync");
+      writeEvent(db, repository.id, item.number, "departed", now, item.state, "sync", item.by);
     }
 
     db.exec("COMMIT");
@@ -153,7 +155,8 @@ async function resolveDeparted(
   for (const row of missing) {
     const current = await provider.getPullRequest(repository.name, row.number);
     const state = current === null || current.state === "open" ? "closed" : current.state;
-    departed.push({ number: row.number, title: current?.title ?? row.title, state });
+    const by = current?.closedBy;
+    departed.push({ number: row.number, title: current?.title ?? row.title, state, by: by === undefined ? null : (by.name ?? null) });
   }
 
   return departed;

@@ -368,6 +368,7 @@ export type EventRow = {
   at: string;
   detail: string | null;
   actor: string | null;
+  actorName: string | null;
   title: string | null;
   author: string | null;
   url: string | null;
@@ -376,7 +377,7 @@ export type EventRow = {
 };
 
 const EVENT_COLUMNS = `e.id, e.repository_id AS repositoryId, r.name AS repository, e.number, e.type, e.at, e.detail,
-       e.actor, e.title, e.author, e.url, e.source_branch AS sourceBranch, e.target_branch AS targetBranch`;
+       e.actor, e.actor_name AS actorName, e.title, e.author, e.url, e.source_branch AS sourceBranch, e.target_branch AS targetBranch`;
 
 export function listEvents(db: Database, limit = 100, offset = 0, repositoryId: number | null = null): EventRow[] {
   return db
