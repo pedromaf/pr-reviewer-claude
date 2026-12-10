@@ -27,6 +27,7 @@ import { Autonomous } from "../service/autonomous.ts";
 import { AccountUsageReader } from "../service/accountUsage.ts";
 import { createApi, mirrorsInUse } from "./api.ts";
 import { cacheHeaders } from "./caching.ts";
+import { localRequestsOnly } from "./localOnly.ts";
 
 const config = loadConfig();
 ensureDataDir(config);
@@ -62,6 +63,7 @@ const poller = new Poller(db, {
 });
 
 const app = new Hono();
+app.use("*", localRequestsOnly(config.port));
 const server = { close: () => process.exit(0) };
 app.route("/api", createApi({ db, config, poller, agentQueue, authorQueue, notifications, autonomous, accountUsage: new AccountUsageReader(db, config.dataDir), onQuit: () => {
   poller.stop();
