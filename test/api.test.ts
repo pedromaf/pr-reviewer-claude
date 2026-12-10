@@ -80,6 +80,14 @@ describe("GET /health", () => {
 
     expect(body.schemaVersion).toBeGreaterThan(0);
   });
+
+  it("reports the executable running the server, so a launcher can tell its own server apart", async () => {
+    const { app } = build();
+
+    const body = (await (await app.request("/health")).json()) as { runtime: string };
+
+    expect(body.runtime).toBe(process.execPath);
+  });
 });
 
 describe("GET /queue", () => {
