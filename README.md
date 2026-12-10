@@ -16,9 +16,10 @@ something changes.
 
 ## Status
 
-Version 1.0, in daily use on Windows with Bitbucket Cloud. The GitHub adapter is
-covered by tests but has not reviewed a pull request live yet. `docs/design.md`
-describes how it works and why.
+Version 1.1, in daily use on Windows with Bitbucket Cloud, now with a Windows
+installer and its own window. The GitHub adapter is covered by tests but has not
+reviewed a pull request live yet. `docs/design.md` describes how it works and
+why.
 
 ## Installing on Windows
 
