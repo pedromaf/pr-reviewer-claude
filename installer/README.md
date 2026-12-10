@@ -1,4 +1,4 @@
-# Windows installer (experiment)
+# Windows installer
 
 Builds `PR-Reviewer-Setup-<version>.exe`, which installs the app for the current
 user with no administrator rights. The user does not need Node or git installed.

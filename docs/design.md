@@ -844,6 +844,36 @@ This is a small script plus a generated `.lnk`, with no packaging and no native
 dependency, which is the whole reason the application is a local server and a
 browser page rather than a desktop shell.
 
+**The installer adds a window without changing that.** For someone who only
+wants to use the app, `installer/` builds a per-user setup that carries its own
+Node and MinGit, so the machine needs neither. The window is a thin launcher, not
+a second interface: a .NET Framework 4.8 WinForms program hosting the same page
+in WebView2. Both ship with Windows 10 and 11, so the launcher is a few hundred
+kilobytes and adds no runtime, where Electron would bundle a second Chromium.
+The server, the page and the browser route stay exactly as they are; the window
+is one more client of `127.0.0.1`, and it passes the request filter like any
+local program.
+
+- **The launcher owns the lifecycle, not the server.** It starts the server if
+  the port does not answer, keeps running in the tray when the window closes,
+  and asks once whether closing means background or quit. A remembered quit
+  only asks again when an agent is working, because that is when quitting costs
+  something.
+- **One launcher per installation folder.** Named events and a mutex carry a
+  hash of the folder, so a second copy (a test install, say) never answers for
+  the first.
+- **`--stop` only stops its own server.** `/api/health` reports the
+  executable running the server, and the launcher compares it with its own
+  bundled Node before stopping anything, so installing or uninstalling never
+  kills a server started from a clone on the same port.
+- **The title bar is drawn by the launcher.** Windows only lets an app pick a
+  light or dark version of the system caption buttons, so matching the page
+  means drawing the bar. The system frame stays, by removing only the caption
+  area in `WM_NCCALCSIZE`, so dragging, snapping, resizing, the shadow and the
+  rounded corners still come from Windows. The bar follows the page's theme
+  through a small script the launcher injects, which posts the theme whenever
+  `data-theme` changes.
+
 **The icon is a committed `.ico`, built from a PNG by a script.** The shortcut
 points at `assets\icon.ico` inside the repository instead of at a file the
 installer would copy elsewhere, so moving the repository means reinstalling the
