@@ -11,7 +11,7 @@ namespace PrReviewer.Launcher;
 
 internal static class Server
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(2) };
+    private static readonly HttpClient Http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(2) };
 
     public static bool Healthy(Installation install) => Health(install) is not null;
 
@@ -51,10 +51,16 @@ internal static class Server
         return WaitFor(install, healthy: true, TimeSpan.FromSeconds(60), process);
     }
 
-    public static bool Stop(Installation install)
+    public static bool StopOwn(Installation install)
     {
         var health = Health(install);
         if (health is null || !RunsOwnRuntime(install, health)) return true;
+        return Quit(install);
+    }
+
+    public static bool Quit(Installation install)
+    {
+        if (!Healthy(install)) return true;
         try
         {
             using var response = Http.PostAsync(install.BaseUrl + "api/quit", new StringContent("")).GetAwaiter().GetResult();
@@ -63,6 +69,27 @@ internal static class Server
         {
         }
         return WaitFor(install, healthy: false, TimeSpan.FromSeconds(15), null);
+    }
+
+    public static bool AgentsBusy(Installation install) =>
+        QueueBusy(install, "api/agent/queue") || QueueBusy(install, "api/author/queue");
+
+    private static bool QueueBusy(Installation install, string path)
+    {
+        try
+        {
+            using var response = Http.GetAsync(install.BaseUrl + path).GetAwaiter().GetResult();
+            if (!response.IsSuccessStatusCode) return false;
+            var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            var queue = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body);
+            var running = queue.TryGetValue("running", out var current) && current is not null;
+            var waiting = queue.TryGetValue("queued", out var queued) && queued is System.Collections.ICollection items && items.Count > 0;
+            return running || waiting;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private static Process Start(Installation install)

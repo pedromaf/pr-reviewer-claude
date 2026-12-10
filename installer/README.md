@@ -28,8 +28,30 @@ In `%LOCALAPPDATA%\Programs\PR Reviewer`:
 
 The installer adds a Start menu entry and, optionally, a desktop shortcut and
 **Start with Windows**. That option runs `PR Reviewer.exe --background`, which
-starts the server without a window, so notifications arrive with the window
-closed.
+starts the server and sits in the tray without a window, so notifications
+arrive with the window closed.
+
+## Window and tray
+
+While the launcher runs it shows an icon in the tray. Clicking it opens the
+window; its menu opens the window, quits, and, once a choice was remembered,
+asks again on the next close.
+
+Closing the window asks whether to keep running in the background or quit,
+with **Remember my choice**. Keeping it running closes the window for real, so
+WebView2 gives its memory back, and leaves the server and the tray icon; the
+first time, a balloon says where the app went. Quitting stops the server and the
+launcher. When an agent is working or has pull requests queued, the dialog says
+quitting interrupts that work, and a remembered quit asks for confirmation in
+that case only. The app's own **Quit** button stops the server and ends the
+launcher too.
+
+The choice lives in `HKCU\Software\PR Reviewer` (`CloseAction`: `ask`,
+`background` or `quit`), next to the window's last size and position.
+
+One launcher runs per installation folder. Opening the app again signals the
+running launcher, which shows its window; a second `--background` exits
+quietly.
 
 Data stays in `%LOCALAPPDATA%\pr-reviewer`, the same folder as a run from the
 repository, and is kept on uninstall. The server's output goes to
@@ -40,12 +62,14 @@ repository, and is kept on uninstall. The server's output goes to
 | Command | Effect |
 |---|---|
 | `PR Reviewer.exe` | Starts the server if needed and opens the window |
-| `PR Reviewer.exe --background` | Starts the server if needed, no window |
-| `PR Reviewer.exe --stop` | Stops the server, only if it runs on this installation's Node |
+| `PR Reviewer.exe --background` | Starts the server if needed, tray icon only |
+| `PR Reviewer.exe --stop` | Ends the running launcher, then stops the server only if it runs on this installation's Node |
 
 Installing over an existing installation and uninstalling run `--stop` first.
 `--stop` checks the `runtime` that `/api/health` reports, so it never stops a
-server started from a clone of the repository on the same port.
+server started from a clone of the repository on the same port. Quitting from
+the window or the tray stops whichever server the window shows, like the app's
+own Quit button.
 
 ## Known gaps
 

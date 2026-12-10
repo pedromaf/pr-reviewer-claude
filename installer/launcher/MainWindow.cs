@@ -1,8 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Drawing;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -13,23 +11,20 @@ namespace PrReviewer.Launcher;
 internal sealed class MainWindow : Form
 {
     private const string WindowKey = @"Software\PR Reviewer\Window";
-    private const int DarkTitleBarAttribute = 20;
-    private static readonly Color Background = Color.FromArgb(20, 20, 20);
-
-    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
     private readonly Installation _install;
+    private readonly TrayContext _owner;
     private readonly Label _status;
     private readonly WebView2 _web;
-    private readonly RegisteredWaitHandle _activationWait;
+    private bool _closing;
 
-    public MainWindow(Installation install, EventWaitHandle activation)
+    public MainWindow(Installation install, TrayContext owner)
     {
         _install = install;
+        _owner = owner;
         Text = "PR Reviewer";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        BackColor = Background;
+        BackColor = Theme.Background;
         StartPosition = FormStartPosition.Manual;
         MinimumSize = new Size(800, 500);
         LoadBounds();
@@ -38,34 +33,47 @@ internal sealed class MainWindow : Form
         {
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = Color.FromArgb(200, 200, 200),
-            BackColor = Background,
+            ForeColor = Theme.Muted,
+            BackColor = Theme.Background,
             Font = new Font("Segoe UI", 12f),
             Text = Texts.Starting,
         };
         _web = new WebView2
         {
             Dock = DockStyle.Fill,
-            DefaultBackgroundColor = Background,
+            DefaultBackgroundColor = Theme.Background,
             Visible = false,
         };
         Controls.Add(_web);
         Controls.Add(_status);
+    }
 
-        _activationWait = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => BeginInvoke(new Action(BringForward)), null, Timeout.Infinite, false);
+    public void CloseNow()
+    {
+        if (IsDisposed) return;
+        _closing = true;
+        Close();
+    }
+
+    public void BringForward()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        TopMost = true;
+        TopMost = false;
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        var dark = 1;
-        DwmSetWindowAttribute(Handle, DarkTitleBarAttribute, ref dark, sizeof(int));
+        Theme.DarkTitleBar(Handle);
     }
 
     protected override async void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        var running = await Task.Run(() => Server.Ensure(_install));
+        var running = await _owner.ServerReady();
+        if (IsDisposed) return;
         if (!running)
         {
             _status.Text = Texts.ServerFailed(_install.ServerLog);
@@ -82,6 +90,7 @@ internal sealed class MainWindow : Form
             _status.Text = Texts.WebViewMissing;
             return;
         }
+        if (IsDisposed) return;
 
         var core = _web.CoreWebView2;
         core.Settings.IsStatusBarEnabled = false;
@@ -97,7 +106,7 @@ internal sealed class MainWindow : Form
             args.Cancel = true;
             OpenOutside(args.Uri);
         };
-        core.WindowCloseRequested += (_, _) => Close();
+        core.WindowCloseRequested += (_, _) => _owner.ExitAll();
         core.NavigationCompleted += (_, _) =>
         {
             _web.Visible = true;
@@ -108,8 +117,13 @@ internal sealed class MainWindow : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (!_closing && e.CloseReason == CloseReason.UserClosing)
+        {
+            e.Cancel = true;
+            BeginInvoke(new Action(() => _owner.RequestClose(this)));
+            return;
+        }
         SaveBounds();
-        _activationWait.Unregister(null);
         base.OnFormClosing(e);
     }
 
@@ -121,14 +135,6 @@ internal sealed class MainWindow : Form
         if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed)) return;
         if (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps) return;
         Process.Start(new ProcessStartInfo(parsed.AbsoluteUri) { UseShellExecute = true })?.Dispose();
-    }
-
-    private void BringForward()
-    {
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Activate();
-        TopMost = true;
-        TopMost = false;
     }
 
     private void LoadBounds()
