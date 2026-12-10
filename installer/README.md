@@ -33,6 +33,14 @@ arrive with the window closed.
 
 ## Window and tray
 
+The window draws its own title bar in the app's colours, with its own minimize,
+maximize and close buttons. It follows the page's theme: dark by default, white
+when the page switches to light. The frame is still the system one, so dragging,
+double-click to maximize, snapping, resizing from every edge, the system menu,
+the rounded corners and the shadow work as in any window. The buttons are drawn
+by the launcher, since Windows only lets an app choose a light or dark version of
+its own.
+
 While the launcher runs it shows an icon in the tray. Clicking it opens the
 window; its menu opens the window, quits, and, once a choice was remembered,
 asks again on the next close.
@@ -55,7 +63,9 @@ quietly.
 
 Data stays in `%LOCALAPPDATA%\pr-reviewer`, the same folder as a run from the
 repository, and is kept on uninstall. The server's output goes to
-`desktop-server.log` and `desktop-server.err.log` there.
+`desktop-server.log` and `desktop-server.err.log` there. An `app\config.json`
+with `dataDir` or `port` moves the launcher's logs and WebView2 profile along
+with the server, so a second copy never writes into the first one's folder.
 
 ## Launcher commands
 

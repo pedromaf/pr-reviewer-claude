@@ -17,7 +17,11 @@ internal static class Theme
     public static readonly Color Muted = Color.FromArgb(200, 200, 200);
     public static readonly Color Warning = Color.FromArgb(250, 173, 20);
 
+    public static readonly Color WindowBorder = Color.FromArgb(48, 48, 48);
+    public static readonly Color LightWindowBorder = Color.FromArgb(217, 217, 217);
+
     private const int DarkTitleBarAttribute = 20;
+    private const int BorderColorAttribute = 34;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
@@ -26,6 +30,15 @@ internal static class Theme
     {
         var dark = 1;
         DwmSetWindowAttribute(handle, DarkTitleBarAttribute, ref dark, sizeof(int));
+    }
+
+    public static void WindowFrame(IntPtr handle, bool dark)
+    {
+        var mode = dark ? 1 : 0;
+        DwmSetWindowAttribute(handle, DarkTitleBarAttribute, ref mode, sizeof(int));
+        var border = dark ? WindowBorder : LightWindowBorder;
+        var colorRef = border.R | (border.G << 8) | (border.B << 16);
+        DwmSetWindowAttribute(handle, BorderColorAttribute, ref colorRef, sizeof(int));
     }
 
     public sealed class MenuColors : ProfessionalColorTable
