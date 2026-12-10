@@ -54,7 +54,9 @@ npm run build
 npm start
 ```
 
-The server binds to `127.0.0.1` only, and prints the port it chose.
+The server binds to `127.0.0.1` only, and prints the port it chose. It also refuses
+requests that another website sends through your browser, so only the app's own
+page and programs on your machine can use it.
 
 On first run there is nothing to show: open **Settings**, add a connection with
 a provider token, then add the repositories to watch.

@@ -811,6 +811,28 @@ close a tab that script opened, or one whose history holds a single page — whi
 is what the shortcut opens. A tab that navigated elsewhere first stays open and
 shows the stopped screen instead.
 
+**Binding to `127.0.0.1` keeps the network out, not the browser.** Any page
+open in the browser can send requests to the local port. It cannot read the
+answers, but a form or a body-less `POST` goes out without the browser asking
+first, so without a check a foreign page could merge a pull request in the
+user's name or stop the server. A domain that resolves to `127.0.0.1` goes
+further: the browser treats the page as the same site and lets it read
+everything. So every request passes one filter, `localRequestsOnly`:
+
+- the `Host` must be `127.0.0.1:<port>` or `localhost:<port>`, which shuts
+  out the rebound domain;
+- a request the browser marks as coming from another site (`Sec-Fetch-Site`
+  other than `same-origin` or `none`) is refused, with one exception: a
+  navigation to a page outside `/api`, which can neither act nor read;
+- a state-changing request whose `Origin` is not the app's own is refused,
+  for browsers that send no fetch metadata.
+
+Programs on the machine send neither header and pass, which is what the stop
+script and the desktop launcher rely on. Restricting the server to one client
+would add nothing here: anything running as the user can already open the
+database. The Vite dev server proxies `/api` with the server's own host and
+origin, so development goes through the same filter.
+
 ## Starting it
 
 The intended way in is a desktop shortcut: one click starts the background
