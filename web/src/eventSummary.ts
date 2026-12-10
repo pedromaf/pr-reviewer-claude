@@ -72,6 +72,7 @@ export function eventSummary(event: SummarySource, t: Translate): string | null 
         const total = Number(legacy ?? 0);
         return plural(t, total, "summaryPostedLegacyOne", "summaryPostedLegacyOther");
       }
+      if (data["observed"] === true) return t("summaryObservedComment");
       if ("comments" in data) {
         const parts = [
           ...(count(data["comments"]) > 0 ? [plural(t, count(data["comments"]), "summaryCommentsOne", "summaryCommentsOther")] : []),
