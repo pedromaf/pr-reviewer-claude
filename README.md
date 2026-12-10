@@ -39,6 +39,12 @@ to answer, and opens the dashboard. Clicking again just opens the browser.
 Add `-AtLogon` to also register a scheduled task that keeps it running in the
 background from login, so the queue is already current when you open it.
 
+The shortcut uses `assets\icon.ico`. To change the icon, replace
+`assets\icon-source.png` and run `scripts\make-icon.ps1` (its `-Left`, `-Top`,
+`-Right`, `-Bottom` and `-Radius` parameters say where the rounded square sits
+in the source image), then install the shortcut again. The same run writes the
+browser tab icon, `web\public\favicon.png`.
+
 Without the shortcut:
 
 ```sh

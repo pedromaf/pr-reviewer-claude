@@ -822,6 +822,17 @@ This is a small script plus a generated `.lnk`, with no packaging and no native
 dependency, which is the whole reason the application is a local server and a
 browser page rather than a desktop shell.
 
+**The icon is a committed `.ico`, built from a PNG by a script.** The shortcut
+points at `assets\icon.ico` inside the repository instead of at a file the
+installer would copy elsewhere, so moving the repository means reinstalling the
+shortcut, which moving the start script already required. `make-icon.ps1` cuts
+the rounded square out of the source image with transparent corners and writes
+the sizes Windows asks for. Sizes under 256 pixels are stored as bitmaps and only
+the 256 pixel one as PNG, because some Windows readers do not decode PNG entries
+at small sizes and show noise instead. It uses `System.Drawing` from Windows
+PowerShell, so it needs no image tool installed. The installer refreshes the
+shell icon cache, or a reinstalled shortcut can keep showing the old icon.
+
 Delivered once the dashboard is worth opening, not before.
 
 ## Build order
