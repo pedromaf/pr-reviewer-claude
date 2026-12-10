@@ -385,7 +385,7 @@ export function listEvents(db: Database, limit = 100, offset = 0, repositoryId: 
       `SELECT ${EVENT_COLUMNS}
        FROM event e JOIN repository r ON r.id = e.repository_id
        WHERE r.active = 1 AND (? IS NULL OR e.repository_id = ?)
-       ORDER BY e.id DESC LIMIT ? OFFSET ?`,
+       ORDER BY e.at DESC, e.id DESC LIMIT ? OFFSET ?`,
     )
     .all(repositoryId, repositoryId, limit, offset) as EventRow[];
 }
@@ -416,7 +416,7 @@ export function listPullRequestEvents(db: Database, repositoryId: number, number
       `SELECT ${EVENT_COLUMNS}
        FROM event e JOIN repository r ON r.id = e.repository_id
        WHERE e.repository_id = ? AND e.number = ?
-       ORDER BY e.id DESC`,
+       ORDER BY e.at DESC, e.id DESC`,
     )
     .all(repositoryId, number) as EventRow[];
 }

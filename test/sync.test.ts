@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { openDatabase, type Database } from "../src/db/database.ts";
 import type { Provider, PullRequest, ReviewComment } from "../src/providers/types.ts";
 import { syncRepository } from "../src/sync/sync.ts";
+import { listEvents } from "../src/db/store.ts";
+import { writeEvent } from "../src/service/records.ts";
 
 const REPO = { id: 1, name: "app" };
 
@@ -307,6 +309,108 @@ describe("syncRepository", () => {
     expect(db.prepare("SELECT DISTINCT actor, title, url FROM event").all()).toEqual([
       { actor: "sync", title: pullRequest({ number: 1 }).title, url: pullRequest({ number: 1 }).url },
     ]);
+  });
+
+  describe("what other people do on the provider", () => {
+    const person = (verdict: "approved" | "changes_requested" | null, updatedAt: string | null) => ({
+      user: { ref: "u:2", name: "Reviewer" },
+      verdict,
+      updatedAt,
+    });
+    const observed = () =>
+      db.prepare("SELECT type, at, actor, actor_name AS actorName, detail FROM event WHERE type <> 'discovered' AND type <> 'head_changed' ORDER BY id").all();
+
+    it("logs a comment or reply as the person who made it, at the time the provider gives", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [{ ...person(null, null), requested: true }] })];
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00.123456+00:00")] })];
+      await syncRepository(db, provider, REPO, "t2");
+      await syncRepository(db, provider, REPO, "t3");
+
+      expect(observed()).toEqual([
+        { type: "commented", at: "2026-11-21T10:00:00.123Z", actor: "sync", actorName: "Reviewer", detail: JSON.stringify({ observed: true }) },
+      ]);
+    });
+
+    it("logs each new participation, not only the first", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T11:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t2");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T12:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t3");
+
+      expect(observed()).toEqual([
+        expect.objectContaining({ type: "commented", at: "2026-11-21T11:00:00.000Z" }),
+        expect.objectContaining({ type: "commented", at: "2026-11-21T12:00:00.000Z" }),
+      ]);
+    });
+
+    it("logs a verdict given, changed or taken back, and not a comment on top of it", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [pullRequest({ number: 1, reviewers: [person("changes_requested", "2026-11-21T11:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t2");
+      provider.open = [pullRequest({ number: 1, reviewers: [person("approved", "2026-11-21T12:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t3");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T13:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t4");
+
+      expect(observed()).toEqual([
+        { type: "request_changes", at: "2026-11-21T11:00:00.000Z", actor: "sync", actorName: "Reviewer", detail: null },
+        { type: "approve", at: "2026-11-21T12:00:00.000Z", actor: "sync", actorName: "Reviewer", detail: null },
+        { type: "clear_verdict", at: "2026-11-21T13:00:00.000Z", actor: "sync", actorName: "Reviewer", detail: null },
+      ]);
+    });
+
+    it("does not blame the reviewer when a push resets the approval", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person("approved", "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [pullRequest({ number: 1, head: "bbbb2222", reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t2");
+
+      expect(observed()).toEqual([]);
+      expect(types(db)).toEqual(["discovered", "head_changed"]);
+    });
+
+    it("does not replay what was already there when a pull request is first seen", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person("approved", "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t1");
+
+      expect(types(db)).toEqual(["discovered"]);
+    });
+
+    it("leaves out my own actions, which the app logs when it takes them, and bots", async () => {
+      provider.open = [
+        pullRequest({
+          number: 1,
+          reviewers: [
+            { user: { ref: "me", name: "Me" }, verdict: null, updatedAt: null },
+            { user: { ref: "u:9", name: "Build bot", bot: true }, verdict: null, updatedAt: null },
+          ],
+        }),
+      ];
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [
+        pullRequest({
+          number: 1,
+          reviewers: [
+            { user: { ref: "me", name: "Me" }, verdict: "approved", updatedAt: "2026-11-21T10:00:00Z" },
+            { user: { ref: "u:9", name: "Build bot", bot: true }, verdict: null, updatedAt: "2026-11-21T10:00:00Z" },
+          ],
+        }),
+      ];
+      await syncRepository(db, provider, REPO, "t2");
+
+      expect(observed()).toEqual([]);
+    });
+
+    it("lists the log by when things happened, so a reply seen late still sits before what followed it", () => {
+      writeEvent(db, 1, 1, "approve", "2026-11-21T12:00:00.000Z", null, "reviewer_agent");
+      writeEvent(db, 1, 1, "commented", "2026-11-21T11:00:00.000Z", JSON.stringify({ observed: true }), "sync", "Reviewer");
+
+      expect(listEvents(db).map((event) => event.type)).toEqual(["approve", "commented"]);
+    });
   });
 
   it("stores a pull request that targets something other than the base branch", async () => {

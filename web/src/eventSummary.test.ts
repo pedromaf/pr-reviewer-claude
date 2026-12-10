@@ -15,6 +15,10 @@ describe("eventSummary", () => {
     expect(summary({ type: "commented", detail: JSON.stringify({ comments: 1, replies: 0 }) })).toBe("Publicou 1 comentário novo.");
   });
 
+  it("says that someone commented or replied on the provider, without inventing a count", () => {
+    expect(summary({ type: "commented", detail: JSON.stringify({ observed: true }) })).toBe("Comentou ou respondeu no PR.");
+  });
+
   it("says how the author agent answered the threads", () => {
     expect(summary({ type: "commented", detail: JSON.stringify({ replies: 3, fixed: 2, disagree: 1 }) })).toBe("Respondeu 3 threads (corrigidos: 2, discordando: 1).");
   });

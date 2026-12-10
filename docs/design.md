@@ -77,6 +77,22 @@ Two groups of tables, and the split is the point.
 `event` feeds the activity view and the end-of-round summary. It is the one
 thing that outlives a pull request — see Retention.
 
+**What other people do on the provider is read from the participant list.**
+Every listing already brings each participant's verdict and the time they last
+took part, so each refresh compares them with the previous one and logs the
+difference under that person's name, at the provider's time: a verdict given,
+changed or taken back, or, with the verdict unchanged, a newer participation,
+logged as "commented or replied" because the listing does not say which or how
+many. Fetching the comments of every pull request on every refresh would say
+more and cost a call per pull request, which the light check across all
+repositories cannot afford. My own participation is left out, since the app
+logs my actions and the agents' when it takes them; bots are left out; a
+pull request seen for the first time does not replay what was already there;
+and an approval that disappears together with a new commit is not logged as
+taken back, because providers reset approvals on push themselves. The log is
+listed by time, with the order of writing breaking ties, so an action noticed
+one refresh late still sits before what followed it.
+
 ## Retention
 
 **Only live work is kept.** Once a pull request is merged or closed, the

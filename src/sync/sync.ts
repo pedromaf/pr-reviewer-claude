@@ -1,7 +1,7 @@
 import type { Database } from "../db/database.ts";
 import { sameCommit } from "../git/commit.ts";
 import { writeEvent } from "../service/records.ts";
-import type { Provider, PullRequest, PullRequestState } from "../providers/types.ts";
+import type { Provider, PullRequest, PullRequestState, Reviewer, Verdict } from "../providers/types.ts";
 
 export type RepositoryRef = {
   id: number;
@@ -23,6 +23,13 @@ export type SyncResult = {
   requested: number[];
   departed: Departed[];
   pruned: number[];
+};
+
+export type ObservedAction = {
+  number: number;
+  type: "approve" | "request_changes" | "clear_verdict" | "commented";
+  at: string;
+  by: string;
 };
 
 export type SyncOptions = {
@@ -47,13 +54,19 @@ export async function syncRepository(
   const known = knownOpen(db, repository.id);
   const identity = identityOf(db, repository.id);
   const alreadyRequested = requestedOf(db, repository.id, identity);
+  const participation = participationOf(db, repository.id);
 
   const discovered: number[] = [];
   const pushed: number[] = [];
   const requested: number[] = [];
+  const observed: ObservedAction[] = [];
 
   for (const pr of live) {
     const previous = known.get(pr.number);
+    if (previous !== undefined) {
+      const headMoved = !sameCommit(previous.head, pr.head);
+      observed.push(...observedActions(pr, participation.get(pr.number), identity, headMoved, now));
+    }
     if (previous === undefined) {
       discovered.push(pr.number);
     } else if (!sameCommit(previous.head, pr.head)) {
@@ -84,6 +97,9 @@ export async function syncRepository(
       const head = live.find((pr) => pr.number === number)?.head ?? null;
       writeEvent(db, repository.id, number, "head_changed", now, head === null ? null : JSON.stringify({ head: head.slice(0, 8) }), "sync");
     }
+    for (const action of observed) {
+      writeEvent(db, repository.id, action.number, action.type, action.at, action.type === "commented" ? JSON.stringify({ observed: true }) : null, "sync", action.by);
+    }
     for (const item of departed) {
       markDeparted(db, repository.id, item, now);
       writeEvent(db, repository.id, item.number, "departed", now, item.state, "sync", item.by);
@@ -96,6 +112,58 @@ export async function syncRepository(
   }
 
   return { repositoryId: repository.id, open: live.length, discovered, pushed, requested, departed, pruned };
+}
+
+type StoredParticipation = { verdict: Verdict | null; updatedAt: string | null };
+
+function participationOf(db: Database, repositoryId: number): Map<number, Map<string, StoredParticipation>> {
+  const rows = db
+    .prepare("SELECT number, user_ref, verdict, updated_at FROM pr_reviewer WHERE repository_id = ?")
+    .all(repositoryId) as { number: number; user_ref: string; verdict: Verdict | null; updated_at: string | null }[];
+  const byPullRequest = new Map<number, Map<string, StoredParticipation>>();
+  for (const row of rows) {
+    const people = byPullRequest.get(row.number) ?? new Map<string, StoredParticipation>();
+    people.set(row.user_ref, { verdict: row.verdict, updatedAt: row.updated_at });
+    byPullRequest.set(row.number, people);
+  }
+  return byPullRequest;
+}
+
+export function observedActions(
+  pr: PullRequest,
+  before: Map<string, StoredParticipation> | undefined,
+  identity: string,
+  headMoved: boolean,
+  now: string,
+): ObservedAction[] {
+  const actions: ObservedAction[] = [];
+  for (const reviewer of pr.reviewers) {
+    if (reviewer.user.ref === "" || reviewer.user.ref === identity || reviewer.user.bot === true) continue;
+    const stored = before?.get(reviewer.user.ref);
+    const type = changeOf(reviewer, stored, headMoved);
+    if (type === null) continue;
+    actions.push({ number: pr.number, type, at: instant(reviewer.updatedAt) ?? now, by: reviewer.user.name || reviewer.user.ref });
+  }
+  return actions;
+}
+
+function changeOf(reviewer: Reviewer, stored: StoredParticipation | undefined, headMoved: boolean): ObservedAction["type"] | null {
+  const verdictBefore = stored?.verdict ?? null;
+  if (reviewer.verdict !== verdictBefore) {
+    if (reviewer.verdict === "approved") return "approve";
+    if (reviewer.verdict === "changes_requested") return "request_changes";
+    return headMoved ? null : "clear_verdict";
+  }
+  const participated = instant(reviewer.updatedAt);
+  if (participated === null) return null;
+  const previously = instant(stored?.updatedAt ?? null);
+  return previously === null || participated > previously ? "commented" : null;
+}
+
+function instant(value: string | null): string | null {
+  if (value === null) return null;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : new Date(time).toISOString();
 }
 
 function identityOf(db: Database, repositoryId: number): string {
