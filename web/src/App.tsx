@@ -13,6 +13,7 @@ import {
   Segmented,
   Space,
   Spin,
+  Tooltip,
   Typography,
   theme,
 } from "antd";
@@ -22,6 +23,8 @@ import {
   ControlOutlined,
   DashboardOutlined,
   HistoryOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   MoonOutlined,
   PoweroffOutlined,
   SettingOutlined,
@@ -61,6 +64,7 @@ import { Rules } from "./Rules.tsx";
 import { Settings } from "./Settings.tsx";
 import { Usage } from "./Usage.tsx";
 import { ThemeContext, applyTheme, storedTheme, useThemeName, type ThemeName } from "./theme.ts";
+import { storeSidebarCollapsed, storedSidebarCollapsed } from "./sidebar.ts";
 
 type View = "reviews" | "mine" | "agent" | "notices" | "activity" | "usage" | "rules" | "settings";
 
@@ -110,7 +114,7 @@ function Shell(): ReactElement {
 
   const [view, setView] = useState<View>("reviews");
   const [opened, setOpened] = useState<{ repositoryId: number; number: number } | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(storedSidebarCollapsed);
   const [items, setItems] = useState<QueueItem[]>([]);
   const [dataTick, setDataTick] = useState(0);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -318,14 +322,33 @@ function Shell(): ReactElement {
         breakpoint="lg"
         collapsedWidth={56}
         collapsed={collapsed}
-        onCollapse={setCollapsed}
+        onCollapse={(narrow) => setCollapsed(narrow || storedSidebarCollapsed())}
+        trigger={null}
         style={{ position: "fixed", insetBlock: 0, insetInlineStart: 0, overflow: "auto", zIndex: 20 }}
       >
-        <div style={{ padding: "18px 16px 10px" }}>
-          <Typography.Text strong style={{ fontSize: 15 }}>
-            {t("appTitle")}
-          </Typography.Text>
-        </div>
+        <Flex
+          align="center"
+          justify={collapsed ? "center" : "space-between"}
+          style={{ padding: collapsed ? "12px 0 6px" : "12px 8px 6px 16px", minHeight: 50 }}
+        >
+          {!collapsed && (
+            <Typography.Text strong ellipsis style={{ fontSize: 15 }}>
+              {t("appTitle")}
+            </Typography.Text>
+          )}
+          <Tooltip title={t(collapsed ? "sidebarExpand" : "sidebarCollapse")} placement="right">
+            <Button
+              type="text"
+              aria-label={t(collapsed ? "sidebarExpand" : "sidebarCollapse")}
+              icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => {
+                const next = !collapsed;
+                setCollapsed(next);
+                storeSidebarCollapsed(next);
+              }}
+            />
+          </Tooltip>
+        </Flex>
         <Menu
           mode="inline"
           theme={themeName === "dark" ? "dark" : "light"}
@@ -347,7 +370,7 @@ function Shell(): ReactElement {
         />
       </Layout.Sider>
 
-      <Layout style={{ marginInlineStart: collapsed ? 56 : 190 }}>
+      <Layout style={{ marginInlineStart: collapsed ? 56 : 190, transition: "margin-inline-start 0.2s" }}>
         <Layout.Header
           style={{
             background: token.colorBgContainer,
