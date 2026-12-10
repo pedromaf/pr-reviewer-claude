@@ -16,3 +16,9 @@ data/
 *.db-shm
 mirrors/
 worktrees/
+
+# Installer experiment outputs.
+installer/build/
+installer/out/
+installer/launcher/bin/
+installer/launcher/obj/

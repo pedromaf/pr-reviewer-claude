@@ -109,6 +109,7 @@ export function createApi({ db, config, poller, providerFactory, agentCheck, age
       status: "ok",
       dataDir: config.dataDir,
       node: process.versions.node,
+      runtime: process.execPath,
       schemaVersion: currentVersion(db),
     }),
   );

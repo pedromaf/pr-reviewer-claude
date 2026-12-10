@@ -20,7 +20,22 @@ Version 1.0, in daily use on Windows with Bitbucket Cloud. The GitHub adapter is
 covered by tests but has not reviewed a pull request live yet. `docs/design.md`
 describes how it works and why.
 
+## Installing on Windows
+
+Download `PR-Reviewer-Setup-<version>.exe` from the repository's Releases page
+and run it. It installs for the current user, with no administrator rights, and
+brings its own Node and git, so nothing else is needed to open the app. It adds a
+Start menu entry, and optionally a desktop shortcut and **Start with Windows**.
+The app opens in its own window, keeps running in the tray when the window
+closes, and asks what to do the first time you close it. The agents still need
+Claude Code signed in, and the author agent needs Docker.
+
+`installer/README.md` covers building the installer, what it installs and the
+launcher's commands.
+
 ## Requirements
+
+To run from the repository instead:
 
 - **Node 24 or newer.** The database uses the built-in `node:sqlite`, so there is
   no native module to compile.
