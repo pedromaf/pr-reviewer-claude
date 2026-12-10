@@ -82,18 +82,15 @@ internal sealed class TitleBar : Control
     {
         _window = window;
         _icon = icon is null ? null : new Icon(icon, 16, 16).ToBitmap();
-        _minimize = new CaptionButton(CaptionGlyph.Minimize, danger: false);
-        _maximize = new CaptionButton(CaptionGlyph.Maximize, danger: false);
-        _close = new CaptionButton(CaptionGlyph.Close, danger: true);
+        _minimize = new CaptionButton(CaptionGlyph.Minimize, danger: false, () => SystemCommand(SC_MINIMIZE));
+        _maximize = new CaptionButton(CaptionGlyph.Maximize, danger: false, () => SystemCommand(_window.WindowState == FormWindowState.Maximized ? SC_RESTORE : SC_MAXIMIZE));
+        _close = new CaptionButton(CaptionGlyph.Close, danger: true, () => SystemCommand(SC_CLOSE));
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Dock = DockStyle.Top;
         Height = BarHeight;
         TabStop = false;
         Font = new Font("Segoe UI", 9f);
 
-        _minimize.Click += (_, _) => SystemCommand(SC_MINIMIZE);
-        _maximize.Click += (_, _) => SystemCommand(_window.WindowState == FormWindowState.Maximized ? SC_RESTORE : SC_MAXIMIZE);
-        _close.Click += (_, _) => SystemCommand(SC_CLOSE);
         Controls.Add(_minimize);
         Controls.Add(_maximize);
         Controls.Add(_close);
@@ -115,6 +112,15 @@ internal sealed class TitleBar : Control
 
     public void SetMaximized(bool maximized) =>
         _maximize.Glyph = maximized ? CaptionGlyph.Restore : CaptionGlyph.Maximize;
+
+    public bool IsOverButton(Point screenPoint)
+    {
+        foreach (var button in Buttons)
+        {
+            if (button.RectangleToScreen(button.ClientRectangle).Contains(screenPoint)) return true;
+        }
+        return false;
+    }
 
     private CaptionButton[] Buttons => [_minimize, _maximize, _close];
 
@@ -162,10 +168,11 @@ internal sealed class TitleBar : Control
     }
 
     private void SystemCommand(int command) =>
-        SendMessage(_window.Handle, WM_SYSCOMMAND, (IntPtr)command, IntPtr.Zero);
+        PostMessage(_window.Handle, WM_SYSCOMMAND, (IntPtr)command, IntPtr.Zero);
 
     [DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
 }
 
 internal sealed class CaptionButton : Control
@@ -173,16 +180,18 @@ internal sealed class CaptionButton : Control
     private const float GlyphSize = 10f;
 
     private readonly bool _danger;
+    private readonly Action _press;
     private CaptionGlyph _glyph;
     private TitleBarPalette _palette = TitleBarPalette.Dark;
     private bool _windowActive = true;
     private bool _hover;
     private bool _pressed;
 
-    public CaptionButton(CaptionGlyph glyph, bool danger)
+    public CaptionButton(CaptionGlyph glyph, bool danger, Action press)
     {
         _glyph = glyph;
         _danger = danger;
+        _press = press;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         SetStyle(ControlStyles.Selectable, false);
         TabStop = false;
@@ -241,9 +250,11 @@ internal sealed class CaptionButton : Control
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        var pressed = _pressed;
         _pressed = false;
         Invalidate();
         base.OnMouseUp(e);
+        if (pressed && e.Button == MouseButtons.Left && ClientRectangle.Contains(e.Location)) _press();
     }
 
     protected override void OnPaint(PaintEventArgs e)

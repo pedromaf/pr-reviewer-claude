@@ -121,9 +121,10 @@ internal sealed class MainWindow : Form
         {
             base.WndProc(ref m);
             var value = m.LParam.ToInt64();
-            var point = PointToClient(new Point((short)(value & 0xFFFF), (short)((value >> 16) & 0xFFFF)));
+            var screenPoint = new Point((short)(value & 0xFFFF), (short)((value >> 16) & 0xFFFF));
+            var point = PointToClient(screenPoint);
             if (!ClientRectangle.Contains(point)) return;
-            m.Result = (IntPtr)HitTest(point);
+            m.Result = _titleBar.IsOverButton(screenPoint) ? (IntPtr)HTCLIENT : (IntPtr)HitTest(point);
             return;
         }
         base.WndProc(ref m);
