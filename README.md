@@ -16,8 +16,9 @@ something changes.
 
 ## Status
 
-Early. The scaffold is in place; `docs/design.md` describes the shape of the
-project and the order things are being built in.
+Version 1.0, in daily use on Windows with Bitbucket Cloud. The GitHub adapter is
+covered by tests but has not reviewed a pull request live yet. `docs/design.md`
+describes how it works and why.
 
 ## Requirements
 
