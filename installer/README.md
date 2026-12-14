@@ -81,11 +81,17 @@ server started from a clone of the repository on the same port. Quitting from
 the window or the tray stops whichever server the window shows, like the app's
 own Quit button.
 
+## Notifications
+
+When the window's launcher starts the server, Windows notifications show PR
+Reviewer, with its icon, as their source, and clicking one opens the window on
+that pull request (or brings it forward if it is already open). The installer
+registers a `pr-reviewer://` link for this. A server started from a clone of
+the repository keeps the browser links.
+
 ## Known gaps
 
 - The installer is not signed, so SmartScreen warns before it runs.
-- Clicking a Windows notification opens the browser, not the window, and the
-  notification shows Windows PowerShell as its source.
 - If a server from a clone of the repository is already running on the port,
   the window shows that server.
 - Claude Code (and its login) and Docker are not installed. The app shows what

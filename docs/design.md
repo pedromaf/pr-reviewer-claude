@@ -793,7 +793,19 @@ read; the same event again adds nothing. Once read, the next one is announced.
 PowerShell and `Windows.UI.Notifications`, with no native dependency, and a click
 opens `http://127.0.0.1:<port>/?pr=<repository>:<number>` (or `?view=agent`);
 the page reads that once and clears it from the address bar. On other systems
-the notifier does nothing and only the bell shows. The toast is written by the
+the notifier does nothing and only the bell shows.
+
+**With the desktop window, the toast is the window's.** The launcher starts the
+server with two variables: the toast's app identity (the Start menu shortcut's,
+so the toast shows PR Reviewer and its icon instead of Windows PowerShell) and a
+link base, `pr-reviewer://open`, which the installer registers to the launcher.
+A click starts the launcher with the link; a second instance hands the query to
+the running one, through a file in the data directory and the activation event
+it already had, and the window navigates there. Any page can open a
+`pr-reviewer://` link, so the launcher accepts only `?pr=<n>:<n>` or
+`?view=<name>` and only ever navigates its own server. Without the variables,
+as when the server runs from a clone or on another system, the links stay
+`http`, so the browser route works as before. The toast is written by the
 server, which has no browser locale, so the page reports the chosen UI language
 to `PUT /ui-locale` and the server uses it.
 

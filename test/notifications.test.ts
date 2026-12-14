@@ -7,7 +7,7 @@ import { openDatabase, type Database } from "../src/db/database.ts";
 import { createConnection, createRepository, setSetting } from "../src/db/store.ts";
 import { setPolicy } from "../src/rules/store.ts";
 import { Notifications, toastFor, UI_LOCALE_KEY } from "../src/service/notifications.ts";
-import { createNotifier, toastXml, type Toast } from "../src/service/notifier.ts";
+import { createNotifier, notificationLinkBase, toastXml, type Toast } from "../src/service/notifier.ts";
 import { Poller } from "../src/service/poller.ts";
 import type { RefreshOutcome } from "../src/service/refresh.ts";
 
@@ -166,6 +166,15 @@ describe("toasts", () => {
     expect(createNotifier("win32").kind).toBe("windows");
     expect(createNotifier("linux").kind).toBe("none");
     expect(createNotifier("darwin").kind).toBe("none");
+  });
+
+  it("links to the desktop window when the desktop app started the server, and to the browser otherwise", () => {
+    expect(notificationLinkBase(4319, {})).toBe("http://127.0.0.1:4319");
+    expect(notificationLinkBase(4319, { PR_REVIEWER_LINK_BASE: "pr-reviewer://open/" })).toBe("pr-reviewer://open");
+    expect(notificationLinkBase(4319, { PR_REVIEWER_LINK_BASE: "x\" onload=\"y" })).toBe("http://127.0.0.1:4319");
+    expect(toastFor({ id: 1, kind: "to_review", repositoryId: 3, number: 7, label: "x", detail: {}, createdAt: NOW, readAt: null }, "en", "pr-reviewer://open").url).toBe(
+      "pr-reviewer://open/?pr=3:7",
+    );
   });
 
   it("names an updated pull request differently from a new one", () => {

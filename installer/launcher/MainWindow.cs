@@ -49,11 +49,14 @@ internal sealed class MainWindow : Form
     private readonly TitleBar _titleBar;
     private bool _closing;
     private string _pageTheme = "dark";
+    private string? _target;
+    private bool _loaded;
 
-    public MainWindow(Installation install, TrayContext owner)
+    public MainWindow(Installation install, TrayContext owner, string? target)
     {
         _install = install;
         _owner = owner;
+        _target = target;
         Text = "PR Reviewer";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = Theme.Background;
@@ -210,7 +213,19 @@ internal sealed class MainWindow : Form
             _web.Visible = true;
             _status.Visible = false;
         };
-        core.Navigate(_install.BaseUrl);
+        core.Navigate(_install.BaseUrl + (_target ?? ""));
+        _target = null;
+        _loaded = true;
+    }
+
+    public void Open(string target)
+    {
+        if (!_loaded)
+        {
+            _target = target;
+            return;
+        }
+        _web.CoreWebView2.Navigate(_install.BaseUrl + target);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
