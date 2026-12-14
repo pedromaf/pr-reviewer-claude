@@ -209,25 +209,41 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     updateAuthorRun(db, runId, { work: { mergedBase: behind > 0, conflict: conflicted.length > 0, threads: threads.length } });
     if (merge !== null && merge.code === 0) note("prepare", "merged_base", `${behind} commits`);
 
+    const contextDirectory = context;
+    const suiteOptions = { timeoutMs: settings.testTimeoutMinutes * 60_000, signal };
+    const runBaseline = async (): Promise<SuiteResult> => {
+      note("tests", "baseline");
+      const result = await ports.suite(environment, compose!, suiteOptions);
+      if (result.stopped) throw new Stop("cancelled", "stopped");
+      if (result.timedOut) throw new Stop("unable", "baseline_timeout");
+      if (result.junit === null && result.code !== 0) throw new Stop("unable", "baseline_failing_without_junit");
+      updateAuthorRun(db, runId, { baseline: record(result) });
+      note("tests", "baseline_done", result.junit === null ? "passing" : `${result.junit.failing.length} already failing of ${result.junit.total}`);
+      writeFileSync(join(contextDirectory, AUTHOR_FILES.baseline), (result.junit?.failing ?? []).join("\n"));
+      return result;
+    };
+    const baselineAtStart = async (): Promise<SuiteResult> => {
+      const current = (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim();
+      await agentGit(clone, ["checkout", "--quiet", "--detach", start], auth);
+      try {
+        return await runBaseline();
+      } finally {
+        await agentGit(clone, ["checkout", "--quiet", "--force", "-B", branch, current], auth);
+      }
+    };
+
     const agentWork = conflicted.length > 0 || threads.length > 0;
     let baseline: SuiteResult | null = null;
-    if (agentWork) {
-      if (merge !== null && merge.code === 0) await agentGit(clone, ["reset", "--quiet", "--hard", start], auth);
-      if (conflicted.length > 0) await agentGit(clone, ["merge", "--abort"], auth);
+    if (conflicted.length > 0) {
+      await agentGit(clone, ["merge", "--abort"], auth);
       await prepare(environment, compose, clone, start, settings.testTimeoutMinutes, ports, signal, note);
-      note("tests", "baseline");
-      baseline = await ports.suite(environment, compose, { timeoutMs: settings.testTimeoutMinutes * 60_000, signal });
-      if (baseline.stopped) throw new Stop("cancelled", "stopped");
-      if (baseline.timedOut) throw new Stop("unable", "baseline_timeout");
-      if (baseline.junit === null && baseline.code !== 0) throw new Stop("unable", "baseline_failing_without_junit");
-      updateAuthorRun(db, runId, { baseline: record(baseline) });
-      note("tests", "baseline_done", baseline.junit === null ? "passing" : `${baseline.junit.failing.length} already failing of ${baseline.junit.total}`);
-      writeFileSync(join(context, AUTHOR_FILES.baseline), (baseline.junit?.failing ?? []).join("\n"));
-      if (behind > 0) {
-        const again = await agentRunGit(clone, ["merge", "--no-ff", "--no-edit", target], auth);
-        if (again.code === 0) note("prepare", "merged_base", `${behind} commits`);
-      }
+      baseline = await runBaseline();
+      const again = await agentRunGit(clone, ["merge", "--no-ff", "--no-edit", target], auth);
+      if (again.code === 0) note("prepare", "merged_base", `${behind} commits`);
+    } else if (agentWork) {
+      await prepare(environment, compose, clone, (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim(), settings.testTimeoutMinutes, ports, signal, note);
     }
+    const beforeAgent = (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim();
 
     const testServer = dependencies.testServer ?? defaultTestServer();
     const serverConfig: TestServerConfig = {
@@ -326,30 +342,28 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
     }
 
     const changed = (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim();
-    let final: SuiteResult | null = null;
-    if (agentWork && lastPass !== null && baseline !== null) {
+    const runFullSuite = async (pass: AuthorPass): Promise<boolean> => {
+      let fixed = false;
       for (let round = 0; ; round++) {
         note("tests", "suite", round === 0 ? null : `after fix ${round}`);
-        final = await ports.suite(environment, compose, { timeoutMs: settings.testTimeoutMinutes * 60_000, signal });
+        const final = await ports.suite(environment, compose!, suiteOptions);
         if (final.stopped) throw new Stop("cancelled", "stopped");
-        const broken = newFailures(baseline, final);
         updateAuthorRun(db, runId, { final: record(final) });
+        const clean = !final.timedOut && final.code === 0 && (final.junit?.failing.length ?? 0) === 0;
+        if (!clean && baseline === null) baseline = await baselineAtStart();
+        const broken = clean ? [] : newFailures(baseline!, final);
         if (broken.length === 0) {
           note("tests", "suite_passed");
-          break;
+          return fixed;
         }
         note("tests", "suite_failed", broken.slice(0, 20).join(", "));
         if (round >= MAX_FIX_ROUNDS) throw new Stop("unable", "suite_still_fails", { rounds: MAX_FIX_ROUNDS, tests: broken.slice(0, 10).join(", ") });
         const fix = readAuthorAnswer(
-          await invoke(lastPass, "author", AUTHOR_SCHEMA, lastPass === "conflict" ? conflictInstructions(environment.instructions) : addressInstructions(environment.instructions), FIX_PROMPT(broken.join("\n") + `\n\n${final.output.slice(-3000)}`), true),
+          await invoke(pass, "author", AUTHOR_SCHEMA, pass === "conflict" ? conflictInstructions(environment.instructions) : addressInstructions(environment.instructions), FIX_PROMPT(broken.join("\n") + `\n\n${final.output.slice(-3000)}`), true),
         );
-        await commitGroups(clone, auth, fix?.commits ?? [], "Fix the tests");
+        if ((await commitGroups(clone, auth, fix?.commits ?? [], "Fix the tests")) > 0) fixed = true;
       }
-    }
-
-    const resultHead = (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim();
-    const commits = await commitsSince(clone, auth, start);
-    updateAuthorRun(db, runId, { resultHead, commits, summary });
+    };
 
     const known = new Map(threads.map((thread) => [thread.id, thread]));
     let replies = (answer?.threads ?? [])
@@ -363,18 +377,42 @@ export async function authorCycle(db: Database, runId: number, dependencies: Aut
         status: "draft" as AuthorReply["status"],
         note: null as string | null,
       }));
-    if (replies.length > 0) {
-      writeFileSync(join(context, VERIFY_FILES.replies), JSON.stringify(replies.map((reply, index) => ({ index, thread: known.get(reply.threadId), outcome: reply.outcome, reply: reply.body })), null, 2));
-      writeFileSync(join(context, VERIFY_FILES.changes), await agentGit(clone, ["diff", `${start}..HEAD`], auth));
-      const checks = readReplyChecks(await invoke("verify", "review", VERIFY_REPLIES_SCHEMA, VERIFY_REPLIES_INSTRUCTIONS, VERIFY_REPLIES_PROMPT));
-      if (checks === null) throw new Stop("failed", "answer_unreadable", { pass: "verify" });
-      replies = replies.map((reply, index) => {
-        const verdict = checks.find((candidate) => candidate.index === index);
+    const drafts = replies;
+    const verifyReplies = async (): Promise<boolean> => {
+      writeFileSync(join(contextDirectory, VERIFY_FILES.replies), JSON.stringify(drafts.map((reply, index) => ({ index, thread: known.get(reply.threadId), outcome: reply.outcome, reply: reply.body })), null, 2));
+      writeFileSync(join(contextDirectory, VERIFY_FILES.changes), await agentGit(clone, ["diff", `${start}..HEAD`], auth));
+      writeFileSync(join(contextDirectory, VERIFY_FILES.ownChanges), await agentGit(clone, ["diff", `${beforeAgent}..HEAD`], auth));
+      const verified = readReplyChecks(await invoke("verify", "review", VERIFY_REPLIES_SCHEMA, VERIFY_REPLIES_INSTRUCTIONS, VERIFY_REPLIES_PROMPT));
+      if (verified === null) throw new Stop("failed", "answer_unreadable", { pass: "verify" });
+      replies = drafts.map((reply, index) => {
+        const verdict = verified.checks.find((candidate) => candidate.index === index);
         if (verdict?.outcome === "drop") return { ...reply, status: "dropped" as const, note: verdict.reason };
         if (verdict?.outcome === "fix" && verdict.body !== null && verdict.body.trim() !== "") return { ...reply, body: verdict.body.trim(), note: verdict.reason };
         return reply;
       });
+      return verified.testsNeeded;
+    };
+
+    const agentChanged = changed !== beforeAgent;
+    let verified = false;
+    let suiteNeeded = conflicted.length > 0 || (agentChanged && answer?.testsNeeded !== false);
+    if (!suiteNeeded && agentChanged) {
+      if (drafts.length === 0) {
+        suiteNeeded = true;
+      } else {
+        verified = true;
+        suiteNeeded = await verifyReplies();
+        note("tests", suiteNeeded ? "suite_wanted_by_check" : "suite_skipped", suiteNeeded ? null : "text only");
+      }
+    } else if (!agentChanged && agentWork) {
+      note("tests", "suite_skipped", "no code changes");
     }
+    if (suiteNeeded && lastPass !== null && (await runFullSuite(lastPass))) verified = false;
+    if (drafts.length > 0 && !verified) await verifyReplies();
+
+    const resultHead = (await agentGit(clone, ["rev-parse", "HEAD"], auth)).trim();
+    const commits = await commitsSince(clone, auth, start);
+    updateAuthorRun(db, runId, { resultHead, commits, summary });
     saveReplies(db, runId, replies);
 
     const needsYou = replies.some((reply) => reply.status !== "dropped" && reply.outcome !== "fixed");

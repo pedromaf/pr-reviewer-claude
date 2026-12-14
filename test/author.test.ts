@@ -52,7 +52,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, ret
 
 type Agent = (pass: string, cwd: string, prompt: string) => unknown;
 
-async function setup(options: { comments?: DetailComment[]; agent?: Agent; suites?: SuiteResult[]; rehearsal?: boolean; environment?: boolean; identity?: boolean; dockerProblem?: string | null } = {}) {
+async function setup(options: { comments?: DetailComment[]; agent?: Agent; verify?: unknown; suites?: SuiteResult[]; rehearsal?: boolean; environment?: boolean; identity?: boolean; dockerProblem?: string | null } = {}) {
   const db: Database = openDatabase(":memory:");
   const connectionId = createConnection(
     db,
@@ -133,7 +133,7 @@ async function setup(options: { comments?: DetailComment[]; agent?: Agent; suite
       const instructions = run.args[run.args.indexOf("--append-system-prompt") + 1] ?? "";
       const pass = instructions.includes("You check replies") ? "verify" : instructions.includes("Task: the base branch") ? "conflict" : "address";
       passes.push(pass);
-      const structured = pass === "verify" ? { checks: [] } : (options.agent?.(pass, run.cwd, run.prompt) ?? { summary: "", threads: [], commits: [] });
+      const structured = pass === "verify" ? (options.verify ?? { checks: [] }) : (options.agent?.(pass, run.cwd, run.prompt) ?? { summary: "", threads: [], commits: [] });
       return { status: "done", error: null, result: { kind: "result", isError: false, subtype: "success", text: null, structured, costUsd: 0.1, turns: 1, durationMs: 1, models: [] } };
     },
   };
@@ -198,7 +198,7 @@ describe("authorCycle", { timeout: 30_000 }, () => {
     expect(await head("feature")).toBe(before);
   });
 
-  it("addresses a thread, runs the suite before and after, pushes, replies with the commit and resolves the thread", async () => {
+  it("addresses a thread, runs the suite once, pushes, replies with the commit and resolves the thread", async () => {
     const { db, runId, dependencies, posted, resolved, suiteRuns } = await setup({
       comments: [thread("41", "This should be 2.")],
       agent: (_pass, cwd) => {
@@ -211,7 +211,8 @@ describe("authorCycle", { timeout: 30_000 }, () => {
 
     const run = getAuthorRun(db, runId)!;
     expect(run.status).toBe("done");
-    expect(suiteRuns()).toBe(2);
+    expect(suiteRuns()).toBe(1);
+    expect(run.baseline).toBeNull();
     expect(await show("feature", "feature.ts")).toBe("export const feature = 2;\n");
     expect(run.commits.map((item) => item.message)).toEqual(["Use 2"]);
     expect(posted).toEqual([{ body: `Mudei para 2.\n\n\`${run.resultHead!.slice(0, 8)}\``, inReplyTo: "41" }]);
@@ -257,7 +258,7 @@ describe("authorCycle", { timeout: 30_000 }, () => {
     let round = 0;
     const { db, runId, dependencies, passes } = await setup({
       comments: [thread("41", "Make it 2.")],
-      suites: [passing(["old › flaky"]), passing(["old › flaky", "feature › works"]), passing(["old › flaky"])],
+      suites: [passing(["old › flaky", "feature › works"]), passing(["old › flaky"]), passing(["old › flaky"])],
       agent: (_pass, cwd) => {
         round++;
         writeFileSync(join(cwd, "feature.ts"), `export const feature = ${round + 1};\n`);
@@ -277,7 +278,7 @@ describe("authorCycle", { timeout: 30_000 }, () => {
     const before = await head("feature");
     const { db, runId, dependencies } = await setup({
       comments: [thread("41", "Make it 2.")],
-      suites: [passing(), passing(["a › b"]), passing(["a › b"]), passing(["a › b"])],
+      suites: [passing(["a › b"]), passing(), passing(["a › b"]), passing(["a › b"])],
       agent: (_pass, cwd) => {
         writeFileSync(join(cwd, "feature.ts"), `export const feature = ${Math.random()};\n`);
         return { summary: "", threads: [{ thread_id: "41", outcome: "fixed", reply: "Feito." }], commits: [{ message: "Try", files: ["feature.ts"] }] };
@@ -367,16 +368,71 @@ describe("authorCycle", { timeout: 30_000 }, () => {
 
   it("turns the pull request down, saying why, when the suite already fails and there is no JUnit report to tell old failures from new ones", async () => {
     const before = await head("feature");
+    const failing = { code: 1, timedOut: false, stopped: false, output: "2 failed", junit: null };
     const { db, runId, dependencies, passes } = await setup({
       comments: [thread("41", "Make it 2.")],
-      suites: [{ code: 1, timedOut: false, stopped: false, output: "2 failed", junit: null }],
+      suites: [failing, failing],
+      agent: (_pass, cwd) => {
+        writeFileSync(join(cwd, "feature.ts"), "export const feature = 2;\n");
+        return { summary: "", threads: [{ thread_id: "41", outcome: "fixed", reply: "Feito." }], commits: [{ message: "Use 2", files: ["feature.ts"] }] };
+      },
     });
 
     await cycle(db, runId, dependencies);
 
     expect(getAuthorRun(db, runId)).toMatchObject({ status: "unable", failure: { code: "baseline_failing_without_junit", params: {} } });
-    expect(passes).toEqual([]);
+    expect(passes).toEqual(["address"]);
     expect(await head("feature")).toBe(before);
+  });
+
+  it("skips the suite when the agent and the check agree the change only touches a comment", async () => {
+    const { db, runId, dependencies, passes, posted, suiteRuns } = await setup({
+      comments: [thread("41", "This comment describes a path the screen no longer has.")],
+      verify: { checks: [], tests_needed: false },
+      agent: (_pass, cwd) => {
+        writeFileSync(join(cwd, "feature.ts"), "// Clicking outside ends it.\nexport const feature = 1;\n");
+        return { summary: "", threads: [{ thread_id: "41", outcome: "fixed", reply: "Atualizei o comentário." }], commits: [{ message: "Update the comment", files: ["feature.ts"] }], tests_needed: false };
+      },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getAuthorRun(db, runId)?.status).toBe("done");
+    expect(suiteRuns()).toBe(0);
+    expect(passes).toEqual(["address", "verify"]);
+    expect(authorEvents(db, runId).find((event) => event.kind === "suite_skipped")?.detail).toBe("text only");
+    expect(await show("feature", "feature.ts")).toBe("// Clicking outside ends it.\nexport const feature = 1;\n");
+    expect(posted).toHaveLength(1);
+  });
+
+  it("runs the suite anyway when the check finds the change does more than text", async () => {
+    const { db, runId, dependencies, passes, suiteRuns } = await setup({
+      comments: [thread("41", "Fix the comment.")],
+      verify: { checks: [], tests_needed: true },
+      agent: (_pass, cwd) => {
+        writeFileSync(join(cwd, "feature.ts"), "// Fixed.\nexport const feature = 2;\n");
+        return { summary: "", threads: [{ thread_id: "41", outcome: "fixed", reply: "Feito." }], commits: [{ message: "Fix", files: ["feature.ts"] }], tests_needed: false };
+      },
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getAuthorRun(db, runId)?.status).toBe("done");
+    expect(suiteRuns()).toBe(1);
+    expect(passes).toEqual(["address", "verify"]);
+  });
+
+  it("runs no suite when the agent only answers in the thread", async () => {
+    const { db, runId, dependencies, passes, suiteRuns } = await setup({
+      comments: [thread("41", "Why not 2?")],
+      agent: () => ({ summary: "", threads: [{ thread_id: "41", outcome: "disagree", reply: "Porque 1 é o valor do contrato." }], commits: [] }),
+    });
+
+    await cycle(db, runId, dependencies);
+
+    expect(getAuthorRun(db, runId)?.status).toBe("needs_you");
+    expect(suiteRuns()).toBe(0);
+    expect(passes).toEqual(["address", "verify"]);
   });
 
   it("splits the commits as the agent grouped them, or makes one when the groups do not add up", async () => {
