@@ -16,7 +16,7 @@ import { refreshCatalog } from "../agent/models.ts";
 import { AgentQueue } from "../agent/queue.ts";
 import { listRepositories } from "../db/store.ts";
 import { Notifications } from "../service/notifications.ts";
-import { createNotifier } from "../service/notifier.ts";
+import { createNotifier, notificationLinkBase } from "../service/notifier.ts";
 import { cancelUnfinished } from "../agent/runs.ts";
 import { expireNeedsYou } from "../agent/expiry.ts";
 import { RunQueue } from "../agent/runQueue.ts";
@@ -36,7 +36,7 @@ const db = openDatabase(databasePath(config));
 ensurePolicies(db, new Date().toISOString());
 cancelUnfinished(db, new Date().toISOString());
 cancelUnfinishedAuthorRuns(db, new Date().toISOString());
-const notifications = new Notifications(db, createNotifier(), `http://127.0.0.1:${config.port}`);
+const notifications = new Notifications(db, createNotifier(), notificationLinkBase(config.port));
 const agentQueue = new AgentQueue(db, { dataDir: config.dataDir }, undefined, {
   onFinished: (run) => notifications.fromRun(run),
   onDrained: (runs) => notifications.queueDone(runs),

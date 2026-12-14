@@ -104,6 +104,8 @@ internal static class Server
         };
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
         info.EnvironmentVariables["PATH"] = string.Join(";", install.NodeDirectory, install.GitDirectory, path);
+        info.EnvironmentVariables["PR_REVIEWER_LINK_BASE"] = Links.Base;
+        info.EnvironmentVariables["PR_REVIEWER_TOAST_APP_ID"] = Program.AppUserModelId;
         return Process.Start(info);
     }
 

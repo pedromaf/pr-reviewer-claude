@@ -28,6 +28,7 @@ internal static class Program
     {
         var install = new Installation(AppDomain.CurrentDomain.BaseDirectory);
         var mode = args.Length > 0 ? args[0] : "";
+        var target = Links.Target(args);
 
         if (mode == "--stop")
         {
@@ -40,6 +41,7 @@ internal static class Program
         using var activation = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateName);
         if (!first)
         {
+            if (target is not null) Links.Hand(install, target);
             if (mode != "--background") activation.Set();
             return 0;
         }
@@ -47,7 +49,7 @@ internal static class Program
         using var exit = new EventWaitHandle(false, EventResetMode.AutoReset, ExitName);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new TrayContext(install, activation, exit, showWindow: mode != "--background"));
+        Application.Run(new TrayContext(install, activation, exit, showWindow: mode != "--background", target));
         instance.ReleaseMutex();
         return 0;
     }

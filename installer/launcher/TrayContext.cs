@@ -18,7 +18,7 @@ internal sealed class TrayContext : ApplicationContext
     private Task<bool>? _ready;
     private bool _exiting;
 
-    public TrayContext(Installation install, EventWaitHandle activation, EventWaitHandle exit, bool showWindow)
+    public TrayContext(Installation install, EventWaitHandle activation, EventWaitHandle exit, bool showWindow, string? target)
     {
         _install = install;
         _dispatcher = new Control();
@@ -51,10 +51,10 @@ internal sealed class TrayContext : ApplicationContext
         };
         _tray.BalloonTipClicked += (_, _) => ShowWindow();
 
-        _activationWait = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => OnUi(ShowWindow), null, Timeout.Infinite, false);
+        _activationWait = ThreadPool.RegisterWaitForSingleObject(activation, (_, _) => OnUi(() => ShowWindow(Links.Take(_install))), null, Timeout.Infinite, false);
         _exitWait = ThreadPool.RegisterWaitForSingleObject(exit, (_, _) => OnUi(ExitAll), null, Timeout.Infinite, true);
 
-        if (showWindow) ShowWindow();
+        if (showWindow) ShowWindow(target);
         else ServerReady();
     }
 
@@ -123,12 +123,14 @@ internal sealed class TrayContext : ApplicationContext
         Task.Run(() => Server.Quit(_install)).ContinueWith(_ => OnUi(ExitAll));
     }
 
-    private void ShowWindow()
+    private void ShowWindow() => ShowWindow(null);
+
+    private void ShowWindow(string? target)
     {
         if (_exiting) return;
         if (_window is null || _window.IsDisposed)
         {
-            var window = new MainWindow(_install, this);
+            var window = new MainWindow(_install, this, target);
             window.FormClosed += (_, _) =>
             {
                 if (ReferenceEquals(_window, window)) _window = null;
@@ -138,6 +140,7 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         _window.BringForward();
+        if (target is not null) _window.Open(target);
     }
 
     private void OnUi(Action action)
