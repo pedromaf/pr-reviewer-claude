@@ -44,6 +44,7 @@ export const STATE_COLOR: Record<QueueState, string> = {
 
 const MINE_TABS: { rule: string; label: MessageKey; color: string }[] = [
   { rule: "my_pull_request_changes_requested", label: "tabMyChangesRequested", color: "orange" },
+  { rule: "my_pull_request_commented", label: "tabMyCommented", color: "gold" },
   { rule: "my_pull_request_conflict", label: "tabMyConflict", color: "red" },
   { rule: "my_pull_request_changes_sent", label: "tabMyChangesSent", color: "blue" },
   { rule: "my_pull_request_awaiting_review", label: "tabMyAwaiting", color: "default" },
@@ -59,7 +60,7 @@ const TABS: { key: string; label: MessageKey; color: string }[] = [
   ...MINE_TABS.map((tab) => ({ key: tab.rule, label: tab.label, color: tab.color })),
 ];
 
-const AUTHOR_WORK = new Set(["my_pull_request_changes_requested", "my_pull_request_conflict"]);
+const AUTHOR_WORK = new Set(["my_pull_request_changes_requested", "my_pull_request_commented", "my_pull_request_conflict"]);
 
 export function authorHasWork(item: QueueItem): boolean {
   if (item.classification.state !== "mine" || item.draft || item.fork) return false;
@@ -98,6 +99,7 @@ const RULE_LABEL: Record<string, MessageKey> = {
   more_reviewers_needed: "ruleMoreReviewers",
   not_requested: "ruleNotRequested",
   my_pull_request_changes_requested: "ruleMyChangesRequested",
+  my_pull_request_commented: "ruleMyCommented",
   my_pull_request_conflict: "ruleMyConflict",
   my_pull_request_changes_sent: "ruleMyChangesSent",
   my_pull_request_awaiting_review: "ruleMyAwaiting",

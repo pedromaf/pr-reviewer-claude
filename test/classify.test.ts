@@ -68,6 +68,43 @@ describe("classify", () => {
     ).toMatchObject({ waitingOn: "me", rule: "my_pull_request_changes_requested" });
   });
 
+  it("hands my pull request back to me when a reviewer commented without a verdict after my last commit", () => {
+    const reviewers = [
+      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z" },
+      { userRef: "r2", name: "Silent", verdict: null, participatedAt: null },
+    ];
+
+    expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T14:00:46-03:00" }))).toMatchObject({
+      state: "mine",
+      waitingOn: "me",
+      rule: "my_pull_request_commented",
+      detail: { reviewer: "Commenter" },
+    });
+    expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T15:00:00-03:00" }))).toMatchObject({
+      waitingOn: "other_reviewer",
+      rule: "my_pull_request_awaiting_review",
+    });
+  });
+
+  it("counts my reply on the pull request as an answer to a comment", () => {
+    const reviewers = [
+      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z" },
+      { userRef: ME, name: "Me", verdict: null, participatedAt: "2026-12-02T17:30:00Z" },
+    ];
+
+    expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T14:00:46-03:00" }))).toMatchObject({
+      rule: "my_pull_request_awaiting_review",
+    });
+  });
+
+  it("does not take an approval as a comment to answer", () => {
+    const reviewers = [{ userRef: "r1", name: "Approver", verdict: "approved" as const, participatedAt: "2026-12-02T17:12:50Z" }];
+
+    expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T14:00:46-03:00" }))).toMatchObject({
+      rule: "my_pull_request_approved",
+    });
+  });
+
   it("says who my own pull request is waiting on", () => {
     const result = classify(
       input({ authorRef: ME, reviewers: [{ userRef: "r1", name: "Reviewer", verdict: null, participatedAt: null }] }),

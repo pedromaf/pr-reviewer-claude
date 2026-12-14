@@ -163,6 +163,11 @@ function mine(input: ClassifyInput): Classification {
   const answeredAt = input.authoredAt ?? (onlySynced ? null : input.headCommittedAt);
   const answered = changes.filter((reviewer) => isAfter(answeredAt, reviewer.participatedAt));
   const open = changes.filter((reviewer) => !answered.includes(reviewer));
+  const myReplyAt = input.reviewers.find((reviewer) => reviewer.userRef === input.identityRef)?.participatedAt ?? null;
+  const lastAnswer = answeredAt === null || isAfter(myReplyAt, answeredAt) ? myReplyAt : answeredAt;
+  const commented = pending.filter(
+    (reviewer) => reviewer.participatedAt !== null && (lastAnswer === null || isAfter(reviewer.participatedAt, lastAnswer)),
+  );
   const names = (reviewers: ReviewerState[]): string => reviewers.map((r) => r.name ?? r.userRef).join(", ");
 
   if (open.length > 0) {
@@ -171,6 +176,15 @@ function mine(input: ClassifyInput): Classification {
       waitingOn: "me",
       rule: "my_pull_request_changes_requested",
       detail: { reviewer: names(open) },
+    };
+  }
+
+  if (commented.length > 0) {
+    return {
+      state: "mine",
+      waitingOn: "me",
+      rule: "my_pull_request_commented",
+      detail: { reviewer: names(commented) },
     };
   }
 

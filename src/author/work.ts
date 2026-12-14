@@ -1,6 +1,6 @@
 import type { QueueItem } from "../db/store.ts";
 
-const AGENT_RULES = new Set(["my_pull_request_changes_requested", "my_pull_request_conflict"]);
+const AGENT_RULES = new Set(["my_pull_request_changes_requested", "my_pull_request_commented", "my_pull_request_conflict"]);
 
 export function behindCleanly(item: QueueItem): boolean {
   return item.conflict === "clean" && (item.commitsBehind ?? 0) > 0 && item.policies.baseSync !== "off";
