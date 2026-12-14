@@ -14,7 +14,7 @@ export function hasAuthorWork(item: QueueItem): boolean {
 export function authorWorkKey(item: QueueItem): string {
   const activity = item.reviewers
     .filter((reviewer) => reviewer.userRef !== item.identityRef)
-    .map((reviewer) => reviewer.participatedAt ?? "")
+    .map((reviewer) => reviewer.commentedAt ?? reviewer.participatedAt ?? "")
     .reduce((latest, at) => (at > latest ? at : latest), "");
   return [item.head, item.classification.rule, item.conflict ?? "unknown", (item.commitsBehind ?? 0) > 0 ? "behind" : "current", activity].join("|");
 }

@@ -424,7 +424,7 @@ export function listPullRequestEvents(db: Database, repositoryId: number, number
 function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
   const rows = db
     .prepare(
-      `SELECT repository_id, number, user_ref, user_name, verdict, updated_at, requested
+      `SELECT repository_id, number, user_ref, user_name, verdict, updated_at, requested, commented_at
        FROM pr_reviewer ORDER BY user_name, user_ref`,
     )
     .all() as {
@@ -435,6 +435,7 @@ function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
     verdict: Verdict | null;
     updated_at: string | null;
     requested: number;
+    commented_at: string | null;
   }[];
 
   const grouped = new Map<string, ReviewerState[]>();
@@ -446,6 +447,7 @@ function reviewersByPullRequest(db: Database): Map<string, ReviewerState[]> {
       name: row.user_name,
       verdict: row.verdict,
       participatedAt: row.updated_at,
+      commentedAt: row.commented_at,
       ...(row.requested === 1 ? { requested: true as const } : {}),
     });
     grouped.set(key, list);
