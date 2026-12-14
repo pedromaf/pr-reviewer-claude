@@ -504,4 +504,11 @@ export const migrations: readonly Migration[] = [
       ALTER TABLE event ADD COLUMN actor_name TEXT;
     `,
   },
+  {
+    name: "0025-reviewer-commented-at",
+    sql: `
+      ALTER TABLE pr_reviewer ADD COLUMN commented_at TEXT;
+      ALTER TABLE pr_reviewer ADD COLUMN comments_checked_on TEXT;
+    `,
+  },
 ];

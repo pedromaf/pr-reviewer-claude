@@ -30,6 +30,7 @@ export type ReviewerState = {
   name: string | null;
   verdict: Verdict | null;
   participatedAt: string | null;
+  commentedAt?: string | null;
   requested?: true;
 };
 
@@ -161,12 +162,12 @@ function mine(input: ClassifyInput): Classification {
   );
   const onlySynced = input.headSource === "sync" && sameCommit(input.reviewedHead, input.head);
   const answeredAt = input.authoredAt ?? (onlySynced ? null : input.headCommittedAt);
-  const answered = changes.filter((reviewer) => isAfter(answeredAt, reviewer.participatedAt));
+  const answered = changes.filter((reviewer) => isAfter(answeredAt, reviewer.commentedAt ?? reviewer.participatedAt));
   const open = changes.filter((reviewer) => !answered.includes(reviewer));
-  const myReplyAt = input.reviewers.find((reviewer) => reviewer.userRef === input.identityRef)?.participatedAt ?? null;
+  const myReplyAt = input.reviewers.find((reviewer) => reviewer.userRef === input.identityRef)?.commentedAt ?? null;
   const lastAnswer = answeredAt === null || isAfter(myReplyAt, answeredAt) ? myReplyAt : answeredAt;
   const commented = pending.filter(
-    (reviewer) => reviewer.participatedAt !== null && (lastAnswer === null || isAfter(reviewer.participatedAt, lastAnswer)),
+    (reviewer) => (reviewer.commentedAt ?? null) !== null && (lastAnswer === null || isAfter(reviewer.commentedAt ?? null, lastAnswer)),
   );
   const names = (reviewers: ReviewerState[]): string => reviewers.map((r) => r.name ?? r.userRef).join(", ");
 

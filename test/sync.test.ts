@@ -13,6 +13,8 @@ class FakeProvider implements Provider {
   open: PullRequest[] = [];
   final = new Map<number, PullRequest | null>();
   getCalls: number[] = [];
+  comments = new Map<number, ReviewComment[]>();
+  commentCalls: number[] = [];
 
   cloneUrl(repository: string): string {
     return `https://example.test/acme/${repository}.git`;
@@ -39,8 +41,9 @@ class FakeProvider implements Provider {
     this.getCalls.push(number);
     return this.final.get(number) ?? null;
   }
-  async listComments(): Promise<ReviewComment[]> {
-    return [];
+  async listComments(_repository: string, number: number): Promise<ReviewComment[]> {
+    this.commentCalls.push(number);
+    return this.comments.get(number) ?? [];
   }
   async setVerdict(): Promise<void> {}
   async merge(): Promise<void> {}
@@ -317,6 +320,8 @@ describe("syncRepository", () => {
       verdict,
       updatedAt,
     });
+    const said = (...at: string[]) =>
+      provider.comments.set(1, at.map((postedAt, index) => ({ externalId: String(index), author: { ref: "u:2", name: "Reviewer" }, path: null, line: null, body: "x", postedAt })));
     const observed = () =>
       db.prepare("SELECT type, at, actor, actor_name AS actorName, detail FROM event WHERE type <> 'discovered' AND type <> 'head_changed' ORDER BY id").all();
 
@@ -324,8 +329,10 @@ describe("syncRepository", () => {
       provider.open = [pullRequest({ number: 1, reviewers: [{ ...person(null, null), requested: true }] })];
       await syncRepository(db, provider, REPO, "t1");
       provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00.123456+00:00")] })];
+      said("2026-11-21T10:00:00.123456+00:00");
       await syncRepository(db, provider, REPO, "t2");
       await syncRepository(db, provider, REPO, "t3");
+      expect(provider.commentCalls).toEqual([1]);
 
       expect(observed()).toEqual([
         { type: "commented", at: "2026-11-21T10:00:00.123Z", actor: "sync", actorName: "Reviewer", detail: JSON.stringify({ observed: true }) },
@@ -334,16 +341,42 @@ describe("syncRepository", () => {
 
     it("logs each new participation, not only the first", async () => {
       provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      said("2026-11-21T10:00:00Z");
       await syncRepository(db, provider, REPO, "t1");
       provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T11:00:00Z")] })];
+      said("2026-11-21T10:00:00Z", "2026-11-21T11:00:00Z");
       await syncRepository(db, provider, REPO, "t2");
       provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T12:00:00Z")] })];
+      said("2026-11-21T10:00:00Z", "2026-11-21T11:00:00Z", "2026-11-21T12:00:00Z");
       await syncRepository(db, provider, REPO, "t3");
 
       expect(observed()).toEqual([
         expect.objectContaining({ type: "commented", at: "2026-11-21T11:00:00.000Z" }),
         expect.objectContaining({ type: "commented", at: "2026-11-21T12:00:00.000Z" }),
       ]);
+    });
+
+    it("does not log a comment when the participation moved without one, as when a thread of theirs is resolved", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      said("2026-11-21T10:00:00Z");
+      await syncRepository(db, provider, REPO, "t1");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T11:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t2");
+
+      expect(observed()).toEqual([]);
+      expect(db.prepare("SELECT commented_at AS commentedAt FROM pr_reviewer WHERE user_ref = 'u:2'").get()).toEqual({ commentedAt: "2026-11-21T10:00:00.000Z" });
+    });
+
+    it("does not replay old comments when it first reads them for rows stored before it did", async () => {
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T10:00:00Z")] })];
+      await syncRepository(db, provider, REPO, "t1");
+      db.exec("UPDATE pr_reviewer SET commented_at = NULL, comments_checked_on = NULL");
+      provider.open = [pullRequest({ number: 1, reviewers: [person(null, "2026-11-21T11:00:00Z")] })];
+      said("2026-11-21T11:00:00Z");
+      await syncRepository(db, provider, REPO, "t2");
+
+      expect(observed()).toEqual([]);
+      expect(db.prepare("SELECT commented_at AS commentedAt FROM pr_reviewer WHERE user_ref = 'u:2'").get()).toEqual({ commentedAt: "2026-11-21T11:00:00.000Z" });
     });
 
     it("logs a verdict given, changed or taken back, and not a comment on top of it", async () => {

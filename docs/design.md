@@ -81,11 +81,17 @@ thing that outlives a pull request — see Retention.
 Every listing already brings each participant's verdict and the time they last
 took part, so each refresh compares them with the previous one and logs the
 difference under that person's name, at the provider's time: a verdict given,
-changed or taken back, or, with the verdict unchanged, a newer participation,
-logged as "commented or replied" because the listing does not say which or how
-many. Fetching the comments of every pull request on every refresh would say
-more and cost a call per pull request, which the light check across all
-repositories cannot afford. My own participation is left out, since the app
+changed or taken back, or a new comment or reply. A newer participation alone
+is not a comment: Bitbucket also moves a person's participation date when
+someone else resolves their thread. So the participation date only says when
+to look: when anyone's moved, the comments of that pull request are read, once,
+and each person's last comment is kept (`pr_reviewer.commented_at`, with the
+participation it was read for). Only a newer last comment is logged as
+"commented or replied". Fetching the comments of every pull request on every
+refresh would cost a call per pull request, which the light check across all
+repositories cannot afford; fetching them when a participation moved costs a
+call per change. Rows stored before the comments were read do not replay their
+old comments. My own participation is left out, since the app
 logs my actions and the agents' when it takes them; bots are left out; a
 pull request seen for the first time does not replay what was already there;
 and an approval that disappears together with a new commit is not logged as
@@ -621,7 +627,7 @@ Pausing an author run and resuming it starts it over: its edits live in a clone 
 
 **A change request I answered is the reviewer's turn.** On the provider, a reviewer's "changes requested" stays until that reviewer reviews again, so it cannot tell me whose turn it is. When my last own commit on the branch is newer than that reviewer's last participation, the pull request waits on them ("changes sent"), not on me. "Own commit" is the newest non-merge commit between the target and the head (`authored_at`, read from the mirror on every refresh), so a later sync with the base neither counts as an answer nor erases one. Publishing an author run records the pushed head and its commit date at once, so the list moves without waiting for a sync.
 
-**A comment is my turn too, even without a verdict.** Reviewers often leave comments and never mark "changes requested", and for the team a comment is a request for change. So a reviewer with no verdict whose last participation is newer than my last answer puts the pull request in "commented", waiting on me, and gives the author agent work, like a change request. My last answer is the newer of my own commit (as above) and my own last participation on the pull request, since a comment can be answered by a reply alone. An approval is never read as a comment. The participation date says something happened, not what, so the author agent still reads the open threads itself; if it finds none, it ends with nothing to do.
+**A comment is my turn too, even without a verdict.** Reviewers often leave comments and never mark "changes requested", and for the team a comment is a request for change. So a reviewer with no verdict whose last comment is newer than my last answer puts the pull request in "commented", waiting on me, and gives the author agent work, like a change request. My last answer is the newer of my own commit (as above) and my own last comment on the pull request, since a comment can be answered by a reply alone. Comment times, not participation dates, decide both this and "changes sent": resolving a reviewer's thread moves their participation date on Bitbucket, and must not read as their turn again. An approval is never read as a comment. The participation date says something happened, not what, so the author agent still reads the open threads itself; if it finds none, it ends with nothing to do.
 
 **Tests run through the app, not the agent.** The agent's single non-file tool is the app's MCP server (`src/author/testServer.ts`), launched by Claude Code with the repository's environment in one variable. It runs the focused command with the agent's filter as `"$1"`, or the full suite, in a throwaway container of the agent's project (`docker compose run --rm`), and returns the exit code, the failing tests from the JUnit report and the end of the output. The containers are taken down at the end of every item, never with `-v`.
 

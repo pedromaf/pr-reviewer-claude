@@ -70,7 +70,7 @@ describe("classify", () => {
 
   it("hands my pull request back to me when a reviewer commented without a verdict after my last commit", () => {
     const reviewers = [
-      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z" },
+      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z", commentedAt: "2026-12-02T17:12:50Z" },
       { userRef: "r2", name: "Silent", verdict: null, participatedAt: null },
     ];
 
@@ -88,12 +88,24 @@ describe("classify", () => {
 
   it("counts my reply on the pull request as an answer to a comment", () => {
     const reviewers = [
-      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z" },
-      { userRef: ME, name: "Me", verdict: null, participatedAt: "2026-12-02T17:30:00Z" },
+      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:12:50Z", commentedAt: "2026-12-02T17:12:50Z" },
+      { userRef: ME, name: "Me", verdict: null, participatedAt: "2026-12-02T17:30:00Z", commentedAt: "2026-12-02T17:30:00Z" },
     ];
 
     expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T14:00:46-03:00" }))).toMatchObject({
       rule: "my_pull_request_awaiting_review",
+    });
+  });
+
+  it("does not take a participation without a comment, such as my resolving their thread, as a new comment", () => {
+    const reviewers = [
+      { userRef: "r1", name: "Commenter", verdict: null, participatedAt: "2026-12-02T17:54:35Z", commentedAt: "2026-12-02T17:12:50Z" },
+      { userRef: "r2", name: "Asker", verdict: "changes_requested" as const, participatedAt: "2026-12-02T17:54:35Z", commentedAt: "2026-12-02T17:10:00Z" },
+    ];
+
+    expect(classify(input({ authorRef: ME, reviewers, authoredAt: "2026-12-02T14:54:17-03:00" }))).toMatchObject({
+      waitingOn: "other_reviewer",
+      rule: "my_pull_request_changes_sent",
     });
   });
 
